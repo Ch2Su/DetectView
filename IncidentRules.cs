@@ -135,7 +135,16 @@ namespace DetectView
             foreach (var (d, lane, cond) in cands)
             {
                 _seen.Add(d.TrackId);
-                _tracks.TryGetValue(d.TrackId, out var s);
+                _tracks.TryGetValue(d.TrackId, out State? s);
+                if (s != null && ms - s.LastSeenMs >= _o.LostMs)
+                {
+                    // LostMs 넘게 못 본 차가 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 3) 의
+                    // '추적 끝'이 아직 나지 않았다. 추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 이으므로, 이 관측을 반영하기 전에 같은 판정을 하고 다시 보인 때부터 센다.
+                    // 예전엔 공백 앞의 '멈춘 시각'에서 이어 세어 화면이 3초 끊겼다 돌아오자마자 선언했다 — 못 본 시간을 정차로 셌다 (2026-11-28 GPT-6.2 Astra 리뷰 1번)
+                    if (s.Declared) events.Add(End(d.TrackId, s, s.LastSeenMs, "추적 끝", lost: true, RoiKind.Lane));
+                    _tracks.Remove(d.TrackId);
+                    s = null;
+                }
                 if (s != null) { s.LastSeenMs = ms; s.Label = d.Label; }
 
                 bool declared = s?.Declared == true;

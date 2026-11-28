@@ -143,7 +143,16 @@ namespace DetectView
                 if (d.TrackId <= 0) continue;
                 _seen.Add(d.TrackId);
                 bool firstSight = false;
-                if (!_tracks.TryGetValue(d.TrackId, out var t))
+                if (_tracks.TryGetValue(d.TrackId, out TrackState? t) && ms - t.LastSeenMs >= _o.LostMs)
+                {
+                    // LostMs 넘게 못 본 트랙이 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 아래
+                    // '안 보인 트랙'의 추적 끝이 아직 나지 않았다. 추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 이으므로, 이 관측을 반영하기 전에 같은 판정을 하고 새로 센다.
+                    // 예전엔 공백 앞의 상태를 그대로 이어 '나감(추적 끝)'도 재진입도 없었다 (2026-11-28 GPT-6.2 Astra 리뷰 1번). 재생 중 그 물체만 안 보였을 때와 같은 결과다
+                    AddLostExits(d.TrackId, t, zones, events);
+                    _tracks.Remove(d.TrackId);
+                    t = null;
+                }
+                if (t == null)
                 {
                     _tracks[d.TrackId] = t = new TrackState { StartedInside = ms < _baselineUntilMs ? [] : null };
                     firstSight = true;
@@ -204,16 +213,22 @@ namespace DetectView
             foreach (var (id, t) in _tracks.ToList())
             {
                 if (_seen.Contains(id) || ms - t.LastSeenMs < _o.LostMs) continue;
-                foreach (var (zid, s) in t.Zones)
-                {
-                    if (!s.Confirmed) continue;
-                    var z = zones.FirstOrDefault(q => q.Id == zid);
-                    if (z == null) continue;
-                    events.Add(new ZoneEvent(ZoneEventKind.Exit, t.LastSeenMs, id, t.Label, zid, z.Kind, DwellMs: t.LastSeenMs - s.EnteredMs, Lost: true));
-                }
+                AddLostExits(id, t, zones, events);
                 _tracks.Remove(id);
             }
             return events;
+        }
+
+        // 오래 못 본 트랙 — 안에 있던(확정된) 구역마다 마지막으로 본 때로 '나감(추적 끝)'
+        private static void AddLostExits(int id, TrackState t, IReadOnlyList<ZoneShape> zones, List<ZoneEvent> events)
+        {
+            foreach (var (zid, s) in t.Zones)
+            {
+                if (!s.Confirmed) continue;
+                var z = zones.FirstOrDefault(q => q.Id == zid);
+                if (z == null) continue;
+                events.Add(new ZoneEvent(ZoneEventKind.Exit, t.LastSeenMs, id, t.Label, zid, z.Kind, DwellMs: t.LastSeenMs - s.EnteredMs, Lost: true));
+            }
         }
     }
 }

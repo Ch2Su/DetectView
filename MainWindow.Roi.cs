@@ -84,6 +84,7 @@ namespace DetectView
             ZoneLayer.ViewId = 0;   // 어느 뷰인지는 재생 루프가 첫 화면을 알아본 뒤에 알려 준다
             _shownViewId = 0;
             ZoneLayer.SetZones(set);
+            DisposeViewRegistry();   // 소스를 내릴 때 이미 놓았지만 — 남아 있으면
             _viewRegistry = new ViewRegistry(set.SavedViews, set.NextViewId);
             PublishZoneShapes();
             RefreshRoiList();
@@ -95,7 +96,7 @@ namespace DetectView
         private void ClearRoi()
         {
             _roiPath = null;
-            _viewRegistry = null;
+            DisposeViewRegistry();
             _shownViewId = 0;
             ZoneLayer.SetFrameSize(0, 0);
             ZoneLayer.ViewId = 0;
@@ -103,6 +104,17 @@ namespace DetectView
             PublishZoneShapes();
             RefreshRoiList();
             UpdateRoiUi();
+        }
+
+        // 뷰 등록부의 OpenCV 자원(뷰마다 특징점 기술자 Mat · 매처)을 바로 놓는다. 예전엔 참조만 null 로 바꿔 종료자에 맡겨, 영상을 이어 열면
+        // 옛 영상의 네이티브 메모리가 GC 가 돌 때까지 남았다 (2026-11-28 GPT-6.2 Astra 리뷰 4번 — 늘어나는 양은 재지 않았다).
+        // 재생 루프도 이것을 쓰므로 루프가 끝난 뒤에만 해제한다 — 소스를 내리는 길(TearDownSourceAsync · OnClosed)은 루프를 기다린 뒤에 오고, 열기에 실패한 길(ResetToIdle)은
+        // 루프를 아직 시작하지 않았다. 그래도 루프가 돌고 있으면 해제하지 않고 종료자에 맡긴다
+        private void DisposeViewRegistry()
+        {
+            var old = _viewRegistry;
+            _viewRegistry = null;
+            if (old != null && _playbackTask == null) old.Dispose();
         }
 
         /// <summary>

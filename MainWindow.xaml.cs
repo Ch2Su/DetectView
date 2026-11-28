@@ -302,6 +302,7 @@ namespace DetectView
             await StopPlaybackAsync();
             DisposeCapture();
             CloseOverlay();
+            DisposeViewRegistry();   // 뷰 등록부의 OpenCV 자원 (TearDownSourceAsync 는 ClearRoi 에서 — 정리 단계는 둘 다에)
             ShutdownVlm();          // VLM 작업을 끝내고 올린 모델을 내린다 (MainWindow.Vlm.cs — 루프가 멈춘 뒤라 새 일은 없다)
             _deviceTimer?.Stop();   // NPU 준비 경과 표시 (MainWindow.Npu.cs)
 

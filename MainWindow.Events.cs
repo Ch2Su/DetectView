@@ -221,11 +221,12 @@ namespace DetectView
             UpdateEventPanel();
         }
 
-        private void ClearZoneEvents()
+        // keepIncidentCount: [비우기] — 헤더의 '⚠ 유고 후보 N' 은 로그가 아니라 보이는 프레임의 판정 상태라 그대로 둔다. 소스를 내릴 땐 0 으로
+        private void ClearZoneEvents(bool keepIncidentCount = false)
         {
             ForgetVlmWork();   // 기다리던 VLM 일·진행 중 요청을 버린다 — 붙일 행이 없어진다 (소스 전환·[비우기])
             _eventItems.Clear();
-            ShowIncidentCount(0);
+            if (!keepIncidentCount) ShowIncidentCount(0);
             UpdateEventPanel();
         }
 
@@ -261,7 +262,9 @@ namespace DetectView
             UpdateEventPanel();
         }
 
-        private void Btn_EventClear_Click(object sender, RoutedEventArgs e) => ClearZoneEvents();
+        // 로그와 그 행에 붙을 VLM 일만 버린다. 예전엔 헤더의 유고 표시까지 0 으로 지워, 멈춰 있는 동안(다음 프레임이 안 온다) 판정기엔 후보가 남고
+        // 영상의 빨간 박스도 그대로인데 헤더만 비었다 (2026-11-28 GPT-6.2 Astra 리뷰 3번 — 재생 중엔 다음 프레임이 되돌려 놓았다)
+        private void Btn_EventClear_Click(object sender, RoutedEventArgs e) => ClearZoneEvents(keepIncidentCount: true);
 
         // 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다 (note 열 — 해소 사유·뷰 이름에 쓰이는 글자)
         private static string CsvText(string s) =>

@@ -936,6 +936,23 @@ int SelfTest()
         Check(e1 is { CsvEvent: "enter" } && Math.Abs(e1.Ms - 300) <= 40 && e2 is { CsvEvent: "initial" } && e3 is { CsvEvent: "initial" } && e4 is { CsvEvent: "initial" },
               $"감지 시작 직후: 밖에서 처음 보여 0.3초에 들어옴 → {(e1 == null ? "없음" : Ev(e1))} · 처음부터 안 → {(e2 == null ? "없음" : Ev(e2))} · " +
               $"처음부터 안인데 한 프레임 밖으로 튐 → {(e3 == null ? "없음" : Ev(e3))} · 0.4초에 처음 보였는데 안 → {(e4 == null ? "없음" : Ev(e4))} (enter · initial · initial · initial 이어야)");
+
+        // 11) 감지기가 불리지 않은 공백도 추적 끊김과 같게 (2026-11-28 GPT-6.2 Astra 리뷰 1번): 앱 루프는 검은 끊김·카메라가 움직이는 동안 추적기·감지기를 건너뛰고,
+        //     추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 잇는다 — 예전엔 같은 번호로 돌아오면 공백 앞의 상태를 그대로 이어 '나감(추적 끝)'도 재진입도 없었다.
+        //     지금은 LostMs(1.5초) 넘게 못 본 물체가 다시 보이면 그 관측을 반영하기 전에 마지막으로 본 때로 '나감(추적 끝)'을 내고 새로 센다. 1초 공백은 그대로 잇는다
+        List<ZoneEvent> ZeGap(int gapFrom, int gapTo, int frames)
+        {
+            var det = new ZoneEventDetector();
+            var all = new List<ZoneEvent>();
+            for (int i = 0; i < frames; i++)
+                if (i < gapFrom || i >= gapTo) all.AddRange(det.Update([Car(1, 0.5, 0.7)], zs, i * 1000 / 30.0, W, H));
+            return all;
+        }
+        var gap3 = ZeGap(60, 150, 250);
+        var gap1 = ZeGap(60, 90, 250);
+        Check(gap3.Count == 3 && gap3[0] is { CsvEvent: "initial" } && gap3[1] is { Kind: ZoneEventKind.Exit, Lost: true } && Math.Abs(gap3[1].Ms - 59 * 1000 / 30.0) <= 40
+              && gap3[2] is { CsvEvent: "enter" } && Math.Abs(gap3[2].Ms - 5000) <= 40 && gap1.Count == 1,
+              $"감지기가 불리지 않은 공백: 3초 → {string.Join(" · ", gap3.Select(Ev))} (initial · 1967 추적 끝 · 5000 진입 이어야) / 1초 → {gap1.Count}건 (1 이어야)");
     }
 
     // ⑪ 유고 규칙 (2026-11-03): IncidentRules.cs — 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 정지(Det.Stationary)는 추적기가 정하므로 여기선 값으로 준다
@@ -1027,6 +1044,25 @@ int SelfTest()
         var change = IncRun(i => [V(1, i < 120 ? 0.40 : i < 165 ? 0.40 + 0.2 * (i - 120) / 45.0 : 0.60, 0.7, still: i is < 120 or >= 165)], 360, new IncidentDetector(), zones: lanes2);
         Check(change.Count == 1 && change[0] is { Kind: ZoneEventKind.Incident, ZoneId: 2 } && Near(change[0].Ms, 165 * 1000 / 30.0 + 5000, 40),
               $"차로를 바꿔 다시 멈춤 → {string.Join(" · ", change.Select(Ie))} (10500ms · Z2 이어야)");
+        // 10) 감지기가 불리지 않은 공백 (2026-11-28 GPT-6.2 Astra 리뷰 1번 — 위 ⑩ 11 과 같은 까닭): 화면이 3초 검게 끊겼다 같은 화면으로 돌아오면 앱 루프는 그동안 감지기를 안 부르고
+        //     추적기는 멈춘 차를 같은 번호로 잇는다. 예전엔 공백 앞의 '멈춘 시각'에서 이어 세어 돌아오자마자(0초 뒤) 선언했다 — 못 본 3초를 정차로 센 것.
+        //     지금은 LostMs(1.5초) 넘게 못 본 차는 다시 보인 때부터 새로 센다(재생 중 그 차만 3초 안 보였을 때와 같다 — 위 5). 선언돼 있었으면 마지막으로 본 때로 '추적 끝' 해소. 1초 공백은 잇는다
+        List<ZoneEvent> IncGap(int gapFrom, int gapTo, int frames)
+        {
+            var det = new IncidentDetector();
+            var all = new List<ZoneEvent>();
+            for (int i = 0; i < frames; i++)
+                if (i < gapFrom || i >= gapTo) all.AddRange(det.Update([V(1, 0.5, 0.7)], zs, i * 1000 / 30.0, W, H));
+            return all;
+        }
+        var blankEarly = IncGap(60, 150, 360);    // 2초 멈춤 → 3초 공백 → 같은 차: 다시 보인 5초부터 세어 10초에 선언
+        var blankLate = IncGap(240, 330, 560);    // 5초에 선언 → 8초부터 3초 공백 → 7.97초로 '추적 끝', 11초부터 세어 16초에 다시 선언
+        var blankShort = IncGap(240, 270, 400);   // 선언 뒤 1초 공백 → 이어짐
+        Check(blankEarly.Count == 1 && blankEarly[0] is { Kind: ZoneEventKind.Incident } && Near(blankEarly[0].Ms, 10000, 40)
+              && blankLate.Count == 3 && Near(blankLate[0].Ms, 5000, 40) && blankLate[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true, Note: "추적 끝" } && Near(blankLate[1].Ms, 239 * 1000 / 30.0, 40)
+              && blankLate[2] is { Kind: ZoneEventKind.Incident } && Near(blankLate[2].Ms, 16000, 40) && blankShort.Count == 1,
+              $"감지기가 불리지 않은 3초 공백: 선언 전 → {string.Join(" · ", blankEarly.Select(Ie))} (10000 이어야) / 선언 뒤 → {string.Join(" · ", blankLate.Select(Ie))} " +
+              $"(5000 · 7967 추적 끝 · 16000 이어야) / 1초 공백 → {blankShort.Count}건 (1 이어야)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우

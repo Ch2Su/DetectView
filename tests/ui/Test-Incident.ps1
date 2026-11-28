@@ -145,6 +145,15 @@ try {
     $marks = Get-TrackMarks $count
     $pausedAt = [int]$range.Current.Value
     Check '다시 선언된 뒤 일시정지: 유고 표시·박스 강조가 남아 있음 (보이는 프레임의 상태)' ($null -ne $ind -and (NameOf $ind) -eq $INC -and $marks.Incidents.Count -eq 1 -and $pausedAt -lt 10300) "위치 $pausedAt ms · 표시='$(if ($ind) { NameOf $ind })' · 번호 '$($marks.Text)'"
+    # 멈춘 채 [비우기] (2026-11-28 GPT-6.2 Astra 리뷰 3번): 로그만 비우고 헤더의 유고 표시·박스 강조는 그대로 — 판정기엔 후보가 남아 있다.
+    # 예전엔 비우기가 헤더 표시까지 지워, 멈춰 있는 동안(다음 프레임이 안 온다) 빨간 박스는 있는데 헤더엔 후보가 없었다
+    Click (ById $root 'Btn_EventClear')
+    $null = WaitFor { (Get-LogItems $list).Count -eq 0 } 3000
+    Start-Sleep -Milliseconds 300
+    $ind2 = ById $root 'Txt_EventIncident'
+    $marks2 = Get-TrackMarks $count
+    Check '멈춘 채 [비우기]: 로그만 비고 유고 표시·박스 강조는 그대로' ((Get-LogItems $list).Count -eq 0 -and $null -ne $ind2 -and (NameOf $ind2) -eq $INC -and $null -ne $marks2 -and $marks2.Incidents.Count -eq 1) `
+        "로그 $((Get-LogItems $list).Count)행 · 표시='$(if ($ind2) { NameOf $ind2 })' · 번호 '$(if ($marks2) { $marks2.Text })'"
     $zoneItem = (ById $root 'ZoneList').FindFirst($Tree::Descendants, (New-Object $PC ($AE::NameProperty, 'Z1 차로')))
     $zoneItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
     $del = ById $root 'Btn_ZoneDelete'

@@ -131,23 +131,39 @@ namespace DetectView
         // 박스는 영상에 그리지 않고 돌려준다 — 화면에선 영상 위 BoxLayer(FrameBoxes)가 HUD 와 같은 모양으로 그린다
         private BitmapSource ProcessFrame(Mat frame, out List<Det> dets)
         {
-            int width = frame.Width;
-            int height = frame.Height;
-
             // 1) BGR → BGRA (화면 표시용 BitmapSource 와 검출이 같이 쓴다)
-            using var bgra = new Mat();
-            Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA);
-            int stride = (int)bgra.Step();
+            using var bgra = ToBgra(frame);
 
             // 2) YOLO 추론 (레터박스는 YoloLetterbox — DetectBgra). 관심 클래스만 남기고 같은 자리 중복 박스를 뺀다.
             //    모델이 end-to-end NMS 라 일반 NMS 는 다시 돌리지 않지만, 같은 물체에 박스를 둘 이상 내는 일이 잦아(DuplicateBoxes)
             //    그대로 두면 겹쳐 그려지고 검출 수가 부푼다
             dets = DuplicateBoxes.Remove(DetectBgra(bgra, 0, 0));
 
-            // 3) Mat 메모리 → BitmapSource (네이티브 메모리에서 바로 1회 복사).
-            //    중간 byte[] 를 두면 프레임마다 수 MB 가 LOH 에 할당돼 Gen2 GC 가 잦아진다
-            var bs = BitmapSource.Create(
-                width, height, 96, 96, PixelFormats.Pbgra32, null, bgra.Data, height * stride, stride);
+            // 3) 화면에 보일 그림
+            return ToBitmap(bgra);
+        }
+
+        // 검출 없이 화면에 보일 그림만 — 멈춘 채 옮긴 한 장의 검출이 실패했을 때(재생 루프) 그 위치의 프레임을 박스 없이라도 보인다
+        private static BitmapSource FrameBitmap(Mat frame)
+        {
+            using var bgra = ToBgra(frame);
+            return ToBitmap(bgra);
+        }
+
+        private static Mat ToBgra(Mat frame)
+        {
+            var bgra = new Mat();
+            try { Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA); }
+            catch { bgra.Dispose(); throw; }
+            return bgra;
+        }
+
+        // Mat 메모리 → BitmapSource (네이티브 메모리에서 바로 1회 복사).
+        // 중간 byte[] 를 두면 프레임마다 수 MB 가 LOH 에 할당돼 Gen2 GC 가 잦아진다
+        private static BitmapSource ToBitmap(Mat bgra)
+        {
+            int stride = (int)bgra.Step();
+            var bs = BitmapSource.Create(bgra.Width, bgra.Height, 96, 96, PixelFormats.Pbgra32, null, bgra.Data, bgra.Height * stride, stride);
             bs.Freeze();
             return bs;
         }

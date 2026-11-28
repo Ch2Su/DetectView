@@ -23,6 +23,7 @@ namespace DetectView
     ///   file-detect-once  파일 재생의 검출이 영상 3.0초 이상인 첫 프레임에서 한 번 예외 — 한 프레임만 건너뛰고 이어 간다(Test-FileDetectFault)
     ///   file-detect-fail  파일 재생의 검출이 영상 5.0초 이상인 첫 프레임부터 12번 이어서 예외, 그 뒤 풀린다 — 10번째에 멈추고 상태바에 위치·사유,
     ///                     다시 재생하면 5.0초부터(Test-FileDetectFault)
+    ///   file-detect-step  멈춘 채 옮긴 한 장(한 장 보기)의 검출이 한 번 예외 — 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
     /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)과 TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)는 값을 돌려줘야 해서
     /// #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs)
@@ -81,11 +82,17 @@ namespace DetectView
 #endif
         }
 
-        /// <summary>[재생 루프] 파일 프레임 검출(ProcessFrame) 직전 — file-detect-once · file-detect-fail (위 머리말). posMs = 그 프레임의 영상 시각</summary>
+        /// <summary>[재생 루프] 파일 프레임 검출(ProcessFrame) 직전 — file-detect-once · file-detect-fail · file-detect-step (위 머리말).
+        /// posMs = 그 프레임의 영상 시각, step = 멈춘 채 옮긴 한 장(한 장 보기)인가</summary>
         [Conditional("DEBUG")]
-        public static void FileDetect(double posMs)
+        public static void FileDetect(double posMs, bool step)
         {
 #if DEBUG
+            if (step && Has("file-detect-step") && !s_fileStepDone)
+            {
+                s_fileStepDone = true;
+                throw new InvalidOperationException($"시험용 결함: 한 장 보기 검출 예외 ({EnvVar}=file-detect-step)");
+            }
             if (Has("file-detect-once") && !s_fileOnceDone && posMs >= 3000)
             {
                 s_fileOnceDone = true;
@@ -158,6 +165,7 @@ namespace DetectView
         private static long s_detectFirst;
         private static bool s_fileOnceDone;    // file-detect-once — 프로세스당 한 번
         private static int s_fileFails;        // file-detect-fail — 지금까지 던진 수
+        private static bool s_fileStepDone;    // file-detect-step — 프로세스당 한 번
 #endif
     }
 }
