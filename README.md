@@ -136,7 +136,7 @@ pwsh tests/ui/Run-All.ps1
 - 저장소에 든 모델(`best.onnx` · `best.npu.onnx` · `best.fp16.onnx`)은 Ultralytics YOLO26m 을 파인튜닝한 것입니다. Ultralytics 는 YOLO 로 학습한 모델과
   그 모델을 쓰는 프로젝트에 AGPL-3.0 을 요구해서([Ultralytics Licensing](https://www.ultralytics.com/license)) 프로젝트 전체를 AGPL-3.0 으로 공개합니다.
 - 고친 판을 배포하거나 네트워크 서비스로 제공하면 그 소스도 AGPL-3.0 으로 공개해야 합니다.
-- 저장소에 들어 있는 다른 사람의 코드(`WindowsMlExecutionProvider.cs` 의 바탕인 YoloDotNet, graft 연동 파일)와 그 라이선스 전문은
+- 저장소에 들어 있는 다른 사람의 코드(`WindowsMlExecutionProvider.cs` 의 바탕인 YoloDotNet)와 그 라이선스 전문은
   [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 에 있습니다.
 
 빌드할 때 NuGet 으로 받는 외부 구성요소는 다음과 같습니다(저장소에는 들어 있지 않습니다). 빌드한 실행 파일을 배포할 땐 이 구성요소들의 고지도 함께 넣어야 합니다.

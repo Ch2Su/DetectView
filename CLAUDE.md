@@ -66,8 +66,8 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 표에만 적혀 있던 규칙 셋은 여기에도 둔다(나머지 설명은 그 표):
 - 남의 코드·파일을 가져오면 `THIRD-PARTY-NOTICES.md` 에 더한다(저장소 라이선스는 GNU AGPL-3.0 — `LICENSE`)
 - `README.md`(GitHub 첫 화면)는 화면이 크게 바뀌면 같이 고친다. 스크린샷은 영상 사용 권리를 확인하지 못해 뺐다 — 다시 넣으려면 권리가 분명한 영상으로
-- graft 훅은 전역 `~/.claude/settings.json` 에만 둔다(프로젝트에도 있으면 훅이 두 번 돈다). graft 를 이 저장소에 다시 설치해 프로젝트 훅·`graft-hooks.cjs` 나
-  `.claude/helpers/graft-statusline.cjs` 에 박힌 `C:\Users\<이름>\…` 경로가 돌아오면 다시 뺀다
+- graft 훅은 전역 `~/.claude/settings.json` 에만 둔다(프로젝트에도 있으면 훅이 두 번 돈다). graft 가 저장소에 만들어 넣던 상태줄(`.claude/helpers/graft-statusline.cjs`)·스킬(`.claude/skills/graft/`)과
+  그 상태줄을 부르던 `.claude/settings.json` 의 `statusLine`·`subagentStatusLine` 도 2026-11-28 뺐다(사용자 결정). graft 를 이 저장소에 다시 설치해 프로젝트 훅·`graft-hooks.cjs`·이것들이 돌아오면 다시 뺀다
 
 ## 자세한 문서 (`docs/` — 세션마다 자동으로 읽히지 않는다)
 
