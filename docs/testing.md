@@ -183,7 +183,7 @@ pwsh tests/ui/Run-All.ps1
   Debug `Run-All` 324 통과 · 10 실패 — **모두 표본 수 문턱**: `Test-ViewIdentity` 9(표본 64개 — 100 이상이어야 · 구간별 표본도 문턱 아래, 다시 돌려도 75개) · `Test-SceneChange` 1(13.9초 뒤 표본 8개 — 10 이상이어야).
   표본의 값은 모두 맞았다(헤더 `V1 · 1개`·배지·유고 표시). 고치기 전 커밋 `8167d9e`(= 리뷰 기준 코드 + 문서)를 임시 worktree 에서 따로 빌드해 같은 `Test-ViewIdentity` 를 돌려도 표본 73개로 같은 7건이 모자랐다 —
   그날 이 PC 의 UIA 응답이 느렸다(전날 밤엔 통과). 나머지 11개 파일은 모두 통과(`Test-FileDetectFault` 16 · `Test-Incident` 20 — 그 전에 따로 돌린 두 번은 `Test-Incident` 도 표본 66·73개로 한 건 모자랐다).
-  배포본은 새로 만들지 않았다
+  같은 날 오전 배포본 `publish` 를 이 판(`e4a1a93`)으로 새로 만들었다 — `Run-All -ExeDir publish` **280 항목 모두 통과**(4분 — `Test-Incident` 20(+1 — [비우기]) · 새벽에 표본이 모자랐던 `Test-ViewIdentity` 27 · `Test-SceneChange` 21 도 통과 · `Test-FileDetectFault` 는 Release 라 [INFO], 나머지는 11-28 배포본과 같음. docs/build-deploy.md)
 - 마지막 전체 통과: 2026-11-28 밤, 데스크탑 — **ChatGPT(GPT-6 Codex) 프로젝트 리뷰(`9281e01` 기준, 사용자가 채팅에 붙여 넣음)를 확인해 고친 판**. 여섯 항목을 코드·재현으로 가려 다섯을 고치고 하나는 의도로 남겼다:
   - 1(테스트가 원본 영상 옆 구역·CSV 를 지움): 영상을 여는 테스트 12개를 `New-TestVideo`(임시 폴더 하드 링크)로. 확인 — 원본 영상 8개 옆에 구역·복구본·임시·CSV 흉내 파일 32개를 두고 아래 `Run-All` 을 돌린 뒤 해시 32/32 그대로,
     `Test-ZoneEvents` 를 돌리다 14초에 앱을 강제로 꺼(테스트 3건 실패로 끝남) 구역 파일이 임시 폴더에만 생겼다 폴더째 지워지는 것과 해시 그대로를 다시 확인
