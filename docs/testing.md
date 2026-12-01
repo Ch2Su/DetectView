@@ -192,7 +192,9 @@ pwsh tests/ui/Run-All.ps1
   `Test-VlmAnnotation` 27 · `Test-ViewIdentity` 27 · `Test-CameraPose` 12 · `Test-VfrPlayback` 36 · `Test-FileDetectFault` 22 · `Test-ScreenHud` 39 · `Test-NpuSwitch` 39.
   그 전 한 번은 351 통과 · 2 실패였다 — `Test-VfrPlayback` 이 [정밀 분석] 결과 시각을 `(mm:ss)` 로 읽어서(0.1초 표기로 바꾸며 그 테스트를 빠뜨렸다). 고치고 그 파일만 36 통과를 본 뒤 전체를 다시 돌렸다.
   `Test-Incident` 4b 는 처음에 목록 행으로 견줘 실패했다 — 목록은 보이는 행만 UIA 에 올라와(가상화) 다시 보기 뒤 옛 행(00:00.3) 하나가 더 읽혔다. 헤더 `이벤트 N건`(10건 → 10건)으로 견주게 고쳤다
-  (같은 실행의 CSV 검사 — incident 한 행 — 가 다시 보는 동안 안 쌓인 것을 따로 보인다). Debug·Release 빌드 경고 0. 배포본은 새로 만들지 않았다
+  (같은 실행의 CSV 검사 — incident 한 행 — 가 다시 보는 동안 안 쌓인 것을 따로 보인다). Debug·Release 빌드 경고 0.
+  같은 날 밤 배포본 `publish` 도 이 판(`77751ba`)으로 새로 만들었다 — `Run-All -ExeDir publish` **288 항목 모두 통과**(4분 — `Test-ZoneEvents` 25 · `Test-Incident` 24 · `Test-VlmAnnotation` 6 ·
+  `Test-FileDetectFault` 는 Release 라 [INFO] · `Test-ScreenHud` 25 · `Test-NpuSwitch` 36, 나머지는 위와 같음. docs/build-deploy.md)
 - 그 전: 2026-12-01 밤, 데스크탑 — **셋째 리뷰(사용자가 채팅에 붙여 넣음 — 진행 방향·코드·UI 전반, `68e93f9` 기준)의 코드 두 항목을 확인해 고친 판**. 둘 다 고치기 전 코드에서 먼저 실패시켰다:
   1(다른 화면으로 옮긴 한 장의 검출 실패 → 옛 뷰·구역·유고 표시·구역 편집이 남음)은 `Test-FileDetectFault` 5)(고치기 전: `V1 · 1개` · Z1 보임 · [추가] 켜짐 · `⚠ 유고 후보 1` 그대로),
   2(목록 2000행을 넘으면 CSV 의 초반 기록이 빠짐)는 시험용 결함 `event-rows-2` + `Test-ZoneEvents` 9)(고치기 전: CSV 이벤트 1행 — 처음 1초의 initial 이 없다).
