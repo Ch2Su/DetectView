@@ -180,13 +180,25 @@ namespace DetectView
     /// <summary>
     /// 구역 진입·나감 이벤트 로그 (유고 감지 3단계, 2026-11-03). 감지는 재생 루프(ZoneEvents.cs)가 하고, 여기는 영상 아래 접이식 로그 패널이다
     /// (사용자가 시안 셋 중 '영상 아래 접이식 로그'와 '화면 + [CSV 저장] 버튼'을 골랐다). 최근 이벤트가 위. 영상(파일)이 열려 있을 때만 보이고
-    /// 소스를 내리면 비운다 — 남기려면 [CSV 저장]. 이벤트가 많은 장면(신호대기 행렬)이 있어 <see cref="MaxEvents"/> 건까지만 두고 오래된 것부터 버린다
+    /// 소스를 내리면 비운다 — 남기려면 [CSV 저장]. 이벤트가 많은 장면(신호대기 행렬)이 있어 목록(<see cref="_eventItems"/>)은 <see cref="MaxEvents"/> 행까지만 두고 오래된 것부터 버리지만,
+    /// 헤더 개수와 [CSV 저장]은 영상을 연 뒤(또는 [비우기] 뒤)의 모든 이벤트(<see cref="_eventLog"/>)를 쓴다 — 예전엔 CSV 도 목록만 써서 오래 분석하면 초반 기록이
+    /// 소리 없이 빠졌고, 중간에 한 번 저장했어도 나중에 다시 저장하면(같은 파일을 덮는다) 첫 CSV 에 있던 후보가 사라졌다(2026-12-01 리뷰 2번)
     /// </summary>
     public partial class MainWindow
     {
         private const int MaxEvents = 2000;
+        // 목록에 실제로 둘 행 수 — Debug 의 시험용 결함 event-rows-2 면 2 (TestFaults — 넘치는 길을 짧은 영상으로 본다)
+        private static readonly int s_maxEventRows =
+#if DEBUG
+            TestFaults.EventListRows() ??
+#endif
+            MaxEvents;
 
-        private readonly ObservableCollection<EventListItem> _eventItems = [];
+        private readonly ObservableCollection<EventListItem> _eventItems = [];   // 화면 목록 — 최근 것이 위, s_maxEventRows 행까지
+        // 이번 영상의 모든 이벤트(오래된 것부터) — 헤더 개수·[CSV 저장]·VLM 결과를 붙일 행 찾기. 행은 목록과 같은 객체라 VLM 결과가 둘에 같이 붙는다.
+        // 한도를 두지 않는다 — 행 하나가 수백 바이트라 신호대기 행렬을 한 시간 돌려도(초당 몇 건) 수 MB 다
+        private readonly List<EventListItem> _eventLog = [];
+        private int _eventCount;   // _eventLog 에서 화면 전환 표시를 뺀 수 (헤더 '이벤트 N건' — 프레임마다 세지 않게)
         private bool _eventsExpanded;
 
         // 재생 루프(다른 스레드)가 읽는 값 — 구역 스냅샷은 불변 참조를 바꿔 넘기고, 구역이 바뀌었다는 깃발은 루프가 꺼내며 감지기를 비운다 (MainWindow.Roi.cs)
@@ -215,8 +227,10 @@ namespace DetectView
             {
                 var item = new EventListItem(e);
                 if (vlmJobs != null && vlmJobs.Any(j => ReferenceEquals(j.Event, e) && j.Epoch == _vlmEpoch)) item.SetVlmPending(VlmClient.Model);
+                _eventLog.Add(item);
+                if (e.Kind != ZoneEventKind.ViewChanged) _eventCount++;
                 _eventItems.Insert(0, item);
-                if (_eventItems.Count > MaxEvents) _eventItems.RemoveAt(_eventItems.Count - 1);
+                if (_eventItems.Count > s_maxEventRows) _eventItems.RemoveAt(_eventItems.Count - 1);
             }
             UpdateEventPanel();
         }
@@ -226,6 +240,8 @@ namespace DetectView
         {
             ForgetVlmWork();   // 기다리던 VLM 일·진행 중 요청을 버린다 — 붙일 행이 없어진다 (소스 전환·[비우기])
             _eventItems.Clear();
+            _eventLog.Clear();
+            _eventCount = 0;
             if (!keepIncidentCount) ShowIncidentCount(0);
             UpdateEventPanel();
         }
@@ -246,14 +262,14 @@ namespace DetectView
         private void UpdateEventPanel()
         {
             EventLogPanel.Visibility = _mode == SourceMode.File ? Visibility.Visible : Visibility.Collapsed;
-            int n = _eventItems.Count(i => i.Event.Kind != ZoneEventKind.ViewChanged);
-            Btn_EventToggle.Content = $"이벤트 {n}건";
+            Btn_EventToggle.Content = $"이벤트 {_eventCount}건";   // 목록에서 빠진 오래된 것까지 — [CSV 저장]이 쓰는 수
             Ui.SetGlyph(Btn_EventToggle, _eventsExpanded ? "" : "");   // 펼쳤으면 ⌄ (접기), 접었으면 ⌃ (펼치기)
             EventList.Visibility = _eventsExpanded ? Visibility.Visible : Visibility.Collapsed;
-            Btn_EventSave.IsEnabled = _eventItems.Count > 0;
-            Btn_EventClear.IsEnabled = _eventItems.Count > 0;
-            Btn_EventToggle.ToolTip = _eventsExpanded ? "이벤트 목록을 접습니다" : "이벤트 목록을 펼칩니다 — 구역에 들어오고 나간 물체가 최근 순으로 쌓입니다 (구역은 왼쪽 패널에서 그립니다)";
-            Btn_EventSave.ToolTip = _eventItems.Count > 0 ? "지금까지의 이벤트를 영상 옆 <영상>.events.csv 로 저장합니다 (있으면 덮어씀)" : "저장할 이벤트가 없습니다";
+            Btn_EventSave.IsEnabled = _eventLog.Count > 0;
+            Btn_EventClear.IsEnabled = _eventLog.Count > 0;
+            Btn_EventToggle.ToolTip = _eventsExpanded ? "이벤트 목록을 접습니다"
+                : $"이벤트 목록을 펼칩니다 — 구역에 들어오고 나간 물체가 최근 순으로 쌓입니다 (구역은 왼쪽 패널에서 그립니다). 목록엔 최근 {s_maxEventRows}행까지, [CSV 저장]은 처음부터 모두";
+            Btn_EventSave.ToolTip = _eventLog.Count > 0 ? "영상을 연 뒤의 이벤트를 모두(목록에서 빠진 오래된 것까지) 영상 옆 <영상>.events.csv 로 저장합니다 (있으면 덮어씀)" : "저장할 이벤트가 없습니다";
         }
 
         private void Btn_EventToggle_Click(object sender, RoutedEventArgs e)
@@ -272,13 +288,13 @@ namespace DetectView
 
         private void Btn_EventSave_Click(object sender, RoutedEventArgs e)
         {
-            if (_filePath == null || _eventItems.Count == 0) return;
+            if (_filePath == null || _eventLog.Count == 0) return;
             string path = _filePath + ".events.csv";
             try
             {
                 // 끝의 vlm · vlm_cues · vlm_desc 는 유고 후보 행의 VLM 설명(MainWindow.Vlm.cs) — 상태(pending·done·failed·skipped), '예'인 단서 이름(;), 설명 또는 실패 사유
                 var sb = new StringBuilder("ms,time,event,track,label,zone,zone_kind,dwell_ms,note,vlm,vlm_cues,vlm_desc\r\n");
-                foreach (var it in _eventItems.Reverse())   // 시간 순(오래된 것부터)
+                foreach (var it in _eventLog)   // 시간 순(오래된 것부터) — 목록에서 빠진 것까지
                 {
                     var ev = it.Event;
                     bool marker = ev.Kind == ZoneEventKind.ViewChanged;
@@ -297,7 +313,7 @@ namespace DetectView
                       .Append("\r\n");
                 }
                 File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
-                Txt_Status.Text = $"이벤트 저장: {Path.GetFileName(path)} ({_eventItems.Count(i => i.Event.Kind != ZoneEventKind.ViewChanged)}건)";
+                Txt_Status.Text = $"이벤트 저장: {Path.GetFileName(path)} ({_eventCount}건)";
             }
             catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 저장 실패는 알리기만 하고 로그는 그대로 둔다
             {

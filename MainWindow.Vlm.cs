@@ -145,7 +145,7 @@ namespace DetectView
             }
             var queue = _vlmQueue;
             if (queue != null) while (queue.Reader.TryRead(out var job)) job.Dispose();
-            foreach (var it in _eventItems) if (it.VlmState == VlmRowState.Pending) it.ClearVlm();
+            foreach (var it in _eventLog) if (it.VlmState == VlmRowState.Pending) it.ClearVlm();   // 목록에서 빠진 행까지 (CSV 는 전부 쓴다)
         }
 
         private void StartVlmWorker()
@@ -251,8 +251,9 @@ namespace DetectView
         private void ApplyVlmResult(ZoneEvent ev, int epoch, VlmResult result)
         {
             if (epoch != _vlmEpoch) return;
-            var item = _eventItems.FirstOrDefault(i => ReferenceEquals(i.Event, ev));
-            item?.SetVlm(result, VlmClient.Model);
+            // 모든 이벤트에서 찾는다 — 결과를 기다리는 사이 목록이 넘쳐 그 행이 화면에서 빠졌어도 CSV 엔 붙어야 한다. 최근 행일 테니 뒤에서부터
+            for (int i = _eventLog.Count - 1; i >= 0; i--)
+                if (ReferenceEquals(_eventLog[i].Event, ev)) { _eventLog[i].SetVlm(result, VlmClient.Model); return; }
         }
 
         // [UI] 창을 닫는다 — 작업을 끝내고, 모델을 올렸으면 내린다(0.5초까지만 기다림 — 못 내리면 Ollama 가 30분 뒤 내린다)

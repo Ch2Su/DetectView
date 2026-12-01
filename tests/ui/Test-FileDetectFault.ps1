@@ -8,6 +8,9 @@
 #   4) file-detect-step(앱을 새로 띄움): 멈춘 채 9.5초로 옮긴 한 장의 검출이 실패 → 그 위치의 프레임을 박스 없이 보이고(검출 수 칸 '검출 실패') 상태바에 위치·사유,
 #      [정밀 분석]은 그 프레임(9초대)을 분석한다 (2026-11-28 GPT-6.2 Astra 리뷰 2번 — 예전엔 그 한 장을 건너뛰어 화면·SAHI 대상은 옮기기 전 프레임, 시각 표시만 새 위치였다).
 #      다음에 옮긴 한 장이 검출되면 상태바 알림은 걷힌다
+#   5) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 유고 후보가 떠 있는 첫 화면(V1)에서 멈추고 카메라가 돈 뒤의 화면(15초)으로 옮긴 한 장의 검출이 실패해도
+#      그 화면의 뷰로 바뀌고(V1 의 구역 Z1·편집이 남지 않는다) 유고 후보는 '시크'로 풀린다 (2026-12-01 리뷰 1번 — 예전엔 'V1 · 1개'·'⚠ 유고 후보 1'·구역 편집이 그대로 남아
+#      새 화면을 보며 그린 구역이 V1 에 저장될 수 있었다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -99,6 +102,47 @@ try {
     $range.SetValue(6000)   # 다음 한 장은 결함이 없다 — 검출되고 '검출 실패' 가 걷힌다
     $ok = WaitFor { (NameOf $count) -match '^검출 \d+$' } 5000
     Check '다음에 옮긴 한 장은 검출됨 (검출 수 칸이 되돌아옴)' ($ok -and [Math]::Abs($range.Current.Value - 6000) -le 50) ('{0} · 위치 {1:N0} ms · 상태 {2}' -f (NameOf $count), $range.Current.Value, (NameOf $status))
+
+    # 5) 다른 화면으로 옮긴 한 장의 검출 실패 — 시크 뒤 정리·화면 식별은 검출과 상관없이 그 프레임으로 한다 (2026-12-01 리뷰 1번)
+    Stop-DetectView $proc
+    $proc = $null
+    $incVideo = New-TestVideo (Join-Path $RepoRoot 'publish\test4.mp4')
+    # Test-Incident 와 같은 차로 구역 — 0~10.5초에 멈춘 덤프트럭이 약 5.2초에 유고 후보, 10.5초에 카메라가 돌아 15초는 다른 화면
+    '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+        Set-Content -Encoding utf8 "$incVideo.roi.json"
+    $env:DETECTVIEW_TEST_FAULTS = 'file-detect-step'
+    try { $proc = Start-DetectView $ExeDir }
+    finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $count = Need $root 'Txt_DetectionCount'
+    $zoneCount = Need $root 'Txt_ZoneCount'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $incVideo
+    $ok = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    $pausedAt = [int]$range.Current.Value
+    $ind = ById $root 'Txt_EventIncident'
+    Check '첫 화면에서 유고 후보가 뜬 채 멈춤 (뷰 V1 · 구역 1개)' ($ok -and $pausedAt -lt 10300 -and (NameOf $zoneCount) -eq 'V1 · 1개' -and $null -ne $ind -and (NameOf $ind) -eq '⚠ 유고 후보 1') `
+        "위치 $pausedAt ms · 구역 '$(NameOf $zoneCount)' · 표시 '$(if ($ind) { NameOf $ind })'"
+    $range.SetValue(15000)
+    $ok = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000
+    $null = WaitFor { (NameOf $zoneCount) -ne 'V1 · 1개' -and $null -eq (ById $root 'Txt_EventIncident') } 3000
+    $zc = NameOf $zoneCount
+    $add = Need $root 'Btn_ZoneAdd'
+    $z1 = (Need $root 'ZoneList').FindFirst($Tree::Descendants, (New-Object $PC ($AE::NameProperty, 'Z1 차로')))
+    Check '15초 한 장의 검출 실패 → 그 화면의 뷰로 (V1 의 구역·편집이 남지 않음)' `
+        ($ok -and (NameOf $count) -eq '검출 실패' -and $zc -ne 'V1 · 1개' -and $null -eq $z1 -and ($zc -match '^V([2-9]|\d\d+) · 0개$' -or -not $add.Current.IsEnabled)) `
+        "구역 '$zc' · Z1 $(if ($z1) { '보임' } else { '없음' }) · [추가] 켜짐=$($add.Current.IsEnabled) · $(NameOf $count) · 위치 $([int]$range.Current.Value) ms · 상태 '$(NameOf $status)'"
+    $toggle = Need $root 'Btn_EventToggle'
+    Click $toggle
+    $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+    $rows = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | ForEach-Object { $_.Current.Name })
+    $ind = ById $root 'Txt_EventIncident'
+    Check '유고 후보는 시크로 풀림 (헤더 표시 사라짐 · 해소 (시크) 행)' ($null -eq $ind -and @($rows | Where-Object { $_ -like '*유고 해소 (시크)*' }).Count -eq 1) `
+        "표시 '$(if ($ind) { NameOf $ind })' · 유고 행: $(@($rows | Where-Object { $_ -like '*유고*' }) -join ' | ')"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

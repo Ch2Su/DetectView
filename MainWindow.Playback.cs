@@ -465,6 +465,7 @@ namespace DetectView
 
                     BitmapSource? resultImage;
                     List<Det> dets;
+                    string? detectFailWhy = null;   // 멈춘 채 옮긴 한 장의 검출이 실패했다 — 박스 없이 보이되 나머지(시크 뒤 정리·화면 식별·구역 표시)는 같은 길로 (아래 catch)
                     try
                     {
                         if (!isCamera) TestFaults.FileDetect(posMs, step);   // 시험용 검출 예외 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-detect-once · file-detect-fail · file-detect-step 일 때만)
@@ -484,35 +485,29 @@ namespace DetectView
                             double at = inferFailFromMs;
                             string why = ex.Message;
                             await Dispatcher.InvokeAsync(() => OnAnalysisStopped(at, why));
+                            continue;
                         }
-                        else if (step)
-                        {
-                            // 멈춘 채 옮긴 한 장은 검출 없이라도 그 위치의 프레임을 보인다 (2026-11-28 GPT-6.2 Astra 리뷰 2번). 예전엔 재생 중처럼 건너뛰어 화면과 [정밀 분석]의 대상(_lastFrame)이
-                            // 옮기기 전 프레임에 남고 시각 표시만 새 위치였다 — 멈춰 있으니 다음 프레임도 안 와서 SAHI 가 옛 프레임을 분석했다(첫 프레임 전이면 '분석할 프레임이 없습니다' 창).
-                            // 재생 중 프레임은 그대로 건너뛴다 — 곧 다음 프레임이 오고, 한 프레임만 박스 없이 보이면 깜박인다
-                            BitmapSource? raw = null;
-                            try { raw = FrameBitmap(frame); }
-                            catch (Exception ex2) { Debug.WriteLine($"한 장 보기 그림 오류: {ex2.Message}"); }
-                            if (raw != null)
-                            {
-                                lock (_lastFrameLock)
-                                {
-                                    (_lastFrame, frame) = (frame, _lastFrame ?? new Mat());
-                                    _lastFramePosMs = posMs;
-                                }
-                                double shownAt = posMs;
-                                string failWhy = ex.Message;
-                                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) ShowUndetectedFrame(raw, width, height, shownAt, failWhy); });
-                            }
-                        }
-                        continue;
+                        // 재생 중 프레임은 그대로 건너뛴다 — 곧 다음 프레임이 오고, 한 프레임만 박스 없이 보이면 깜박인다
+                        if (!step) continue;
+                        // 멈춘 채 옮긴 한 장은 검출 없이라도 그 위치의 프레임을 보인다 (2026-11-28 GPT-6.2 Astra 리뷰 2번). 예전엔 재생 중처럼 건너뛰어 화면과 [정밀 분석]의 대상(_lastFrame)이
+                        // 옮기기 전 프레임에 남고 시각 표시만 새 위치였다 — 멈춰 있으니 다음 프레임도 안 와서 SAHI 가 옛 프레임을 분석했다(첫 프레임 전이면 '분석할 프레임이 없습니다' 창).
+                        // 그 한 장도 아래의 같은 길로 내보낸다 — 시크 뒤 정리(유고 '시크' 해소)·화면 식별·구역 표시는 검출과 상관없다. 처음엔 그림만 따로 보내
+                        // 영상·시각만 새 위치이고 뷰('V1 · 1개')·구역·'⚠ 유고 후보'·구역 편집은 옮기기 전 화면의 것으로 남아, 다른 화면으로 옮겼으면 그 화면을 보며 그린 구역이
+                        // 옛 뷰에 저장될 수 있었다(2026-12-01 리뷰 1번). 검출이 없었으니 추적기·구역 이벤트·유고 판정에는 넣지 않는다(아래 feedTracker — 빈 목록은 '없다'가 아니라 '못 봤다')
+                        try { resultImage = FrameBitmap(frame); }
+                        catch (Exception ex2) { Debug.WriteLine($"한 장 보기 그림 오류: {ex2.Message}"); continue; }
+                        dets = [];
+                        detectFailWhy = ex.Message;
                     }
-                    inferFails = 0;
+                    if (detectFailWhy == null) inferFails = 0;
                     if (ct.IsCancellationRequested) break;
 
-                    var procElapsed = sw.Elapsed;
-                    double instFps = procElapsed.TotalSeconds > 0 ? 1.0 / procElapsed.TotalSeconds : 0;
-                    _smoothedFps = _smoothedFps <= 0 ? instFps : _smoothedFps * 0.85 + instFps * 0.15;
+                    if (detectFailWhy == null)
+                    {
+                        var procElapsed = sw.Elapsed;
+                        double instFps = procElapsed.TotalSeconds > 0 ? 1.0 / procElapsed.TotalSeconds : 0;
+                        _smoothedFps = _smoothedFps <= 0 ? instFps : _smoothedFps * 0.85 + instFps * 0.15;
+                    }
                     double fpsToShow = _smoothedFps;
 
                     // 파일은 원본 속도로 재생 (이 프레임이 보일 시각까지 기다렸다 표시), 카메라는 가능한 빠르게(지연 최소화).
@@ -593,7 +588,7 @@ namespace DetectView
                         var editEnds = incidents.Reset("구역 변경");
                         if (editEnds.Count > 0) (frameEvents ??= []).AddRange(editEnds);
                     }
-                    bool feedTracker = true;
+                    bool feedTracker = detectFailWhy == null;   // 검출에 실패한 한 장은 '못 봤다' — 추적기·감지기에 빈 목록을 넣지 않는다
                     if (sceneThumbBytes != null)
                     {
                         var sc = scene.Update(sceneThumbBytes, posMs);
@@ -704,7 +699,7 @@ namespace DetectView
                         if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
                         if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
                         ShowIncidentCount(incidentNow);
-                        ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
+                        if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
 
                         // 시크가 대기 중이면 이 프레임은 이전 위치의 것 → 진행 표시를 되돌리지 않는다
                         if (_mode == SourceMode.File && !_isUserDraggingSlider && !SeekPending)
@@ -719,6 +714,7 @@ namespace DetectView
                         }
 
                         Txt_Resolution.Text = $"{width}×{height}";
+                        if (detectFailWhy != null) { ShowFrameFailNote(posMs, detectFailWhy); return; }   // 박스 없이 보인 한 장 — FPS 는 그대로, 검출 수 칸·상태바에 알림
                         Txt_InferenceFps.Text = $"{fpsToShow:F1} FPS";
                         Txt_DetectionCount.Text = $"검출 {dets.Count}";
                     });
@@ -788,22 +784,11 @@ namespace DetectView
         private string? _frameFailNote;
         private string _statusBeforeFrameFail = "";
 
-        // [UI] 검출에 실패한 한 장 보기 프레임을 박스 없이 보인다 — 화면·시각 표시·[정밀 분석]의 대상이 같은 프레임이 되게 (재생 루프의 실패 경로)
-        private void ShowUndetectedFrame(BitmapSource image, int width, int height, double posMs, string why)
+        // [UI] 검출에 실패한 한 장 보기 프레임을 박스 없이 보였다 — 영상·뷰·구역·유고 표시·시각은 재생 루프가 검출한 프레임과 같은 디스패치에서 바꾸고
+        // 여기선 검출 수 칸과 상태바 알림만 (2026-12-01 — 예전 ShowUndetectedFrame 은 그림·시각만 바꿔 뷰·구역 표시가 옮기기 전 화면의 것으로 남았다)
+        private void ShowFrameFailNote(double posMs, string why)
         {
-            MainImage.Source = image;
-            FrameBoxes.Show([], width, height);   // 옮기기 전 프레임의 박스·범례가 새 그림 위에 남지 않게
             Txt_DetectionCount.Text = "검출 실패";
-            if (_mode == SourceMode.File && !_isUserDraggingSlider && !SeekPending)
-            {
-                if (_durationMs > 0)
-                {
-                    _isPlaybackUpdatingSlider = true;
-                    VideoSlider.Value = Math.Min(posMs, VideoSlider.Maximum);
-                    _isPlaybackUpdatingSlider = false;
-                }
-                UpdateTimeText(posMs);
-            }
             if (_analysisStopped) return;   // '분석 중단' 알림(그 알림이 되돌린 위치의 한 장이 또 실패한 것)을 덮지 않는다
             if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
             string shortWhy = why.Length > 160 ? why[..160] + "…" : why;

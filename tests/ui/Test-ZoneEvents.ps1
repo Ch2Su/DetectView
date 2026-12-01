@@ -11,6 +11,7 @@
 #   6) 시크하면 감지가 다시 시작해 멈춘 트럭이 다시 기록됨 (멈췄던 이벤트도 풀림)
 #   7) [비우기]: 목록·개수가 비고 저장이 꺼짐
 #   8) 구역이 없는 영상(test1)은 이벤트 0건 · 정지하면 패널이 사라짐
+#   9) (Debug 만 — 시험용 결함 event-rows-2 로 목록을 2행으로) 목록이 넘쳐 오래된 행이 빠져도 헤더 개수와 [CSV 저장]은 처음부터 — 처음 1초의 initial 행이 CSV 에 있다
 #
 #   pwsh tests\ui\Test-ZoneEvents.ps1                              # bin\Debug 빌드
 #   pwsh tests\ui\Test-ZoneEvents.ps1 -ExeDir publish      # 배포본
@@ -124,6 +125,44 @@ try {
     $toggle = ById $root 'Btn_EventToggle'
     $null = WaitFor { $range.Current.Value -ge 4000 } 15000
     Check '구역 없는 영상: 4초 재생해도 이벤트 0건' ($ok -and (Header-Count $toggle) -eq 0 -and -not $save.Current.IsEnabled) "상태='$(NameOf $status)' 헤더='$(NameOf $toggle)'"
+
+    # 9) 목록이 넘쳐도 CSV 는 처음부터 (2026-12-01 리뷰 2번 — Debug 만): 목록은 최근 2000행만 두고 오래된 행부터 버린다. 예전엔 [CSV 저장]도 그 목록만 써서
+    #    오래 분석하면 초반 기록이 소리 없이 빠졌다(중간에 저장했어도 나중에 다시 저장하면 첫 CSV 에 있던 후보가 사라졌다). 시험용 결함 event-rows-2 로
+    #    목록을 2행으로 줄여 짧은 구간(0~13.5초 — 이미 안에 있음 · 유고 후보 · 해소 · 화면 전환 표시)에서 본다
+    if ($ExeDir -like '*\bin\Debug\*') {
+        Stop-DetectView $proc
+        $proc = $null
+        $capVideo = New-TestVideo (Join-Path $RepoRoot 'publish\test4.mp4')
+        Copy-Item -LiteralPath $roiFile -Destination "$capVideo.roi.json"   # 위와 같은 차로 구역
+        $capCsv = "$capVideo.events.csv"
+        $origFaults = $env:DETECTVIEW_TEST_FAULTS
+        $env:DETECTVIEW_TEST_FAULTS = 'event-rows-2'   # 앱은 띄울 때만 읽는다 — 띄운 뒤 곧바로 되돌린다
+        try { $proc = Start-DetectView $ExeDir }
+        finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+        $root = $proc.Root
+        $play   = Need $root 'Btn_PlayPause'
+        $status = Need $root 'Txt_Status'
+        $range  = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $capVideo
+        $null = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
+        $ok = WaitFor { $range.Current.Value -ge 13500 } 20000
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        $toggle = Need $root 'Btn_EventToggle'
+        Click $toggle
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $items = Get-LogItems (Need $root 'EventList')
+        $total = Header-Count $toggle
+        Check '목록이 넘치면 최근 행만 남음 (event-rows-2 — 2행)' ($ok -and $items.Count -eq 2) "목록 $($items.Count)행 · 헤더='$(NameOf $toggle)' · 위치 $([int]$range.Current.Value) ms"
+        Click (Need $root 'Btn_EventSave')
+        $ok = WaitFor { Test-Path $capCsv } 3000
+        $lines = if ($ok) { @(Get-Content $capCsv -Encoding utf8) } else { @() }
+        $real = @($lines | Select-Object -Skip 1 | Where-Object { $_ -notmatch ',view_changed,' })
+        $initial = @($real | Where-Object { $_ -match '^(\d+),[\d:.]+,initial,' -and [int]$Matches[1] -le 1000 })
+        Check '헤더 개수와 CSV 는 목록에서 빠진 초반 기록까지 (처음 1초의 initial 행)' ($ok -and $initial.Count -ge 1 -and $total -gt 2 -and $real.Count -eq $total) `
+            "CSV 이벤트 $($real.Count)행 · 헤더 ${total}건 · 처음 1초 initial $($initial.Count)행 · 첫 행 '$(if ($lines.Count -gt 1) { $lines[1] })'"
+    }
+    else { Note '목록이 넘칠 때의 CSV' "Debug 빌드가 아니라 건너뜀 — 시험용 결함 event-rows-2 는 Release 에 없다 ($ExeDir)" }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

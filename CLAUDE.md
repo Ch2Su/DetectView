@@ -174,7 +174,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - 검출(`ProcessFrame`)이 **10번 이어서 실패하면** 재생을 멈추고 상태바에 위치·사유(`OnAnalysisStopped` — 파일은 실패가 시작된 곳으로 되돌린다). 한 번은 그 프레임만 건너뛴다.
   예외를 디버그 출력만 남기고 넘기던 옛 길로 되돌리지 말 것(계속 실패해도 '재생 완료'로 끝났다).
   단 **멈춘 채 옮긴 한 장**(한 장 보기)은 건너뛰지 않고 그 위치의 프레임을 박스 없이 보인다(`_lastFrame` 도 바꾼다 — 상태바에 위치·사유, 검출 수 칸 '검출 실패'. 2026-11-28 둘째 리뷰 2번 —
-  건너뛰면 화면과 [정밀 분석]의 대상은 옛 프레임, 시각 표시만 새 위치였다)
+  건너뛰면 화면과 [정밀 분석]의 대상은 옛 프레임, 시각 표시만 새 위치였다). 그 한 장도 검출한 프레임과 **같은 길**(시크 뒤 정리·화면 식별·뷰/구역/유고 표시)로 내보내고
+  추적기·감지기에만 넣지 않는다(`detectFailWhy` — 2026-12-01 리뷰 1번: 그림만 따로 보내면 'V1 · 1개'·구역·'⚠ 유고 후보'·구역 편집이 옮기기 전 화면 것으로 남아 다른 화면을 보며 그린 구역이 옛 뷰에 저장될 수 있었다)
 - 디코딩 버퍼는 `_lastFrame` 과 맞바꿔 재사용한다(매 프레임 `Clone()` 금지), `BitmapSource.Create` 는 `IntPtr` 오버로드
 
 ## 도메인 지식 — 화면 HUD
@@ -238,7 +239,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 
 자세한 설명은 [docs/incident-detection.md](docs/incident-detection.md) '구역 진입·나감 이벤트'. 요점:
 - `ZoneEventDetector`: 추적된 박스의 **발 위치**(아래 가운데)로 진입 0.2초 · 나감 0.5초를 확정하고, 안에서 1.5초 넘게 끊기면 '나감 (추적 끝)' — **감지기가 불리지 않은 공백도 같다**(검은 끊김·카메라가 움직이는 동안 루프가 건너뛰어도, 다시 보였을 때 마지막으로 본 뒤 1.5초가 지났으면 그 관측을 반영하기 전에 '나감 (추적 끝)' 뒤 새로 센다 — 2026-11-28 둘째 리뷰 1번). Reset 직후(0.5초 안) **처음 볼 때 이미 안에 있던** 물체만 '이미 안에 있음'(밖에서 보였다 들어오면 '진입' — 2026-11-28). 무시 구역은 이벤트가 없다
-- 루프는 구역의 **불변 스냅샷**(`_zoneShapes`)만 읽고, 구역을 바꾸면 `_zoneEventsReset` 깃발로 감지기를 비운다. 로그는 영상 아래 접이식 패널(최대 2000건), [CSV 저장] → `<영상>.events.csv`
+- 루프는 구역의 **불변 스냅샷**(`_zoneShapes`)만 읽고, 구역을 바꾸면 `_zoneEventsReset` 깃발로 감지기를 비운다. 로그는 영상 아래 접이식 패널 — 목록은 최근 2000행이지만 헤더 개수와 [CSV 저장](→ `<영상>.events.csv`)은 영상을 연 뒤의 모든 이벤트(`_eventLog`. 2026-12-01 리뷰 2번 — 예전엔 CSV 도 목록만 써서 오래 분석하면 초반 기록이 빠졌다)
 
 ## 도메인 지식 — 유고 규칙 (유고 감지 4단계, 2026-11-03)
 
@@ -376,16 +377,16 @@ pwsh tests/ui/Run-All.ps1
 - 요소는 **`x:Name`(UIA AutomationId)** 으로 찾고 [파일 열기]만 버튼 글자로 찾는다. 버튼 아이콘은 `Ui.Glyph` 로 그린다 — `Content` 를 문자열이 아닌 것으로 바꾸면 UIA 이름이 비어 버튼을 못 찾는다.
   툴팁도 문자열로(UIA HelpText). 상태 문구·버튼 글자·툴팁 문구·창 제목 형식도 검사 대상이다 — **이름·문구를 바꾸면 테스트도 같이 고칠 것**
 - 파일: `Test-FilePlayback`(재생·시크·SAHI·EOF·범례·번호) · `Test-Tracking`(test4 덤프트럭의 번호·정지, 시크 뒤 새 번호) · `Test-Roi`(실제 마우스로 구역 편집·파일) ·
-  `Test-SceneChange`(전환 배지·검은 끊김) · `Test-ZoneEvents`(이벤트 로그·CSV) · `Test-Incident`(유고 후보·해소) · `Test-VlmAnnotation`(가짜 VLM 으로 VLM 줄·CSV·끄기·실패) · `Test-ViewIdentity`(합성 재방문 영상의 뷰 식별) · `Test-CameraPose`(test6 의 천천히 한 줌아웃 → 새 뷰) ·
-  `Test-VfrPlayback`(VFR webm 두 개 + 평균 fps 는 정상인 VFR mp4 — 화면의 시각 막대 부호로 보인 프레임 확인) · `Test-FileDetectFault`(검출 연속 실패 → 멈춤·알림·재개 · 멈춘 채 옮긴 한 장의 검출 실패 → 박스 없이 보이고 SAHI 도 그 프레임, Debug 만) · `Test-ScreenHud`(HUD·캡처 방식·결함 주입) · `Test-NpuSwitch`(NPU·TensorRT 전환·창 응답·TensorRT 와 GPU 검출 비교·실패 경로)
+  `Test-SceneChange`(전환 배지·검은 끊김) · `Test-ZoneEvents`(이벤트 로그·CSV · 목록이 넘쳐도 CSV 는 처음부터 — Debug 만) · `Test-Incident`(유고 후보·해소) · `Test-VlmAnnotation`(가짜 VLM 으로 VLM 줄·CSV·끄기·실패) · `Test-ViewIdentity`(합성 재방문 영상의 뷰 식별) · `Test-CameraPose`(test6 의 천천히 한 줌아웃 → 새 뷰) ·
+  `Test-VfrPlayback`(VFR webm 두 개 + 평균 fps 는 정상인 VFR mp4 — 화면의 시각 막대 부호로 보인 프레임 확인) · `Test-FileDetectFault`(검출 연속 실패 → 멈춤·알림·재개 · 멈춘 채 옮긴 한 장의 검출 실패 → 박스 없이 보이고 SAHI 도 그 프레임 · 다른 화면으로 옮긴 한 장이면 그 화면의 뷰·유고 '시크' 해소, Debug 만) · `Test-ScreenHud`(HUD·캡처 방식·결함 주입) · `Test-NpuSwitch`(NPU·TensorRT 전환·창 응답·TensorRT 와 GPU 검출 비교·실패 경로)
 - `Measure-Fps.ps1 -ExeDir <폴더>` 는 테스트가 아니라 A/B 계측이다 — 실행 묶음끼리 수 FPS 흔들리니 기준선을 앞뒤로 두 번 잰다
 - 종료 코드 = 실패 건수(`Run-All` 은 0/1). 스크립트는 UTF-8 **BOM** 으로 저장한다(Windows PowerShell 5.1 이 한국어를 깨뜨리지 않게 — `Run-All` 이 첫머리에서 검사하고
   `.editorconfig` 가 편집기에 알린다). 파일 열기 대화상자 자동화 요령은 `Common.ps1` 머리말
 - UIA 루트는 **`Start-DetectView` 가 돌려준 프로세스의 `.Root`** 를 쓴다 — WPF 트리가 붙을 때까지 기다려 확인한 바로 그 루트다(`Wait-AppRoot`). `$AE::FromHandle` 로 다시 잡지 말 것:
   창이 뜬 직후에 잡은 루트는 WPF 요소가 안 보이는 Win32 프록시일 수 있고 그 루트로는 끝까지 못 찾는다(2026-11-17 데스크탑 — docs/testing.md).
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`(난 곳을 붙인다)
-- 마지막 전체 통과: 2026-11-28 밤, 데스크탑 — ChatGPT 리뷰를 확인해 고친 판(테스트의 영상 격리 · 짝 모델 도구의 원본 보호 · '이미 안에 있음' 판정 · 평균 fps 는 정상인 VFR 의 PTS 위치 · 검출 연속 실패 알림) Debug `Run-All` 327 항목 모두 통과
-  (`Test-ScreenHud` 는 화면에 물체가 없어 몇 개가 [INFO]), `TrackerCheck selftest` 모두 통과(139). 배포본 `publish` 도 이 판으로 새로 만들었다(`Run-All -ExeDir publish` 279 항목 통과, docs/build-deploy.md).
+- 마지막 전체 통과: 2026-12-01 밤, 데스크탑 — 셋째 리뷰의 코드 두 항목(다른 화면으로 옮긴 한 장의 검출 실패 뒤 옛 뷰·구역·유고 표시가 남음 · 목록이 넘치면 CSV 초반 기록이 빠짐)을 고친 판 Debug `Run-All` 345 항목 모두 통과
+  (`Test-ScreenHud` 는 화면에 물체가 없어 몇 개가 [INFO]). `TrackerCheck selftest` 는 11-29 새벽 141 통과(그 뒤 추적기·감지기는 안 바뀜). 배포본 `publish` 는 11-29 판(`e4a1a93` — `Run-All -ExeDir publish` 280 통과, docs/build-deploy.md).
   `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(그날 한 번 — 다시 돌리면 통과). 자세한 기록과 그 전 기록(노트북 포함)은 docs/testing.md
 - 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다
   (2026-11-29 새벽 — 둘째 리뷰 반영판의 `Run-All` 에서 10건, 고치기 전 커밋을 따로 빌드해 돌려도 같게 모자랐다. 같은 날 오전 같은 판의 배포본 `Run-All -ExeDir publish` 에선 모두 통과). 표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다

@@ -24,9 +24,10 @@ namespace DetectView
     ///   file-detect-fail  파일 재생의 검출이 영상 5.0초 이상인 첫 프레임부터 12번 이어서 예외, 그 뒤 풀린다 — 10번째에 멈추고 상태바에 위치·사유,
     ///                     다시 재생하면 5.0초부터(Test-FileDetectFault)
     ///   file-detect-step  멈춘 채 옮긴 한 장(한 장 보기)의 검출이 한 번 예외 — 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault)
+    ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
-    /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)과 TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)는 값을 돌려줘야 해서
-    /// #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs)
+    /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
+    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)는 값을 돌려줘야 해서 #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs)
     /// </summary>
     internal static class TestFaults
     {
@@ -122,6 +123,9 @@ namespace DetectView
             await Task.Delay(2500);
             throw new InvalidOperationException($"시험용 결함: TensorRT 준비 실패 ({EnvVar}=trt-prep-fail)");
         }
+
+        /// <summary>[UI] 이벤트 목록에 둘 행 수 — event-rows-2 면 2, 없으면 null(평소 값). 목록이 넘쳐 오래된 행이 빠지는 길을 2000건 넘게 쌓지 않고 돌려 본다 (MainWindow.Events.cs)</summary>
+        public static int? EventListRows() => Has("event-rows-2") ? 2 : null;
 
         private enum FakeVlmMode { Answer, Down, Absent }
 
