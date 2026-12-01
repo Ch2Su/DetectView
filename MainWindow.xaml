@@ -252,6 +252,10 @@
                                     Height="26" Style="{StaticResource SideButton}"
                                     ToolTipService.ShowDuration="60000"
                                     Click="Btn_EventToggle_Click"/>
+                            <!-- 지금 뷰에 구역이 없을 때만 — '0건'이 아무 일 없던 것인지 구역이 없어서인지 가르게 (MainWindow.Events.cs UpdateEventHint, 2026-12-01 시안 '작은 개선' b).
+                                 [이벤트 N건] 버튼 오른쪽 끝에 얹는다 — 버튼 글자(UIA 이름 '이벤트 N건')는 그대로 -->
+                            <TextBlock x:Name="Txt_EventHint" Grid.Column="0" Margin="0,0,10,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="{StaticResource SubTextBrush}" IsHitTestVisible="False" Visibility="Collapsed"/>
                             <!-- 풀리지 않은 유고 후보가 있을 때만 (IncidentRules.cs) — 로그를 접어 둬도 보이게 -->
                             <TextBlock x:Name="Txt_EventIncident" Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center"
                                        FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
@@ -275,20 +279,33 @@
                                     IsEnabled="False"
                                     Click="Btn_EventClear_Click"/>
                         </Grid>
+                        <!-- 펼친 목록이 비었고 지금 뷰에 구역이 없을 때 (UpdateEventHint) -->
+                        <TextBlock x:Name="Txt_EventEmpty" Grid.Row="1" Margin="16,12,16,0" VerticalAlignment="Top" Panel.ZIndex="1"
+                                   FontSize="12" Foreground="{StaticResource SubTextBrush}" TextWrapping="Wrap" IsHitTestVisible="False" Visibility="Collapsed"
+                                   Text="구역이 없는 뷰라 이벤트가 쌓이지 않습니다 — 멈춘 뒤 왼쪽 '구역'의 [추가]로 그리세요."/>
                         <ListBox x:Name="EventList" Grid.Row="1" Height="112" Margin="4,0,4,4"
-                                 Style="{StaticResource LogListBox}" Visibility="Collapsed">
+                                 Style="{StaticResource LogListBox}" Visibility="Collapsed"
+                                 MouseDoubleClick="EventList_MouseDoubleClick" KeyDown="EventList_KeyDown">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <StackPanel>
-                                        <StackPanel Orientation="Horizontal" Height="20">
+                                        <DockPanel Height="20">
+                                            <!-- 유고 후보 행에만 — 그 장면을 다시 본다 (MainWindow.Replay.cs, 2026-12-01 시안 '다시 보기' 안 2). 두 번 누르기·Enter 도 같다 -->
+                                            <Button DockPanel.Dock="Right" Content="다시 보기" local:Ui.Glyph="&#xE768;"
+                                                    AutomationProperties.AutomationId="Btn_EventReplay"
+                                                    Visibility="{Binding ReplayVisibility}" Height="20" Padding="6,0" Margin="8,0,0,0" FontSize="11"
+                                                    Style="{StaticResource SideButton}" ToolTipService.ShowDuration="60000"
+                                                    ToolTip="이 후보 장면을 다시 봅니다 — 차가 멈추기 시작하기 2초 전부터 선언 2초 뒤까지 (이 동안의 이벤트는 로그에 쌓지 않음)"
+                                                    Click="Btn_EventReplay_Click"/>
                                             <TextBlock Text="{Binding Time}" Width="58" VerticalAlignment="Center"
                                                        FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{StaticResource SubTextBrush}"/>
                                             <TextBlock Text="{Binding LabelText}" Width="124" VerticalAlignment="Center"
                                                        FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding LabelBrush}"/>
                                             <TextBlock Text="{Binding ZoneText}" Width="118" VerticalAlignment="Center"
                                                        FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{Binding ZoneBrush}"/>
-                                            <TextBlock Text="{Binding ActionText}" VerticalAlignment="Center" FontSize="12" Foreground="{Binding ActionBrush}"/>
-                                        </StackPanel>
+                                            <TextBlock Text="{Binding ActionText}" VerticalAlignment="Center" FontSize="12" Foreground="{Binding ActionBrush}" FontWeight="{Binding ActionWeight}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </DockPanel>
                                         <!-- VLM 줄 (MainWindow.Vlm.cs — 시안 '두 줄 행'): 유고 후보 행에 VLM 상태가 있을 때만. 'VLM' 표 + 단서 칩 + 설명 한 줄(넘치면 …, 전문은 행 툴팁).
                                              라벨 열 밑(58px)에서 시작한다 -->
                                         <DockPanel Height="20" Margin="58,0,0,0" Visibility="{Binding VlmVisibility}">

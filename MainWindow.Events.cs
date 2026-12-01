@@ -42,14 +42,23 @@ namespace DetectView
                 ZoneText = e.ZoneName;
                 ZoneBrush = RoiTheme.SolidOf(e.ZoneKind);
             }
-            // 유고 후보 행은 빨갛게, 해소 행은 초록으로 (그 밖의 이벤트는 기본 글자색)
+            // 유고 후보 행은 빨갛게, 풀린 행(다시 움직임)은 초록, 관찰이 끊긴 행(확인 필요)은 호박색으로 (그 밖의 이벤트는 기본 글자색 — ZoneEvent.ActionText)
             ActionBrush = e.Kind switch
             {
                 ZoneEventKind.Incident => RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed),
-                ZoneEventKind.IncidentEnd => RoiTheme.Res<Brush>("OkBrush", Brushes.LightGreen),
+                ZoneEventKind.IncidentEnd when e.Note.Length == 0 => RoiTheme.Res<Brush>("OkBrush", Brushes.LightGreen),
+                ZoneEventKind.IncidentEnd => RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod),
                 _ => RoiTheme.Res<Brush>("TextBrush", Brushes.White),
             };
             ActionText = e.ActionText;
+            // 유고 후보 행만 옅은 빨강 바탕 · 왼쪽 막대 · 위아래 여백 · 굵은 글자 — 로그를 훑을 때 눈에 걸리게 (2026-12-01 시안 '작은 개선' a, 사용자 선택).
+            // 막대(3px) 만큼 왼쪽 여백을 줄여 글자 줄은 다른 행과 같다
+            bool candidate = e.Kind == ZoneEventKind.Incident;
+            RowBack = candidate ? RoiTheme.Res<Brush>("IncidentRowBrush", Brushes.Transparent) : Brushes.Transparent;
+            RowEdge = candidate ? new Thickness(3, 0, 0, 0) : new Thickness(0);
+            RowPadding = candidate ? new Thickness(3, 4, 6, 4) : new Thickness(6, 0, 6, 0);
+            ActionWeight = candidate ? FontWeights.SemiBold : FontWeights.Normal;
+            ReplayVisibility = candidate ? Visibility.Visible : Visibility.Collapsed;
             DisplayName = string.Join(" ", new[] { Time, LabelText, ZoneText, ActionText }.Where(s => s.Length > 0));
         }
 
@@ -61,6 +70,12 @@ namespace DetectView
         public Brush ZoneBrush { get; }
         public string ActionText { get; }
         public Brush ActionBrush { get; }
+        public FontWeight ActionWeight { get; }
+        public Brush RowBack { get; }
+        public Thickness RowEdge { get; }
+        public Thickness RowPadding { get; }
+        /// <summary>[다시 보기] 버튼 — 유고 후보 행에만 (MainWindow.Replay.cs)</summary>
+        public Visibility ReplayVisibility { get; }
         /// <summary>UIA 이름 — "00:11.2 CAR #40 Z1 차로 진입". VLM 줄은 넣지 않는다(UI 테스트가 이 이름을 그대로 읽는다 — VLM 은 <see cref="VlmStatus"/>)</summary>
         public string DisplayName { get; }
 
@@ -270,6 +285,19 @@ namespace DetectView
             Btn_EventToggle.ToolTip = _eventsExpanded ? "이벤트 목록을 접습니다"
                 : $"이벤트 목록을 펼칩니다 — 구역에 들어오고 나간 물체가 최근 순으로 쌓입니다 (구역은 왼쪽 패널에서 그립니다). 목록엔 최근 {s_maxEventRows}행까지, [CSV 저장]은 처음부터 모두";
             Btn_EventSave.ToolTip = _eventLog.Count > 0 ? "영상을 연 뒤의 이벤트를 모두(목록에서 빠진 오래된 것까지) 영상 옆 <영상>.events.csv 로 저장합니다 (있으면 덮어씀)" : "저장할 이벤트가 없습니다";
+            UpdateEventHint();
+        }
+
+        // 지금 뷰에 구역이 없으면 그 뷰에선 이벤트가 쌓일 수 없다 — 헤더에 그 까닭을, 펼친 목록이 비었으면 그리는 법을 보인다.
+        // 예전엔 구역을 안 그린 뷰와 구역을 두고 지켜봤지만 아무 일 없던 뷰가 똑같이 '이벤트 0건'이었다(2026-12-01 셋째 리뷰 — 시안 '작은 개선' b, 사용자 선택).
+        // 뷰를 아직 모르면(뷰 확인 중) 말하지 않는다. 뷰·구역이 바뀔 때(RefreshRoiList)와 패널이 바뀔 때(UpdateEventPanel) 부른다
+        private void UpdateEventHint()
+        {
+            int view = ZoneLayer.ViewId;
+            bool noZones = _mode == SourceMode.File && view > 0 && !ZoneLayer.VisibleZones.Any();
+            Txt_EventHint.Text = noZones ? $"이 뷰(V{view})엔 구역이 없습니다" : "";
+            Txt_EventHint.Visibility = noZones ? Visibility.Visible : Visibility.Collapsed;
+            Txt_EventEmpty.Visibility = noZones && _eventsExpanded && _eventItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void Btn_EventToggle_Click(object sender, RoutedEventArgs e)

@@ -65,6 +65,8 @@
         <SolidColorBrush x:Key="DangerHoverBackBrush" Color="{StaticResource DangerHoverBackColor}" po:Freeze="True"/>
         <SolidColorBrush x:Key="DangerEdgeBrush" Color="{StaticResource DangerEdgeColor}" po:Freeze="True"/>
         <SolidColorBrush x:Key="DangerTextBrush" Color="{StaticResource DangerTextColor}" po:Freeze="True"/>
+        <!-- 이벤트 로그의 유고 후보 행 바탕 (MainWindow.Events.cs EventListItem.RowBack — 2026-12-01 시안 '작은 개선' a) -->
+        <SolidColorBrush x:Key="IncidentRowBrush" Color="{StaticResource DangerColor}" Opacity="0.10" po:Freeze="True"/>
 
         <!-- ===== 검출 박스 (BoxLayer — HUD 오버레이와 앱 안 영상이 같이 쓴다. 처음 그릴 때 한 번 읽는다) =====
              클래스 색 키 = "Box." + 모델 라벨, 목록에 없는 라벨은 Box.Other. 가장 흔한 car 는 강조색과 같은 계열.
@@ -436,7 +438,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <Border x:Name="bd" Background="Transparent" CornerRadius="2" Padding="{TemplateBinding Padding}">
+                        <!-- 행마다 바탕·왼쪽 막대·여백을 항목(EventListItem)이 준다 — 유고 후보 행만 옅은 빨강·막대·위아래 여백 (마우스·선택 강조는 아래 트리거가 덮는다) -->
+                        <Border x:Name="bd" Background="{Binding RowBack}" BorderBrush="{StaticResource DangerBrush}" BorderThickness="{Binding RowEdge}"
+                                CornerRadius="2" Padding="{Binding RowPadding}">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>

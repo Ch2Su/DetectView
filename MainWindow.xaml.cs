@@ -144,6 +144,7 @@ namespace DetectView
                 if (SeekPending) RequestStepFrame();
                 Btn_PlayPause.Content = "재생";
                 _overlay?.ClearBoxes();   // 멈춘 박스가 화면에 남지 않도록
+                if (_mode == SourceMode.File && !_isUserDraggingSlider) UpdateTimeText(VideoSlider.Value);   // 멈췄다 — 0.1초까지 (UpdateTimeText)
             }
             else
             {
@@ -162,6 +163,7 @@ namespace DetectView
                     Txt_Status.Text = _mode == SourceMode.File ? $"파일: {System.IO.Path.GetFileName(_filePath)}" : _statusBeforeAnalysisStop;
                     Txt_Status.ToolTip = null;
                 }
+                if (!_replayActive) ClearReplayNote();   // 다시 보기가 끝나 멈췄던 것을 이어 재생 — 그 알림을 거둔다 (다시 보는 중의 일시정지·재개면 둔다)
                 _playSignal.Set();
                 _isPlaying = true;
                 Btn_PlayPause.Content = "일시정지";

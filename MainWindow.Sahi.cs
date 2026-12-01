@@ -77,7 +77,7 @@ namespace DetectView
                 Txt_DetectionCount.Text = $"검출 {count} (SAHI)";
                 // 파일이면 분석한 프레임의 위치도 보인다 — 어느 장면을 분석했는지 (UI 테스트도 이걸로 시크한 위치를 분석했는지 본다)
                 Txt_Status.Text = _mode == SourceMode.File
-                    ? $"정밀 분석 완료: {count}개 ({FormatTime(posMs, Math.Max(_durationMs, posMs) >= 3_600_000)})"
+                    ? $"정밀 분석 완료: {count}개 ({FormatTime(posMs, Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)})"
                     : $"정밀 분석 완료: {count}개";
             }
             catch (OperationCanceledException)

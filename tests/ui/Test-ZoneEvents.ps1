@@ -6,11 +6,11 @@
 #   1) 접어 둔 패널(헤더 한 줄, 목록 안 보임) → 펼치면 목록이 보임
 #   2) 재생 3초 안에 멈춘 트럭이 'Z1 차로 이미 안에 있음' 으로 기록됨
 #   3) 도는 구간(10.5~11.4초)을 지나면 '화면 전환 → 새 뷰 V2 (구역 없음)' 표시가 남고, 그 뒤로는 이벤트가 없다 (구역은 V1 의 것 — 새 뷰엔 구역이 없다)
-#   4) 헤더 개수 = 표시를 뺀 항목 수
+#   4) 헤더 개수 = 표시를 뺀 항목 수 · 구역이 있는 뷰(V1)엔 헤더에 까닭이 없고, 구역이 없는 새 뷰(V2)에선 '이 뷰(V2)엔 구역이 없습니다' (2026-12-01)
 #   5) [CSV 저장]: 영상 옆 <영상>.events.csv — 헤더·행 수·initial 행·view_changed 행, 상태바 문구
 #   6) 시크하면 감지가 다시 시작해 멈춘 트럭이 다시 기록됨 (멈췄던 이벤트도 풀림)
 #   7) [비우기]: 목록·개수가 비고 저장이 꺼짐
-#   8) 구역이 없는 영상(test1)은 이벤트 0건 · 정지하면 패널이 사라짐
+#   8) 구역이 없는 영상(test1)은 이벤트 0건 + 헤더에 까닭 · 펼치면 그리는 법 한 줄 · 정지하면 패널이 사라짐
 #   9) (Debug 만 — 시험용 결함 event-rows-2 로 목록을 2행으로) 목록이 넘쳐 오래된 행이 빠져도 헤더 개수와 [CSV 저장]은 처음부터 — 처음 1초의 initial 행이 CSV 에 있다
 #
 #   pwsh tests\ui\Test-ZoneEvents.ps1                              # bin\Debug 빌드
@@ -75,6 +75,7 @@ try {
     # 차량 7종 — 로그 라벨은 그 순간의 클래스라 같은 트럭이 다른 차량 클래스로 잡힐 수 있다 (Test-Incident 머리말 4)
     $initial = @($items | Where-Object { $_.Name -match '^\d\d:\d\d\.\d (CAR|TRUCK|BUS|MOTORCYCLE|SCOOTER|BICYCLE|PICKUP) #(\d+) Z1 차로 이미 안에 있음$' -and $_.Ms -le 1000 })
     $stays = @($initial | Where-Object { $id = [regex]::Match($_.Name, '#(\d+)').Groups[1].Value; @($items | Where-Object { $_.Name -match "#$id Z1 차로 나감" -and $_.Ms -lt 10500 }).Count -eq 0 })
+    Check '구역이 있는 뷰(V1)엔 헤더에 0건 까닭이 없음' ($null -eq (ById $root 'Txt_EventHint')) ''
     Check '멈춘 트럭이 Z1 차로 이미 안에 있음으로 기록되고 도는 구간까지 나가지 않음' ($initial.Count -ge 1 -and $stays.Count -ge 1) "처음 1초 안 '이미 안에 있음' $($initial.Count)건, 그중 남은 것 $($stays.Count)건: $((($items | Select-Object -Last 4).Name) -join ' | ')"
 
     # 3) 도는 구간을 지나면 표시가 남고 그 뒤 이벤트는 없다
@@ -85,6 +86,8 @@ try {
     $after = @($items | Where-Object { -not $_.Marker -and $markers.Count -and $_.Ms -gt $markers[0].Ms + 100 })
     Check '표시 뒤로는 이벤트가 없음 (구역이 그려진 뷰인지 알 수 없어 멈춤)' ($after.Count -eq 0) "표시 뒤 이벤트 $($after.Count)개 $((($after | Select-Object -First 3).Name) -join ' | ')"
     $real = @($items | Where-Object { -not $_.Marker })
+    $hint = ById $root 'Txt_EventHint'
+    Check '구역이 없는 새 뷰(V2)에선 헤더에 까닭' ($null -ne $hint -and (NameOf $hint) -eq '이 뷰(V2)엔 구역이 없습니다') "까닭='$(if ($hint) { NameOf $hint })'"
     Check '헤더 개수 = 표시를 뺀 항목 수' ((Header-Count $toggle) -eq $real.Count) "헤더='$(NameOf $toggle)' 항목 $($items.Count)개(표시 $($markers.Count))"
 
     # 5) CSV 저장
@@ -125,6 +128,12 @@ try {
     $toggle = ById $root 'Btn_EventToggle'
     $null = WaitFor { $range.Current.Value -ge 4000 } 15000
     Check '구역 없는 영상: 4초 재생해도 이벤트 0건' ($ok -and (Header-Count $toggle) -eq 0 -and -not $save.Current.IsEnabled) "상태='$(NameOf $status)' 헤더='$(NameOf $toggle)'"
+    $hint = ById $root 'Txt_EventHint'
+    Check '구역 없는 영상: 헤더에 0건 까닭' ($null -ne $hint -and (NameOf $hint) -eq '이 뷰(V1)엔 구역이 없습니다') "까닭='$(if ($hint) { NameOf $hint })'"
+    Click $toggle
+    $ok = WaitFor { $null -ne (ById $root 'Txt_EventEmpty') } 3000
+    Check '구역 없는 영상: 펼친 빈 목록에 그리는 법' ($ok -and (NameOf (ById $root 'Txt_EventEmpty')) -like '구역이 없는 뷰라 이벤트가 쌓이지 않습니다*') ''
+    Click $toggle
 
     # 9) 목록이 넘쳐도 CSV 는 처음부터 (2026-12-01 리뷰 2번 — Debug 만): 목록은 최근 2000행만 두고 오래된 행부터 버린다. 예전엔 [CSV 저장]도 그 목록만 써서
     #    오래 분석하면 초반 기록이 소리 없이 빠졌다(중간에 저장했어도 나중에 다시 저장하면 첫 CSV 에 있던 후보가 사라졌다). 시험용 결함 event-rows-2 로

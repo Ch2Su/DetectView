@@ -125,7 +125,8 @@ try {
     Click $sahi
     $ok = WaitFor { (NameOf $count) -like '*(SAHI)*' -and (NameOf $status) -like '정밀 분석 완료*' } 30000
     $st = NameOf $status
-    $sec = if ($st -match '\((\d+):(\d\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] } else { -1 }
+    # 결과 시각은 0.1초까지 (2026-12-01 — 'mm:ss.f')
+    $sec = if ($st -match '\((\d+):(\d\d)\.(\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] + [int]$Matches[3] / 10.0 } else { -1 }
     $v = $range.Current.Value
     Check '재생 중 시크 직후 SAHI → 그 위치 분석' ($ok -and [Math]::Abs($sec - $q / 1000) -le 1.5 -and [Math]::Abs($v - $q) -lt 1500) `
         "상태='$st' · 시크 $([int]$q) ms · 슬라이더 $([int]$v) ms"

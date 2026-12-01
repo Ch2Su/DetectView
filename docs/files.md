@@ -29,6 +29,7 @@
 | `SceneThumbnail.cs` | 프레임 → 64×36 흑백 그림(면적 평균 축소 — 썸네일 + 감지기로 프레임당 약 0.8 ms). 앱과 실험 도구가 **같은 코드**로 만들어야 도구가 잰 임계값이 앱에서도 맞는다 (OpenCvSharp — TrackerCheck 도 소스로 링크) |
 | `MainWindow.Scene.cs` | 영상 위 화면 전환 배지(`SceneBadge` — `ShowSceneBadge`). 감지·추적기 연결은 `PlaybackLoop` |
 | `ZoneEvents.cs` | 구역 진입·나감 이벤트 순수 알고리즘(`ZoneEventDetector`) — 추적기를 거친 박스의 발 위치가 구역 안인지로 본다. WPF 없음 — experiments 가 소스로 링크 (2026-11-03, 아래 "구역 진입·나감 이벤트") |
+| `MainWindow.Replay.cs` | 후보 장면 다시 보기(2026-12-01) — 이벤트 로그의 유고 후보 행([다시 보기] · 두 번 누르기 · Enter)에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 재생 루프에 넘기고, 다시 보는 동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`MainWindow.Playback.cs` 의 `replay`·`replayDirty`) |
 | `MainWindow.Events.cs` | 영상 아래 접이식 이벤트 로그 패널(`EventLogPanel` — 목록·CSV 저장·비우기·헤더의 `⚠ 유고 후보 N`)과 구역 스냅샷을 루프에 넘기는 `PublishZoneShapes`. 유고 후보 행의 VLM 둘째 줄(`EventListItem` 의 VLM 속성 — 단서 칩·한 줄 설명, CSV 끝 `vlm`·`vlm_cues`·`vlm_desc`) |
 | `MainWindow.Vlm.cs` | VLM 설명(2026-11-07 — 아래 "VLM 설명"): [VLM 설명] 토글·Ollama 확인·모델 올리고 내리기, 루프가 떼어 준 그림 영역을 큐(4칸)에 넣고 작업 하나가 VLM 을 불러 그 행에 붙인다 |
 | `VlmAnnotator.cs` | VLM 질문·스키마·요청 JSON·답 읽기(`VlmPrompt` — 실험 4차와 글자까지 같게)와 Ollama HTTP 호출(`OllamaVlmClient`), 단서(`VlmCue`)·결과(`VlmResult`). WPF·OpenCV 없음 — TrackerCheck 가 소스로 링크 |

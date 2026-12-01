@@ -109,9 +109,9 @@ try {
     Click $sahi
     $ok = WaitFor { (NameOf $count) -like '*(SAHI)*' -and (& $status0) -like '정밀 분석 완료*' } 30000
     $st = & $status0
-    $sec = if ($st -match '\((\d+):(\d\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] } else { -1 }
-    # 시크 전 프레임(14초 넘음)을 분석했으면 (00:14) 라 걸린다
-    Check '뒤로 시크 직후 SAHI → 그 위치 분석' ($ok -and $sec -ge 12 -and $sec -le 13) "상태='$st' (시크 12,500 ms)"
+    $sec = if ($st -match '\((\d+):(\d\d)\.(\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] + [int]$Matches[3] / 10.0 } else { -1 }   # 결과 시각은 0.1초까지 (2026-12-01)
+    # 시크 전 프레임(14초 넘음)을 분석했으면 (00:14.x) 라 걸린다
+    Check '뒤로 시크 직후 SAHI → 그 위치 분석' ($ok -and $sec -ge 12 -and $sec -lt 14) "상태='$st' (시크 12,500 ms)"
     if (-not $past) { Note '뒤로 시크 직후 SAHI 판별력' '14초를 못 넘긴 채 되감음 — 시크 전 프레임도 12~13초일 수 있어 옛 버그를 가리지 못함' }
     elseif ([Math]::Abs($pre - 12500) -gt 0.5) { Note '뒤로 시크 직후 SAHI 판별력' "누르기 전에 되감기가 끝남(슬라이더 $([int]$pre) ms) — 이번 실행은 옛 버그를 가리지 못함" }
     $null = WaitFor { $play.Current.IsEnabled } 30000
@@ -173,8 +173,8 @@ try {
     Click $sahi
     $ok = WaitFor { (NameOf $count) -like '*(SAHI)*' -and (& $status0) -like '정밀 분석 완료*' } 30000
     $st = & $status0
-    $sec = if ($st -match '\((\d+):(\d\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] } else { -1 }
-    Check 'fps1000 멈춘 채 시크 → SAHI 가 그 위치 분석' ($ok -and $sec -eq 13) "상태='$st' (시크 13,500 ms → 13,521 프레임)"
+    $sec = if ($st -match '\((\d+):(\d\d)\.(\d)\)$') { [int]$Matches[1] * 60 + [int]$Matches[2] + [int]$Matches[3] / 10.0 } else { -1 }   # 결과 시각은 0.1초까지 (2026-12-01)
+    Check 'fps1000 멈춘 채 시크 → SAHI 가 그 위치 분석' ($ok -and $sec -ge 13 -and $sec -lt 14) "상태='$st' (시크 13,500 ms → 13,521 프레임)"
     $null = WaitFor { $play.Current.IsEnabled } 30000
     Click $play   # SAHI 가 멈춘 재생을 다시 — 아래 EOF 단계는 재생 중이어야 한다
 

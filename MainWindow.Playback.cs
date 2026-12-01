@@ -204,15 +204,19 @@ namespace DetectView
         {
             // 1시간이 넘는 영상은 시를 붙인다 — mm 은 분 성분(0~59)뿐이라 65분이 "05:00"으로 보였다
             bool hours = Math.Max(_durationMs, posMs) >= 3_600_000;
-            string curStr = FormatTime(Math.Max(0, posMs), hours);
-            string totStr = _durationMs > 0 ? FormatTime(_durationMs, hours) : "--:--";
+            // 멈췄으면(일시정지·슬라이더를 놓음·한 장 보기·끝) 0.1초까지 — 로그(00:05.2)와 보고 있는 장면을 견주게. 재생 중엔 초까지만(0.1초가 계속 바뀌면 산만하다)
+            // (2026-12-01 시안 '작은 개선' d, 사용자 선택)
+            bool tenths = !_isPlaying;
+            string curStr = FormatTime(Math.Max(0, posMs), hours, tenths);
+            string totStr = _durationMs > 0 ? FormatTime(_durationMs, hours, tenths) : "--:--";
             Txt_Time.Text = $"{curStr} / {totStr}";
         }
 
-        private static string FormatTime(double ms, bool hours)
+        private static string FormatTime(double ms, bool hours, bool tenths = false)
         {
             var t = TimeSpan.FromMilliseconds(ms);
-            return hours ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : t.ToString(@"mm\:ss");
+            string s = hours ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : t.ToString(@"mm\:ss");
+            return tenths ? $"{s}.{t.Milliseconds / 100}" : s;   // 0.1초는 버림 — 로그 시각(EventListItem.Time)과 같게
         }
 
         // ---------- 백그라운드 재생 루프 ----------
@@ -260,6 +264,10 @@ namespace DetectView
             var zoneEvents = new ZoneEventDetector();
             // 유고 규칙 (파일 전용 — IncidentRules.cs, 2026-11-03): 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보(박스 강조 + 로그 행). 구역 이벤트와 같은 자리에서 비우고·멈춘다
             var incidents = new IncidentDetector();
+            // 후보 장면 다시 보기 (MainWindow.Replay.cs): replay = 지금 다시 보는 구간, replayArm = 방금 꺼낸 시크에 실려 온 구간(그 프레임을 보일 때 시작한다),
+            // replayDirty = 감지기에 다시 보는 동안 쌓인 상태가 있다 — 그 상태를 비울 때 나오는 행(시크·구역 변경의 끝 행)도 로그에 넣지 않는다(시작 행이 로그에 없다)
+            ReplayRange? replay = null, replayArm = null;
+            bool replayDirty = false;
             // 화면에 새 프레임을 내보내지 않고 선언된 유고 후보를 끝낸다 — 멈춘 채 구역을 고쳤을 때(편집은 멈춘 채일 때만 된다)와 시크한 곳에 프레임이 없을 때(파일 끝).
             // 예전엔 다음 프레임이 나올 때에야(재개·다음 시크) 끝내서, 그때까지 화면의 빨간 박스·헤더의 '⚠ 유고 후보 N'·풀리지 않은 로그 행이 남았고 그대로 [CSV 저장]하면
             // 해소 행 없이 저장됐다(2026-11-25 Gemini 리뷰 6-3). 감지기는 이 루프만 쓰므로 여기(루프)서 비우고 표시만 UI 로 보낸다
@@ -267,12 +275,13 @@ namespace DetectView
             {
                 var ends = incidents.Reset(reason);
                 if (ends.Count == 0) return;
+                bool quiet = replayDirty;   // 다시 보는 동안 선언된 후보 — 시작 행이 로그에 없으니 끝 행도 넣지 않고 표시만 걷는다
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (ct.IsCancellationRequested) return;
-                    AddZoneEvents(ends);
+                    if (!quiet) AddZoneEvents(ends);
                     ShowIncidentCount(0);
-                    FrameBoxes.ClearIncidents();   // 박스는 그대로, 빨간 강조·라벨의 '유고?'만 걷는다
+                    FrameBoxes.ClearIncidents();   // 박스는 그대로, 빨간 강조·라벨의 '유고 후보'만 걷는다
                 });
             }
 
@@ -339,7 +348,11 @@ namespace DetectView
                         }
                         else
                         {
-                            if (!isCamera && ApplyPendingSeek()) { mediaOriginMs = double.NaN; seeked = true; resetTracker = true; }   // _capture 가 바뀔 수 있음
+                            if (!isCamera && ApplyPendingSeek())   // _capture 가 바뀔 수 있음
+                            {
+                                mediaOriginMs = double.NaN; seeked = true; resetTracker = true;
+                                replayArm = Interlocked.Exchange(ref _replayPending, null);   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
+                            }
                             // 한 장 보기인데 꺼낼 시크가 없으면 앞 반복이 이미 꺼내 보인 시크에 남은 요청이다 (요청은 시크를 걸 때만 한다 —
                             // 루프 맨 위에서 요청을 지운 뒤 시크를 꺼내기 전에 일시정지·SAHI·멈춘 채 시크가 들어오면 남는다).
                             // 그대로 읽으면 시크 위치 다음 프레임으로 한 장 더 나가 멈춘다(VFR 녹화면 수 초 뒤) → 읽지 않고 위로 돌아간다
@@ -414,6 +427,7 @@ namespace DetectView
                                             // 프레임 시크가 선 곳은 목표가 아니다 — grab 경로로 목표에 다시 간다 (멈춘 채 시크였으면 한 장 보기도 다시)
                                             Interlocked.Exchange(ref _pendingSeekMs, _lastSeekTargetMs);
                                             if (step) Interlocked.Exchange(ref _stepRequest, 1);
+                                            if (replayArm != null) { Volatile.Write(ref _replayPending, replayArm); replayArm = null; }   // 다시 보기도 다시 시크할 때 같이
                                             reseek = true;
                                         }
                                     }
@@ -455,6 +469,8 @@ namespace DetectView
                         // 시크한 곳에 프레임이 없었으면(끝으로 시크) 화면엔 시크 전 프레임이 남는다 — 추적기·감지기는 다음에 나올 프레임에서 비우되(resetTracker 가 남아 있다)
                         // 선언된 유고 후보는 지금 끝낸다: 예전엔 '재생 완료' 뒤에도 빨간 박스·헤더 표시·열린 로그 행이 남았다 (끝까지 재생해서 닿은 EOF 는 그대로 둔다 — 마지막 프레임의 상태다)
                         if (resetTracker) await EndIncidentsOffFrameAsync("시크");
+                        // 다시 보는 구간 끝이 파일 끝과 겹쳐 끝 프레임에 못 닿았다 — 다시 보기를 그만둔다(감지 상태는 다음 프레임에서 비운다)
+                        if (replay != null) { replay = null; await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); }); }
                         await Dispatcher.InvokeAsync(OnVideoEnded);
                         continue;
                     }
@@ -569,6 +585,7 @@ namespace DetectView
                     // 화면에 내보낼 프레임에만 추적기를 돌린다 — 위에서 버린 프레임(일시정지 중 옮긴 위치의 옛 프레임)을 넣으면 시각이 어긋난다.
                     // 시각: 파일은 영상 시각(VFR 도 실제 타임스탬프), 카메라는 이 루프의 벽시계. 추적기가 실패해도 재생은 이어간다(박스는 번호 없이)
                     List<ZoneEvent>? frameEvents = null;
+                    bool replayCancelled = false;   // 다시 보는 중에 다른 곳으로 옮겼다 — 이 프레임을 보인 뒤 UI 에 알린다
                     List<VlmJob>? vlmJobs = null;   // VLM 설명이 켜져 있으면 이 프레임의 유고 후보 그림 (MainWindow.Vlm.cs)
                     if (resetTracker)
                     {
@@ -576,7 +593,11 @@ namespace DetectView
                         scene.Reset();
                         zoneEvents.Reset();   // 시크는 사용자가 지금 화면에 구역이 맞다고 보는 것 — 멈췄던 이벤트도 다시 시작
                         var seekEnds = incidents.Reset("시크");   // 선언돼 있던 유고 후보는 끝내는 행으로 (로그에 열린 채 남지 않게)
-                        if (seekEnds.Count > 0) (frameEvents ??= []).AddRange(seekEnds);
+                        if (seekEnds.Count > 0 && !replayDirty) (frameEvents ??= []).AddRange(seekEnds);   // 다시 보는 동안 선언된 것은 시작 행이 없다 — 버린다
+                        replayDirty = false;
+                        // 다시 보기: 이 시크가 구간을 싣고 왔으면 여기서 시작하고, 아니면(다른 곳으로 옮겼다) 하던 다시 보기를 그만둔다
+                        if (replayArm != null) { replay = replayArm; replayArm = null; }
+                        else if (replay != null) { replay = null; replayCancelled = true; }
                         sceneNoticeUntilMs = double.NegativeInfinity;
                         badge = SceneBadgeKind.None;
                         resetTracker = false;
@@ -586,8 +607,20 @@ namespace DetectView
                     {
                         zoneEvents.Reset();
                         var editEnds = incidents.Reset("구역 변경");
-                        if (editEnds.Count > 0) (frameEvents ??= []).AddRange(editEnds);
+                        if (editEnds.Count > 0 && !replayDirty) (frameEvents ??= []).AddRange(editEnds);
+                        replayDirty = false;
                     }
+                    // 다시 보기가 끝나고(구간 끝에서 멈춤) 처음 보이는 프레임 — 다시 보는 동안 쌓인 감지 상태를 조용히 비우고 여기서부터 새로 센다
+                    // (그대로 이으면 로그에 없는 선언의 끝 행·나감 행이 나온다). 시크·구역 변경이었으면 위에서 이미 비웠다.
+                    // 추적기는 그대로라 그 자리에 계속 멈춘 차는 5초 뒤 다시 선언된다 — 다시 보기 뒤 이어 재생하면 같은 후보가 한 번 더 기록된다(뒤로 시크해 다시 본 것과 같다)
+                    if (replayDirty && replay == null)
+                    {
+                        zoneEvents.Reset();
+                        incidents.Reset("다시 보기 끝");
+                        replayDirty = false;
+                    }
+                    int keepEvents = frameEvents?.Count ?? 0;   // 여기까지(다시 보기 전 상태의 끝 행)는 다시 보는 중이어도 로그에 넣는다
+                    if (replay != null) replayDirty = true;
                     bool feedTracker = detectFailWhy == null;   // 검출에 실패한 한 장은 '못 봤다' — 추적기·감지기에 빈 목록을 넣지 않는다
                     if (sceneThumbBytes != null)
                     {
@@ -676,14 +709,17 @@ namespace DetectView
                                 var ie = incidents.Update(dets, viewZones, posMs, width, height);
                                 if (ie.Count > 0) (frameEvents ??= []).AddRange(ie);
                                 // VLM 설명: 유고 후보가 나온 이 프레임의 그림 영역만 떼어 둔다 — 행을 넣는 디스패치 뒤에 큐에 넣고 기다리지 않는다
-                                if (ie.Count > 0 && _vlmOn) vlmJobs = PrepareVlmJobs(ie, dets);
-                                // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 유고? 가 붙는다)
+                                if (ie.Count > 0 && _vlmOn && replay == null) vlmJobs = PrepareVlmJobs(ie, dets);   // 다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다
+                                // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 '유고 후보'가 붙는다)
                                 if (incidents.ActiveCount > 0)
                                     dets = dets.Select(d => d.TrackId > 0 && incidents.IsActive(d.TrackId) ? d with { Incident = true } : d).ToList();
                             }
                             catch (Exception ex) { Debug.WriteLine($"구역 이벤트 오류: {ex.Message}"); zoneEvents.Reset(); incidents.Reset("오류"); }
                         }
                     }
+                    // 다시 보는 동안 이 프레임에서 나온 이벤트(진입·나감·선언·화면 전환 표시)는 로그에 넣지 않는다 — 판정·표시는 그대로 (MainWindow.Replay.cs)
+                    if (replay != null && frameEvents != null && frameEvents.Count > keepEvents) frameEvents.RemoveRange(keepEvents, frameEvents.Count - keepEvents);
+                    if (frameEvents is { Count: 0 }) frameEvents = null;
                     var badgeNow = badge;
                     string badgeTextNow = badgeText;
                     int viewShow = session?.ViewNow ?? 0;
@@ -725,6 +761,17 @@ namespace DetectView
                         if (ct.IsCancellationRequested) foreach (var job in vlmJobs) job.Dispose();
                         else EnqueueVlmJobs(vlmJobs);
                     }
+
+                    // 다시 보기: 구간 끝(선언 2초 뒤)에 닿았으면 이 프레임에서 멈춘다. 감지 상태(replayDirty)는 남긴다 — 멈춘 화면엔 다시 본 판정이 그대로 보이고,
+                    // 이어 재생하거나 옮기면 그 프레임에서 조용히 비운다(위). 다른 곳으로 옮겨 그만뒀으면 UI 에 알린다
+                    if (replay != null && !isCamera && posMs >= replay.EndMs)
+                    {
+                        replay = null;
+                        _playSignal.Reset();
+                        double endAt = posMs;
+                        await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayEnded(endAt); });
+                    }
+                    if (replayCancelled) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); });
                 }
             }
             finally
@@ -745,6 +792,7 @@ namespace DetectView
             VideoSlider.Value = VideoSlider.Maximum;
             _isPlaybackUpdatingSlider = false;
             Txt_Status.Text = "재생 완료";
+            UpdateTimeText(VideoSlider.Value);   // 멈췄다 — 0.1초까지
             UpdateRoiUi();   // 끝까지 재생했으면 멈춘 것 — 구역을 편집할 수 있다
         }
 

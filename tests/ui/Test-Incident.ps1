@@ -6,13 +6,14 @@
 #   1) 선언 전(5초 전): 유고 표시·박스 강조 없음 (멈춘 트럭에 '정지'만)
 #   2) 선언 뒤(약 5.2초): 헤더에 '⚠ 유고 후보 1', 그 차의 박스 번호에 '유고'가 붙음 — 같은 번호가 '정지'이기도 하다
 #   3) 로그(펼침): '⚠ TRUCK #14 Z1 차로 유고 후보 — 차로 정차 (높음)' 행 (5~9초 사이)
-#   4) 카메라가 돈 뒤(11.7초~): 유고 표시·박스 강조가 사라지고 로그에 그 차(같은 번호)의 '유고 해소 (화면 전환)' 행 — 열린 채 남지 않는다
+#   4) 카메라가 돈 뒤(11.7초~): 유고 표시·박스 강조가 사라지고 로그에 그 차(같은 번호)의 '관찰 끊김 (화면 전환) — 확인 필요' 행 — 열린 채 남지 않는다(카메라가 돌았을 뿐 풀린 게 아니라 '해소'가 아니다 — 2026-12-01)
 #      로그 라벨은 그 순간의 클래스라 같은 차가 TRUCK → BUS 처럼 바뀔 수 있다(추적기는 차량 7종을 한 묶음으로 본다) — 라벨이 아니라 번호로 맞춘다.
 #      2026-11-05 배포 모델(09-17)에 쌍선형 입력을 넣자 카메라가 돌기 시작하는 10.5초의 덤프트럭이 BUS 로 잡혀 'BUS #10 … 유고 해소' 가 됐다
-#   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행
-#   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고, 선언 중에 다시 시크하면 '유고 해소 (시크)' 행
+#   4b) 다시 보기(2026-12-01): 유고 후보 행의 [다시 보기] → 0초부터 약 7.2초(선언 2초 뒤)까지 재생하고 멈춤 — 다시 선언된 판정은 보이고 로그는 그대로, 멈춘 시간은 0.1초까지
+#   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다)
+#   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고, 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
 #   7) 멈춘 채 구역 편집(2026-11-25): 다시 선언된 뒤 일시정지하고 그 구역을 지우면 재개를 기다리지 않고 그 자리에서 풀린다 — 헤더 표시·박스 강조가 사라지고
-#      '유고 해소 (구역 변경)' 행이 남는다. 예전엔 다음 프레임이 나올 때까지 그대로 남아, 멈춘 채 [CSV 저장]하면 해소 행 없이 저장됐다
+#      '관찰 끊김 (구역 변경)' 행이 남는다. 예전엔 다음 프레임이 나올 때까지 그대로 남아, 멈춘 채 [CSV 저장]하면 해소 행 없이 저장됐다
 #
 #   pwsh tests\ui\Test-Incident.ps1                              # bin\Debug 빌드
 #   pwsh tests\ui\Test-Incident.ps1 -ExeDir publish      # 배포본
@@ -112,10 +113,37 @@ try {
     $incRow = @($items | Where-Object { $_.Name -match "^\d\d:\d\d\.\d ⚠ $veh #(\d+) Z1 차로 유고 후보 — 차로 정차 \(높음\)$" })
     Check '로그: 유고 후보 행 한 줄 (5~9초 사이)' ($incRow.Count -eq 1 -and $incRow[0].Ms -ge 5000 -and $incRow[0].Ms -le 9000) "행 $($incRow.Count)개 · $($incRow | ForEach-Object { $_.Name })"
     $incNo = if ($incRow.Count -eq 1 -and $incRow[0].Name -match ' #(\d+) ') { $Matches[1] } else { 'x' }
-    $endRow = @($items | Where-Object { $_.Name -match "^\d\d:\d\d\.\d $veh #$incNo Z1 차로 유고 해소 \(화면 전환\) · 멈춤 \d+\.\d초$" })
+    $endRow = @($items | Where-Object { $_.Name -match "^\d\d:\d\d\.\d $veh #$incNo Z1 차로 관찰 끊김 \(화면 전환\) — 확인 필요 · 멈춤 \d+\.\d초$" })
     # 실패하면 해소 사유가 달랐는지(추적 끝 등)·번호가 달랐는지·목록에서 안 보였는지 가르게 '유고' 가 든 행을 모두 보인다
     $incLines = @($items | Where-Object { $_.Name -like '*유고*' } | ForEach-Object { $_.Name }) -join ' | '
-    Check '로그: 화면 전환에서 그 차(같은 번호)의 유고 해소 행이 남음 (열린 채 안 남는다)' ($endRow.Count -eq 1) "행 $($endRow.Count)개 · $($endRow | ForEach-Object { $_.Name })$(if ($endRow.Count -ne 1) { " — 목록 $($items.Count)행, 유고 행: $incLines" })"
+    Check '로그: 화면 전환에서 그 차(같은 번호)의 관찰 끊김 — 확인 필요 행이 남음 (열린 채 안 남는다)' ($endRow.Count -eq 1) "행 $($endRow.Count)개 · $($endRow | ForEach-Object { $_.Name })$(if ($endRow.Count -ne 1) { " — 목록 $($items.Count)행, 유고 행: $incLines" })"
+
+    # 4b) 후보 장면 다시 보기 (2026-12-01 — MainWindow.Replay.cs): 유고 후보 행의 [다시 보기] → 멈추기 시작 2초 전(0초)부터 선언 2초 뒤(약 7.2초)까지 재생하고 멈춘다.
+    #     다시 보는 동안 다시 선언돼도(박스 강조·헤더는 보임) 로그엔 쌓지 않는다(시크하면 새 번호로 또 선언돼 중복 행이 생긴다). 멈춘 뒤 시간 칸은 0.1초까지
+    # 행 수는 헤더 '이벤트 N건'으로 견준다 — 목록은 보이는 행만 UIA 에 올라와(가상화) 스크롤·행 높이에 따라 읽히는 행이 달라진다
+    $toggleEl = Need $root 'Btn_EventToggle'
+    $headBefore = NameOf $toggleEl
+    $before = @(Get-LogItems $list | ForEach-Object { $_.Name })
+    $incItem = @($list.FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+    $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+    Check '유고 후보 행에 [다시 보기] 버튼' ($null -ne $replayBtn -and (NameOf $replayBtn) -eq '다시 보기') "행 '$(if ($incItem) { $incItem.Current.Name })'"
+    if ($replayBtn) {
+        Click $replayBtn
+        $ok = WaitFor { (NameOf $status) -like '다시 보기 — 00:00.0 ~ 00:07.*' -and (NameOf $play) -eq '일시정지' } 3000
+        Check '[다시 보기]: 멈추기 시작 2초 전(0초)부터 재생 · 상태바에 구간' $ok "상태='$(NameOf $status)' · 버튼 $(NameOf $play)"
+        $ok = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+        $pos = [int]$range.Current.Value
+        $ind = ById $root 'Txt_EventIncident'
+        $time = NameOf (Need $root 'Txt_Time')
+        Check '선언 2초 뒤(약 7.2초)에 멈춤 · 다시 선언된 판정은 보임 · 시간은 0.1초까지' ($ok -and (NameOf $play) -eq '재생' -and $pos -ge 7000 -and $pos -le 8000 -and $null -ne $ind -and (NameOf $ind) -eq $INC -and $time -match '^00:0\d\.\d / \d\d:\d\d\.\d$') `
+            "상태='$(NameOf $status)' · 위치 $pos ms · 표시='$(if ($ind) { NameOf $ind })' · 시간 '$time'"
+        $after = @(Get-LogItems $list | ForEach-Object { $_.Name })
+        $headAfter = NameOf $toggleEl
+        $newRows = @($after | Where-Object { $before -notcontains $_ })
+        # 새로 보인 행은 참고로만 — 가상화로 전엔 안 읽힌 옛 행이 읽힐 수 있다. 행이 쌓였는지는 헤더 개수(모든 이벤트)로 본다
+        Check '다시 보는 동안의 이벤트는 로그에 안 쌓임 (헤더 개수 그대로)' ($headBefore -eq $headAfter) `
+            "헤더 '$headBefore' → '$headAfter' · 새로 읽힌 행 $($newRows.Count)개$(if ($newRows.Count) { ': ' + ($newRows -join ' | ') }) · 보이는 행 $($before.Count) → $($after.Count)"
+    }
 
     # 5) CSV
     Click (ById $root 'Btn_EventSave')
@@ -134,8 +162,8 @@ try {
     $declared = @($s2 | Where-Object { $_.Indicator -eq $INC })
     Check '시크(2초) 뒤 다시 세어 8초 안에 유고 후보가 다시 선언됨' ($declared.Count -gt 0 -and $declared[0].Pos -ge 7000 -and $declared[0].Pos -le 9300) "처음 보인 위치 $(if ($declared.Count) { [int]$declared[0].Pos }) ms · 표본 $($s2.Count)개"
     $range.SetValue(2000)   # 선언돼 있는 중에 시크
-    $ok = WaitFor { @(Get-LogItems $list | Where-Object { $_.Name -like '*유고 해소 (시크)*' }).Count -eq 1 } 5000
-    Check '선언 중에 시크하면 유고 해소 (시크) 행이 남음' $ok "로그: $((Get-LogItems $list | ForEach-Object { $_.Name }) -join ' | ')"
+    $ok = WaitFor { @(Get-LogItems $list | Where-Object { $_.Name -like '*관찰 끊김 (시크)*' }).Count -eq 1 } 5000
+    Check '선언 중에 시크하면 관찰 끊김 (시크) 행이 남음' $ok "로그: $((Get-LogItems $list | ForEach-Object { $_.Name }) -join ' | ')"
 
     # 7) 멈춘 채 구역을 지운다 — 위 시크(2초)에서 이어 재생해 약 7.2초에 다시 선언된 뒤(카메라가 도는 10.5초 전에) 멈춘다
     $s3 = Sample-Playback $root $range $count 0 8300 20000
@@ -162,10 +190,10 @@ try {
     $ok = WaitFor {
         $m = Get-TrackMarks $count
         $null -eq (ById $root 'Txt_EventIncident') -and $null -ne $m -and $m.Incidents.Count -eq 0 -and
-            @(Get-LogItems $list | Where-Object { $_.Name -like '*유고 해소 (구역 변경)*' }).Count -eq 1
+            @(Get-LogItems $list | Where-Object { $_.Name -like '*관찰 끊김 (구역 변경)*' }).Count -eq 1
     } 3000
     $m = Get-TrackMarks $count
-    Check '멈춘 채 구역을 지우면 그 자리에서 유고가 풀림 (헤더 표시·박스 강조 사라짐 · 구역 변경 해소 행)' ($ok -and (NameOf $play) -eq '재생' -and [int]$range.Current.Value -eq $pausedAt) "재생 버튼='$(NameOf $play)' · 위치 $([int]$range.Current.Value) ms · 번호 '$(if ($m) { $m.Text })' · 유고 행: $(@(Get-LogItems $list | Where-Object { $_.Name -like '*유고*' } | ForEach-Object { $_.Name }) -join ' | ')"
+    Check '멈춘 채 구역을 지우면 그 자리에서 유고가 풀림 (헤더 표시·박스 강조 사라짐 · 관찰 끊김 (구역 변경) 행)' ($ok -and (NameOf $play) -eq '재생' -and [int]$range.Current.Value -eq $pausedAt) "재생 버튼='$(NameOf $play)' · 위치 $([int]$range.Current.Value) ms · 번호 '$(if ($m) { $m.Text })' · 유고 행: $(@(Get-LogItems $list | Where-Object { $_.Name -like '*유고*' } | ForEach-Object { $_.Name }) -join ' | ')"
     Check '멈춘 트럭의 박스는 그대로 (번호·정지는 남고 유고만 빠짐)' ($null -ne $m -and $marks.Incidents.Count -eq 1 -and $m.Stationary -contains $marks.Incidents[0]) "지우기 전 '$($marks.Text)' → 뒤 '$(if ($m) { $m.Text })'"
 }
 catch { Check '예외' $false (Format-Error $_) }

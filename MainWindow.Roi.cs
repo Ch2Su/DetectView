@@ -174,6 +174,7 @@ namespace DetectView
                 ZoneKindSelector.SelectedIndex = sel == null ? -1 : Array.IndexOf(RoiKinds.All, sel.Kind);
             }
             finally { _roiSyncing = false; }
+            UpdateEventHint();   // 이벤트 패널의 '이 뷰엔 구역이 없습니다' (MainWindow.Events.cs)
         }
 
         // 구역 편집은 파일 재생을 멈춘 채일 때만 (재생 중엔 프레임이 계속 바뀐다, SAHI 중엔 화면이 정해져 있다).

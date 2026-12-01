@@ -30,7 +30,10 @@ namespace DetectView
             ZoneEventKind.Enter => Initial ? "이미 안에 있음" : "진입",
             ZoneEventKind.Exit => Lost ? "나감 (추적 끝)" : "나감",
             ZoneEventKind.Incident => "유고 후보 — 차로 정차 (높음)",
-            ZoneEventKind.IncidentEnd => $"유고 해소{(Note.Length > 0 ? $" ({Note})" : "")} · 멈춤 {DwellMs / 1000:0.0}초",
+            // 끝난 유고 후보 — 차가 움직였거나 차로를 벗어났으면(사유 없음) '해소', 그 밖(화면 전환·시크·구역 변경·추적 끝·오류)은 결말을 모르는 채 관찰이 끊긴 것이라
+            // '확인 필요'로 남긴다. 예전엔 모두 '유고 해소 (사유)' 초록이라 카메라가 돌았을 뿐인데 사고가 풀린 것처럼 읽혔다(2026-12-01 셋째 리뷰 — 시안 '끝난 행' 안 2, 사용자 선택)
+            ZoneEventKind.IncidentEnd => Note.Length == 0 ? $"유고 해소 (다시 움직임) · 멈춤 {DwellMs / 1000:0.0}초"
+                                                          : $"관찰 끊김 ({Note}) — 확인 필요 · 멈춤 {DwellMs / 1000:0.0}초",
             // 화면 전환 표시 — 뷰를 알아봤으면 Note 에 그 뷰("V2 · 구역 3개"), 못 알아봤으면 이벤트를 멈춘다 (화면 식별 2b)
             _ => Note.Length > 0 ? $"화면 전환 → {Note}" : "화면 전환 — 구역 이벤트 멈춤 (뷰를 알 수 없음)",
         };

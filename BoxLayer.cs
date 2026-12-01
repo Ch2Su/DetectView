@@ -161,7 +161,9 @@ namespace DetectView
         {
             string name = d.Label.ToUpperInvariant();
             if (d.TrackId <= 0) return $"{name} {d.Conf:0.00}";
-            if (d.Incident) return $"{name} #{d.TrackId} 유고? {d.Conf:0.00}";   // 유고 후보 — 정지는 당연해서 '정지' 대신 '유고?'
+            // 유고 후보 — 정지는 당연해서 '정지' 대신 '유고 후보'. 검출 점수는 붙이지 않는다: '유고?' 바로 뒤의 0.95 가 유고일 확률로 읽혔다
+            // (2026-12-01 셋째 리뷰 — 시안 '후보 라벨' 안 2, 사용자 선택. 예전 'TRUCK #6 유고? 0.95')
+            if (d.Incident) return $"{name} #{d.TrackId} 유고 후보";
             return d.Stationary ? $"{name} #{d.TrackId} 정지 {d.Conf:0.00}" : $"{name} #{d.TrackId} {d.Conf:0.00}";
         }
 

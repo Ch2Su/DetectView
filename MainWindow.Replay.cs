@@ -1,0 +1,103 @@
+using System;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+
+namespace DetectView
+{
+    /// <summary>다시 볼 구간 (영상 시각 ms) — UI 가 만들어 시크와 함께 재생 루프에 넘긴다 (불변)</summary>
+    internal sealed record ReplayRange(double StartMs, double EndMs);
+
+    /// <summary>
+    /// 후보 장면 다시 보기 (2026-12-01 셋째 리뷰 — 시안 '다시 보기' 안 2, 사용자 선택). 이벤트 로그의 유고 후보 행에서([다시 보기] 버튼 · 두 번 누르기 · Enter)
+    /// 그 차가 멈추기 시작하기 2초 전부터 선언 2초 뒤까지 재생하고 멈춘다 — 정상으로 선 것인지 차로에 고립된 것인지 다시 볼 수 있게.
+    /// 다시 보는 동안 생기는 이벤트는 로그에 쌓지 않는다: 시크하면 추적기가 새 번호를 붙여 같은 후보가 또 선언된다(#6 → #15 — 중복 행).
+    /// 판정(박스 강조·헤더의 유고 표시)은 평소처럼 보인다. 루프 쪽(언제 시작·끝내고 무엇을 버리는지)은 MainWindow.Playback.cs 의 replay·replayDirty
+    /// </summary>
+    public partial class MainWindow
+    {
+        private const double ReplayLeadMs = 2000;   // 멈추기 시작하기 이만큼 전부터
+        private const double ReplayTailMs = 2000;   // 선언 이만큼 뒤까지
+
+        // UI → 재생 루프: 다음에 꺼낼 시크에 실린 다시 보기 구간 (참조 교체 — 루프가 ApplyPendingSeek 로 시크를 꺼낼 때 같이 꺼낸다)
+        private ReplayRange? _replayPending;
+        private bool _replayActive;          // [UI] 다시 보기 중 (끝나거나 다른 곳으로 옮기면 내린다 — 루프가 알린다)
+        private string? _replayNote;         // [UI] 상태바에 띄운 다시 보기 문구 — 그대로일 때만 걷는다
+        private string _statusBeforeReplay = "";
+
+        private void Btn_EventReplay_Click(object sender, RoutedEventArgs e)
+        {
+            if ((sender as FrameworkElement)?.DataContext is EventListItem it) StartReplay(it.Event);
+        }
+
+        private void EventList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+        {
+            // 버튼(다시 보기) 위의 두 번 누르기는 버튼이 이미 처리했다
+            if (e.OriginalSource is DependencyObject src && ItemsControl.ContainerFromElement(EventList, src) is ListBoxItem { DataContext: EventListItem it })
+                StartReplay(it.Event);
+        }
+
+        private void EventList_KeyDown(object sender, KeyEventArgs e)
+        {
+            if (e.Key != Key.Enter || EventList.SelectedItem is not EventListItem it || it.Event.Kind != ZoneEventKind.Incident) return;
+            StartReplay(it.Event);
+            e.Handled = true;
+        }
+
+        // [UI] 그 후보의 장면으로 옮기고 재생한다. 멈추기 시작한 때 = 선언 시각 − 선언 때까지 멈춘 시간(ZoneEvent.DwellMs)
+        private void StartReplay(ZoneEvent ev)
+        {
+            if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _capture == null || _sahiBusy) return;
+            double start = Math.Max(0, ev.Ms - ev.DwellMs - ReplayLeadMs);
+            double end = ev.Ms + ReplayTailMs;
+            if (_durationMs > 0) end = Math.Min(end, _durationMs);
+            // 구간을 시크보다 먼저 놓는다 — 루프는 시크를 꺼낸 뒤에 이것을 꺼낸다 (거꾸로면 시크만 먼저 꺼내 다시 보기 없이 지나갈 수 있다)
+            Volatile.Write(ref _replayPending, new ReplayRange(start, end));
+            SeekToMs(start);
+            if (_durationMs > 0)
+            {
+                _isPlaybackUpdatingSlider = true;
+                VideoSlider.Value = Math.Min(start, VideoSlider.Maximum);
+                _isPlaybackUpdatingSlider = false;
+            }
+            _replayActive = true;
+            if (!_isPlaying) Btn_PlayPause_Click(Btn_PlayPause, new RoutedEventArgs());   // 멈춰 있었으면 재생 (끝·분석 중단 처리도 그 길로)
+            bool hours = Math.Max(_durationMs, end) >= 3_600_000;
+            ShowReplayNote($"다시 보기 — {FormatTime(start, hours, true)} ~ {FormatTime(end, hours, true)} (이 동안의 이벤트는 로그에 쌓지 않음)");
+        }
+
+        // [UI] 재생 루프가 다시 보기 구간 끝(선언 2초 뒤)에 닿아 재생을 멈췄다 (_playSignal 은 루프가 내렸다)
+        private void OnReplayEnded(double atMs)
+        {
+            _replayActive = false;
+            if (_mode != SourceMode.File) return;
+            _isPlaying = false;
+            Btn_PlayPause.Content = "재생";
+            if (!_isUserDraggingSlider && !SeekPending) UpdateTimeText(atMs);   // 멈췄다 — 0.1초까지
+            ShowReplayNote($"다시 보기 끝 — {FormatTime(atMs, Math.Max(_durationMs, atMs) >= 3_600_000, true)} 에서 멈춤 (재생하면 여기서부터 다시 분석)");
+            UpdateRoiUi();
+        }
+
+        // [UI] 다시 보는 중에 다른 곳으로 옮겼다 (루프가 다시 보기를 그만뒀다)
+        private void OnReplayCancelled()
+        {
+            _replayActive = false;
+            ClearReplayNote();
+        }
+
+        private void ShowReplayNote(string s)
+        {
+            if (_replayNote == null || Txt_Status.Text != _replayNote) _statusBeforeReplay = Txt_Status.Text;
+            _replayNote = s;
+            Txt_Status.Text = s;
+        }
+
+        // 다시 보기 문구가 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다)
+        private void ClearReplayNote()
+        {
+            if (_replayNote != null && Txt_Status.Text == _replayNote) Txt_Status.Text = _statusBeforeReplay;
+            _replayNote = null;
+        }
+    }
+}
