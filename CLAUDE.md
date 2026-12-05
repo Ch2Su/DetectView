@@ -154,6 +154,7 @@ TrackerCheck 사본 둘에도 같이 더했다. 클래스를 또 더하면 이 �
 ### 4. DXGI GPU 선택 시 `PointerUSize`
 어댑터 열거는 `GpuAdapters.Enumerate` 한 곳이다. `AdapterDescription1.DedicatedVideoMemory` 는 `SharpGen.Runtime.PointerUSize` 다.
 `(long)` 캐스팅하면 **`OverflowException`** 이 나서 GPU 이름이 fallback("GPU")으로 표시된다. `(ulong)` 을 쓸 것.
+`Microsoft Basic Render Driver`(1414:008C)는 Software 깃발 **없이도** 열거될 수 있어(2026-12-05 데스크탑 — 깃발 있는 WARP 와 둘) 깃발과 ID 둘 다로 뺀다(`IsSoftwareRenderer`) — 남으면 내장 여부를 못 읽어 판정이 VRAM 기준으로 내려간다(docs/screen-hud.md).
 
 ### 5. `old/` · `publish*/` 빌드 제외 글롭
 SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **724개 컴파일 에러**가 났던 적이 있다.

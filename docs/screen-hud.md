@@ -46,6 +46,9 @@
     예전엔 전용 VRAM 크기로만 갈라서, VGM·BIOS UMA 로 내장 GPU 의 `DedicatedVideoMemory` 를 외장 이상으로 잡으면 안내가 거꾸로 나오고 추론이 내장 GPU 로 옮겨 갔다
     (이슈 #3, 2026-10-31 수정). 점검은 `experiments/TrackerCheck gpu` — 이 PC 의 실제 어댑터에서 내장 여부를 못 읽으면 실패하고(vtable 순번·IID 를 잘못 고쳐도 이 PC 에선
     VRAM 기준이 같은 답을 내 결과로는 안 드러난다), VGM·동률·외장 둘·못 읽음 등 합성 사례를 열거 순서 양쪽으로 본다.
+    2026-12-05 데스크탑(RTX 5060 Ti 두 장)에서 이 실제 어댑터 점검이 실패했다 — DXGI 가 `Microsoft Basic Render Driver`(1414:008C)를 둘 열거했는데 평소의 WARP(Software 깃발) 말고
+    LUID 가 다른 하나는 깃발이 비어 있어 목록에 들어갔고, DXCore 로 내장 여부를 못 읽자 판정 전체가 VRAM 기준으로 내려갔다(이 PC 에선 답이 같아 드러나지 않음 — 왜 생겼는지는 가르지 않음).
+    `Enumerate` 가 그 이름·ID 를 깃발 없이도 뺀다(`IsSoftwareRenderer` — 다른 Microsoft 어댑터는 가상 머신의 유일한 어댑터일 수 있어 건드리지 않음). 고친 뒤 점검 통과 · `Test-ScreenHud`·`Test-NpuSwitch` 통과.
     DXCore 를 고른 이유(이 PC 콘솔 실측, 후보 셋 다 AMD 내장 · NVIDIA 외장): 판정 전체가 옛 코드보다 첫 호출 약 8 ms·이후 약 2 ms 더 들고 GPU 드라이버 DLL 을 안 올린다.
     D3D11 `UnifiedMemoryArchitecture` 는 어댑터마다 장치를 만들어야 해 NVIDIA 280~480 ms, D3DKMT 의 HybridIntegrated/HybridDiscrete 는 하이브리드 짝 표시라
     데스크톱 내장+외장에선 꺼질 수 있다(추정). 확인 안 함: VGM 을 실제로 키운 PC.

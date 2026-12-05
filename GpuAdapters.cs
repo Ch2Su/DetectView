@@ -34,7 +34,7 @@ namespace DetectView
                     using (adapter)
                     {
                         var desc = adapter.Description1;
-                        if ((desc.Flags & AdapterFlags.Software) != 0) continue;   // Microsoft Basic Render Driver
+                        if (IsSoftwareRenderer(desc.Flags, desc.VendorId, desc.DeviceId)) continue;
                         list.Add(new Adapter((int)i, desc.Description, desc.VendorId, desc.DeviceId,
                                              ((long)desc.Luid.HighPart << 32) | desc.Luid.LowPart,
                                              (ulong)desc.DedicatedVideoMemory,   // PointerUSize → ulong (long 캐스팅은 오버플로)
@@ -45,6 +45,15 @@ namespace DetectView
             ReadIntegrated(list);
             return list;
         }
+
+        // Microsoft Basic Render Driver 는 깃발 없이도 뺀다 — 2026-12-05 데스크탑(RTX 5060 Ti 두 장)에서 DXGI 가 이 이름·ID(1414:008C)를 둘 열거했다:
+        // 평소의 WARP(Software 깃발)와 LUID 가 다른 하나(깃발 없음 — 왜 생겼는지는 가르지 않음). 깃발 없는 쪽이 목록에 들어가 DXCore 로 내장 여부를 못 읽자
+        // 판정 전체가 VRAM 기준으로 내려갔다(TrackerCheck gpu 의 실제 어댑터 점검 실패 — 하이브리드 노트북이면 옛 이슈 #3 의 VGM 함정이 되살아날 수 있다).
+        // ID 는 그 드라이버 하나만 — 다른 Microsoft 어댑터(가상 머신의 Hyper-V 화면 등)는 그 PC 의 유일한 어댑터일 수 있어 건드리지 않는다
+        private const uint MicrosoftVendorId = 0x1414, BasicRenderDeviceId = 0x008C;
+
+        private static bool IsSoftwareRenderer(AdapterFlags flags, uint vendorId, uint deviceId) =>
+            (flags & AdapterFlags.Software) != 0 || (vendorId == MicrosoftVendorId && deviceId == BasicRenderDeviceId);
 
         // 아래 판정은 LINQ 대신 반복문으로 쓴다: 값 형식(Adapter)으로 LINQ 를 처음 부르면 JIT 이 그 형식 전용 코드를 새로 만들어
         // 첫 호출이 약 10 ms 걸렸다(반복문은 1 ms 안팎, 콘솔 실측). 앱 시작 때 UI 스레드에서 도는 길이다
