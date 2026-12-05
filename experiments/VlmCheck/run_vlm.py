@@ -112,6 +112,14 @@ SEQ = [  # 결과 15: 시간순 그림 — 같은 자리를 키운 그림 셋(3�
     {"name": "r4s-ministral-3-8b", "model": "ministral-3:8b", "think": None, "r4": True, "seq": True, "variants": ["S3", "M3"]},
     {"name": "r4s-gemma4-e4b", "model": "gemma4:e4b", "think": False, "r4": True, "seq": True, "variants": ["S3", "M3"]},
 ]
+QWEN4 = [  # 결과 16(12-05 — 사용자: "Qwen4-35B-A3B 나왔는데 vlm 모델로 테스트 해 보면?" → "받아서 재보기"): 4차 질문·장면 그대로.
+    # 기준(4B — 지금 앱)과 같은 크기의 앞 세대 qwen3.6:35b-a3b(노트북 결과 9 — 이 PC 엔 사용자가 11-29 받아 둠)도 같은 폴더에서 다시 돌려
+    # 같은 PC 에서 세대 차이(3.6 → 4)를 가른다. 이 PC 는 이제 RTX 5060 Ti 두 장(32 GB) — Ollama 가 큰 모델을 두 장에 나눠 올린다
+    # (qwen4 Q4_K_M 37 GB 는 그래도 일부가 RAM). qwen4 는 생각 정도(xhigh·high 기본·low·off)를 받는 모델이라 think False. --qwen4
+    {"name": "r4-qwen3.5-4b", "model": "qwen3.5:4b", "think": False, "r4": True, "variants": ["D2", "D3"]},
+    {"name": "r4-qwen3.6-35b-a3b", "model": "qwen3.6:35b-a3b", "think": False, "r4": True, "variants": ["D2", "D3"]},
+    {"name": "r4-qwen4-35b-a3b", "model": "qwen4:35b-a3b", "think": False, "r4": True, "variants": ["D2", "D3"]},
+]
 STRATA ="http://127.0.0.1:8080"   # Strata 엔진(OpenAI 호환) — 사용자가 E:\Strata 에 설치, `strata launch` 로 띄운다
 STRATA_POOL = [  # Strata(11-08 — 사용자 요청): Qwen3.6-35B-A3B(Unsloth UD-Q4_K_XL, 그림 읽는 부분은 24 GB 미만 카드면 CPU).
     # JSON 형식을 생성 중에 강제하지 않는다 — 질문(system) 끝에 영어 지시문과 스키마를 붙이고 답을 검사한다
@@ -395,12 +403,19 @@ def server_up():
         return False
 
 
-def gpu_mem_mib():
+def gpu_mem_each():
+    """GPU 마다 쓰는 메모리(MiB) — 12-05 데스크탑이 RTX 5060 Ti 두 장이 되며 Ollama 가 큰 모델을 두 장에 나눠 올린다"""
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=memory.used", "--format=csv,noheader,nounits"], capture_output=True, text=True)
-        return int(out.stdout.strip().splitlines()[0])
+        return [int(x) for x in out.stdout.strip().splitlines()]
     except Exception:
         return None
+
+
+def gpu_mem_mib():
+    # 모든 GPU 의 합 — 예전엔 첫 줄(첫 GPU)만 읽었다. GPU 가 하나인 PC 에선 같은 값
+    each = gpu_mem_each()
+    return sum(each) if each else None
 
 
 def openai_body(cfg, q, images_b64):
@@ -583,7 +598,8 @@ def run_config(cfg, cases, out_dir, round3=()):
                     # 첫 그림 호출이 30초 걸렸다(11-22). 그림을 한 번 읽은 뒤 크기·GPU 메모리를 다시 잰다
                     for m in [x for x in call("/api/ps").get("models", []) if x.get("name") == cfg["model"]][:1]:
                         meta.update(size_gib_after_first=round(m["size"] / 2**30, 2),
-                                    size_vram_gib_after_first=round(m.get("size_vram", 0) / 2**30, 2), gpu_mib_after_first=gpu_mem_mib())
+                                    size_vram_gib_after_first=round(m.get("size_vram", 0) / 2**30, 2), gpu_mib_after_first=gpu_mem_mib(),
+                                    gpu_mib_each_after_first=gpu_mem_each())
                 p = rec.get("parsed") or {}
                 print(f"{cfg['name']} {c['id']} {v}: {p.get('verdict', '-'):14} {p.get('object_type', p.get('vehicle_type', '-')):18} "
                       f"{rec['wall_s']:6.1f}초 출력 {rec.get('out_tokens')}토큰{' 생각 ' + str(rec.get('thinking_chars')) + '자' if cfg['think'] else ''}"
@@ -609,6 +625,7 @@ def main():
     ap.add_argument("--claude", action="store_true", help="4차 장면을 Claude API(CLAUDE_POOL — 돈이 든다, 그림이 밖으로 나간다)로 돈다")
     ap.add_argument("--fact", action="store_true", help="4차 질문에 추적기의 '멈춤' 사실 한 줄을 더한 것(FACT — 결과 14)을 기준과 함께 돈다")
     ap.add_argument("--cand", action="store_true", help="4차 장면으로 안 재 본 후보 셋(CAND — 결과 15)을 기준과 함께 돈다")
+    ap.add_argument("--qwen4", action="store_true", help="4차 장면으로 Qwen4-35B-A3B(QWEN4 — 결과 16)를 기준·앞 세대와 함께 돈다")
     ap.add_argument("--seq", action="store_true", help="시간순 그림(SEQ — 결과 15: 먼저 make_seq.py)을 돈다")
     ap.add_argument("--num-ctx", type=int, help="num_ctx 를 바꿔 돈다(기본 8192 — 결과 14: GPU 메모리와 답이 달라지는지)")
     a = ap.parse_args()
@@ -619,7 +636,7 @@ def main():
         cases = [c for c in cases if c["id"] in a.cases.split(",")]
     if a.num_ctx:
         OPTIONS["num_ctx"] = a.num_ctx
-    pool = (CLAUDE_POOL if a.claude else STRATA_POOL if a.strata else SEQ if a.seq else CAND if a.cand else FACT if a.fact else DESK16 if a.desk16 else QUANT if a.quant else ROUND4 if a.round4 else ROUND3 if a.round3
+    pool = (CLAUDE_POOL if a.claude else STRATA_POOL if a.strata else SEQ if a.seq else QWEN4 if a.qwen4 else CAND if a.cand else FACT if a.fact else DESK16 if a.desk16 else QUANT if a.quant else ROUND4 if a.round4 else ROUND3 if a.round3
             else ROUND2 if a.round2 else PROBES if a.probe else CONFIGS)
     configs = [c for c in pool if not a.configs or c["name"] in a.configs]
     out_dir = HERE / "out" / a.results

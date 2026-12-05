@@ -15,16 +15,16 @@ WPF(.NET 10) 실시간 객체 검출 애플리케이션. YOLO ONNX 모델을 **D
 원래 학교 과제로 시작해(제출 완료) 지금은 개인 취미 프로젝트다. CPU 추론 → GPU(DirectML) 전환이 끝난 상태.
 **이 문서·`docs/`·메모의 옛 서술(날짜가 붙은 기록)에는 `YOLO11_Test`·`publish_gpu_ver` 대신 새 이름이 들어가 있다** — 이름만 일괄로 바꿨고 그때 폴더가 달랐다는 건 위 표가 말해 준다.
 Windows 그래픽 설정(`HKCU\…\UserGpuPreferences`)은 exe 경로별이라 옛 `publish_gpu_ver\DetectView.exe` 의 `GpuPreference=0` 은 폴더를 옮긴 새 exe 에 없다 —
-없으면 'Windows에서 결정'(0 과 같은 동작)이다. 필요하면 설정 → 디스플레이 → 그래픽에서 새 exe 를 다시 지정한다 (이 도구로는 건드리지 않는다). 하이브리드 GPU 인 노트북 얘기다 — 데스크탑은 GPU 가 하나라 지정할 게 없다.
+없으면 'Windows에서 결정'(0 과 같은 동작)이다. 필요하면 설정 → 디스플레이 → 그래픽에서 새 exe 를 다시 지정한다 (이 도구로는 건드리지 않는다). 하이브리드 GPU 인 노트북 얘기다 — 데스크탑은 하이브리드가 아니다(같은 RTX 5060 Ti 두 장 — 2026-12-05 확인).
 
 ## 개발 PC (2026-11-17 노트북 → 데스크탑)
 
-- **지금: 데스크탑** `C:\DetectView` — Intel i5-14400F · **NVIDIA RTX 5060 Ti 하나**(내장 그래픽 없음 → 하이브리드 GPU 아님) · **NPU 없음** · 배터리 없음 · 모니터 1대 2560×1440
+- **지금: 데스크탑** `C:\DetectView` — Intel i5-14400F · **NVIDIA RTX 5060 Ti 두 장**(2026-12-05 확인 — GPU 0 PCIe x8 — 놀 때 1.5 GB 를 써 바탕화면이 여기로 보인다, GPU 1 x4. 그 전 기록·실측은 한 장 때다. 내장 그래픽 없음 → 하이브리드 GPU 아님) · **NPU 없음** · 배터리 없음 · 모니터 1대 2560×1440
 - 그 전: 노트북 `E:\DetectView` — Ryzen AI 5 340 · Radeon 840M + RTX 5060 Laptop(하이브리드) · AMD NPU · 배터리.
   **이 문서·`docs/`·메모에서 2026-11-17 전의 '이 PC'·성능 실측·GPU 이름·`E:\` 경로는 모두 노트북 것이다** — 데스크탑에서 잰 값과 섞어 견주지 말 것(날짜가 붙은 옛 기록은 그때 사실이라 고치지 않는다)
 - 데스크탑에선 확인할 수 없는 것: 하이브리드 GPU·DXGI 어댑터 함정("화면 HUD"), NPU(장치 목록에서 막히고 `Test-NpuSwitch` 의 NPU 쪽은 [INFO] 로 건너뛴다 — NPU 실패 경로 셋은
   툴팁 사유만 본다. 항목은 VitisAI 가 없어 어차피 막혀 있다). 그 코드·규칙은 그대로 둔다 — 그 영역을 고치면 검증이 비는 걸 알린다
-- 데스크탑에 옮기지 않은 것: 라벨링 도구(`E:\local_auto_labeling`) · Ollama 모델(VLM 설명을 쓰려면 `ollama pull qwen3.5:4b`) · 옛 worktree. `old-history` 태그 · `pre-push` 훅 · 로컬 브랜치는 같이 왔다
+- 데스크탑에 옮기지 않은 것: 라벨링 도구(`E:\local_auto_labeling`) · 옛 worktree(Ollama 모델은 이 PC 에서 새로 받았다 — 사용자 환경 변수 `OLLAMA_MODELS` = `E:\ollama\models`, 12-05 확인). `old-history` 태그 · `pre-push` 훅 · 로컬 브랜치는 같이 왔다
 - 전역 Claude 설정(`~/.claude/settings.json` — graft 훅·자동 모드)은 아직 켜지 않았다(`settings.json.from-laptop` 으로만 있다 — 켜는 건 사용자). 그동안 `graft/` 의 `.md` 카드는
   갱신되지 않는다(아래 '코드 인덱스' — 데스크탑에선 2026-11-11 노트북 빌드 그대로). graft 도구(ask·grep·callers·skeleton)는 쿼리마다 그래프를 새로 읽으니 그것만 믿는다
 - .NET SDK 가 10.0.404 · 11.0.100 둘이고 `global.json` 이 없어 빌드는 SDK 11 로 돈다(TFM 은 그대로 net10.0). 이전 경과·그날 검증은 docs/testing.md 의 2026-11-17 기록
@@ -107,7 +107,7 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
   TensorRT 를 쓰겠다고 `Microsoft.ML.OnnxRuntime.Gpu` 류 패키지를 넣지 말 것(위 이름 겹침). 2026-11-08 실측: 같은 모델 FP32 6.6 ms · FP16 2.8 ms(DirectML 10.0 ms), 검출은 사실상 같고
   같은 입력이면 비트까지 같다. 대가는 추론 동안 CPU 코어 하나가 돌고, 첫 엔진 만들기 약 10초(`experiments/NpuBench` README 결과 6).
   같은 날 앱의 '추론 장치'에 TensorRT 로 넣었다 — 아래 "추론 장치"
-- DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 하나). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
+- DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 12-05 부터 같은 NVIDIA 두 장 — 벤더·장치 ID 가 같아 앱이 어느 장을 잡는지는 확인하지 않았다). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
 - 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **22.0 MB · 파일 버전 1.27**, `DirectML.dll` 17.8 MB(1.15.4). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
 - TFM 은 `net10.0-windows10.0.19041.0` (Windows ML 의 WinRT API 때문에 SDK 버전 필요). **22621 이상으로 올리지 말 것** — `Vortice.DXGI` 가 그 TFM 전용 빌드로 바뀐다. Debug 출력도 `bin\Debug\net10.0-windows10.0.19041.0\` 로 바뀌었다
 - 교체 전후 속도는 차이가 없고 **검출 결과는 비트 단위로 같다**(실측은 docs/runtime.md) — 런타임을 다시 바꿀 땐 `experiments/RuntimeParity/`(같은 소스를 `Old/`·`WinML/` 로 두 번 빌드)로 같은 방법으로 확인한다
@@ -292,7 +292,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - **질문에 추적기의 '멈춤' 사실을 넣지 말 것**(2026-11-26 재 봄 — VlmCheck 결과 14): 설명의 "주행 중"은 일부만 고쳐지고 test4 덤프트럭에 '앞에 선 차' 칩이 생긴다(3차와 같은 쏠림). '움직임을 쓰지 말라'는 지시도 모델이 따르지 않는다 — 질문 글로는 안 풀린다.
   같은 날 데스크탑 실측: 앱의 GPU 메모리는 재생 중 0.4~0.5 GiB · VLM(4B) 4.0 GiB — 함께 돌려도 앱 −4%. `num_ctx` 를 줄여도 0.2~0.3 GiB 만 줄고 답이 글자까지 같지 않다
 - **모델을 바꾸거나 시간순 그림(앞뒤 화면)을 주자는 제안은 이미 재 봤다**(VlmCheck 결과 13·15 — 16 GB 에 들어가는 후보 여섯 · 3초 전부터의 세 칸): 규칙 숫자가 오른 모델도 앱이 보여 주는 칩은 4B 보다 못했고,
-  시간순 그림은 4B 만 견줘 읽지만 대표 양성(test4 덤프트럭)에 틀린 답이 생긴다. 다시 꺼내기 전에 docs/vlm-annotation.md 의 11-22·11-26 기록을 본다
+  시간순 그림은 4B 만 견줘 읽지만 대표 양성(test4 덤프트럭)에 틀린 답이 생긴다. 다시 꺼내기 전에 docs/vlm-annotation.md 의 11-22·11-26 기록을 본다.
+  12-05 Qwen4-35B-A3B(결과 16)는 처음으로 앱 칩·설명이 4B 보다 나았다(차로 위 사람 5/5 · "주행 중" 다섯 중 하나) — 대신 GPU 두 장에 21 GiB · 한 번 3초라 앱은 아직 4B(바꿀지는 사용자 — 앱과 함께·새 장면으로 잰 뒤)
 
 ## 도메인 지식 — RF-DETR 검토 (2026-11-04~06 — 3단계: 사용자가 YOLO26m 640×384 를 골라 루트 모델을 바꿨다)
 

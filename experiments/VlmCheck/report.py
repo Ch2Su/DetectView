@@ -53,6 +53,7 @@ TITLES = {"results": "1차 — 모델 5가지 × 입력 A·B·C", "probe": "1차
           "round4_desk16": "16 GB 데스크탑 후보 — qwen3.5 4B(기준)·9B·Gemma 4 12B·26B-A4B MoE",
           "round4_fact": "4차 질문 변형 — 추적기의 '멈춤' 사실 한 줄 · 설명에 움직임을 쓰지 말라",
           "round4_cand": "안 재 본 후보 — qwen3.5 4B(기준)·MiniCPM-V 4.5 8B·Ministral 3 8B·Gemma 4 E4B",
+          "round4_qwen4": "Qwen4-35B-A3B — qwen3.5 4B(기준)·qwen3.6 35B-A3B(앞 세대)·qwen4 35B-A3B, RTX 5060 Ti 두 장",
           "round4_seq": "시간순 그림 — 3초 전 · 1.5초 전 · 지금을 주고 '자리를 옮겼나'를 더 묻는다"}
 VARIANT_KO = {"A": "화면 전체", "B": "화면 전체 + 키운 그림", "C": "B + 2초 전·뒤 화면", "D": "키운 그림만(박스의 3배)",
               "D3": "키운 그림만(박스의 3배)", "D2": "키운 그림만(박스의 2배)",

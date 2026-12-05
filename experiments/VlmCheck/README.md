@@ -55,6 +55,7 @@ uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py 
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --cand --results round4_cand   # 결과 15 — 먼저 ollama pull minicpm-v4.5:8b · ministral-3:8b · gemma4:e4b
 uv run --no-project --python 3.12 --with opencv-python-headless --with numpy --with onnxruntime experiments/VlmCheck/make_seq.py   # 결과 15 — 시간순 그림(3초 전 · 1.5초 전 · 지금)과 움직임 정답
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --seq --results round4_seq   # 결과 15 — 시간순 그림에 '자리를 옮겼나'를 더 묻는다(채점은 score.py round4_seq)
+uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --qwen4 --results round4_qwen4   # 결과 16 — 먼저 ollama pull qwen4:35b-a3b(36 GB · Ollama 0.40.21 이상) · qwen3.6:35b-a3b
 uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --strata --results round4_quant  # 결과 9 — 먼저 strata launch(이 노트북에선 아직 못 띄움)
 uv run --no-project --python 3.12 --with anthropic experiments/VlmCheck/run_vlm.py --claude --results round4_quant   # 결과 10 — 돈이 든다(40번 약 $0.55), 그림이 밖으로 나간다
 uv run --no-project --python 3.12 experiments/VlmCheck/score.py round4
@@ -616,6 +617,42 @@ E:\Cactus\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_mirage.py
 - 그래서 결과 14 의 결론이 그대로다 — "주행 중" 문장은 모델·질문·입력을 바꿔서는 안 풀린다. 남은 길은 설명 문장을 모델에 맡기지 않고 단서로 만든 정해진 문장으로 바꾸거나, 검출기에 출동 차량·라바콘 클래스를 더하는 쪽(11-09)
 - 따로 볼 만한 것 하나: 시간순 질문에서 4B 의 거짓 '선명하지 않음'이 4 → 0 이 된 까닭(그림이 세 칸이어서인지 · 항목 순서가 바뀌어서인지). 한 장 입력에서 항목 순서만 바꿔 보면 가를 수 있다 — 4차부터 있던 약점(결과 5)이라 값어치는 있지만 앱은 이 항목을 보여 주지 않는다
 - 받은 모델(18.7 GB, `~\.ollama\models`)은 그대로 뒀다 — 지우려면 `ollama rm minicpm-v4.5:8b ministral-3:8b gemma4:e4b`
+
+## 결과 16 — Qwen4-35B-A3B (`--qwen4`, 2026-12-05)
+
+사용자 질문: "Qwen4-35B-A3B 나왔는데 vlm 모델로 테스트 해보면?" → "받아서 재보기". Ollama 공식 목록에 하루 전 올라온 `qwen4:35b-a3b`(= `qwen4:35b-a3b-q4_K_M`, Q4_K_M 36 GB —
+`ollama show`: 매개변수 56.4B · 그림 읽는 부분 CLIP 447M · `requires 0.40.21` · 생각 정도 false·low·medium·high(기본)·xhigh·max · Apache 2.0)를 4차 질문·장면 20개 그대로 쟀다.
+같은 크기의 앞 세대 `qwen3.6:35b-a3b`(노트북 결과 9 — 이 PC 엔 사용자가 11-29 받아 둠)와 기준 4B 도 같은 폴더에서 다시 돌렸다(`out/round4_qwen4`). 받는 데 약 50분(초당 약 12 MB).
+이 PC 는 이제 **RTX 5060 Ti 두 장**(GPU 0 PCIe x8 — 놀 때 1.5 GB 를 써 바탕화면이 여기로 보인다 · GPU 1 x4, 드라이버 621.47 — 그 전 기록은 한 장), RAM 64 GB, Ollama 0.40.21(사용자가 띄운 앱 서버 —
+모델 폴더는 사용자 환경 변수 `OLLAMA_MODELS` = `E:\ollama\models`). Ollama 는 큰 모델을 두 장에 나눠 올린다 — 두 MoE 모두 21 GiB 가 다 GPU 에 올라갔다(`/api/ps` · 첫 호출 뒤 GPU 0 13.5 GB(바탕화면 포함) + GPU 1 11.2 GB).
+qwen4 는 36 GB 를 받았지만 올라간 크기는 21.0 GiB 다(까닭은 가르지 않음). `run_vlm.py` 의 GPU 메모리는 이제 모든 GPU 의 합이고 GPU 별 값도 남긴다(`gpu_mib_each_after_first` — 예전엔 첫 GPU 만 읽었다).
+4B 와 qwen3.6 은 qwen4 를 받는 동안(같은 E: 드라이브) 돌려 올리기·첫 호출 시간(4B 첫 호출 87초)은 믿지 말 것 — 중앙값은 영향이 없어 보인다(4B 1.75초 — 결과 14 의 1.86초와 비슷).
+
+| 판 | GPU 메모리 증가(nvidia-smi, 두 장 합) | 한 번(중앙) | 생성 속도 | 미리 정한 규칙 D3 / D2 | 사후 1 D3 / D2 | '선명하지 않음' D3 / D2 | 4B 와 다른 답(240 중) D3 / D2 | 앱 칩 출동 차량 · 차로 위 사람(D3) | 앱 칩이 4B 와 같은 장면(D3) | 혼자 멈춘 차(P5~P8·T2)를 움직인다고 한 설명(D3) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| qwen3.5:4b — 지금 앱 | 3.8 GiB(GPU 0 만) | 1.75초 | 106 토큰/초 | 13 / 9 | 16 / 12 | 8 / 12 | — | 20/20 · 4/5 | — | 3(P7·P8·T2) |
+| qwen3.6:35b-a3b | 22.7 GiB(두 장) | 1.71초 | 132 | 17 / 16 | 18 / 17 | 3 / 4 | 66 / 97 | 20/20 · 4/5 | 12/20 | 5(모두) |
+| **qwen4:35b-a3b** | 22.6 GiB(두 장) | 3.04초 | 72 | **20 / 18** | **20 / 18** | **2 / 2** | 60 / 91 | 20/20 · **5/5** | 12/20 | **1(T2)** |
+
+- **3배 크롭(앱) 판정 규칙 20/20** — 로컬 모델로는 처음이고 Claude Opus 5.5(결과 10)와 같다. '선명하지 않음'은 회전 흐림(T1)·검은 화면(T3)에만, 나무 가짜 검출(S1)은 흐림 없이 '박스에 차 없음',
+  길모퉁이 차(N4)는 거짓 '손상' 없이 횡단보도를 봐서 신호·정지선(Claude 와 같은 읽기). 2배 크롭에선 신호 대기 트럭(R1)·길가 차(R3)가 단서 없음 → 사고·고장으로 틀렸고,
+  출동 차량을 셋 놓쳤으며(P1 모름 · P4 · P9 아니오) 차종을 다섯 번 '모름'이라 했다 — 앱은 3배 크롭만 쓴다
+- **앱이 보여 주는 칩·설명이 4B 보다 나은 첫 로컬 모델이다** — 차로 위 사람 5/5(4B·3.6 이 놓치던 P2 소방차 뒤 사람을 찾음), 혼자 멈춘 차 다섯을 "주행 중"이라 한 설명이 하나(T2 — BUS 로 본 검출).
+  P7 test4 덤프트럭은 "흰색 트럭 한 대가 있습니다", P8 화물차는 "정지해 있습니다". 4B 는 셋, 3.6 은 다섯 모두다(노트북 결과 9 와 같음 — 크기만 키워선 안 풀린다는 결과 13 과도 같다). qwen4 의 설명은 "빨간 박스 안에는 …"으로 시작하는 존댓말이다
+- **새로 생긴 틀림**: 길가 차(R3)에 없는 앞 차를 지어내("차량 바로 앞에 다른 차량이 정차해 있습니다") '앞에 선 차', 갓길 소방차(P2)에도 '앞에 선 차'(붙은 구급차는 뒤쪽이다).
+  신호 대기 트럭(R1)·상서 소방차(P11)의 '앞에 선 차'는 그림으로 봐 그럴 만하다. 이 칩은 규칙에서 정상 맥락이지만 사고 장면(P2·P11)에선 출동 단서와 함께 떠 판정은 맞았다.
+  설명에 한자가 한 번 섞였고(P11 "차道上" — 4B 는 'CCTV'·'SUV' 같은 영어 낱말이 13번), 깨진 낱말("세형 승용차" · "파손된 흔이나")이 있다. 상서 소방차(P11)를 견인차로 봤다
+- **앞 세대 qwen3.6 은 두 장에 다 올라가니 빠르다** — 노트북에선 16 GiB 가 CPU 로 넘쳐 한 번 8.1초였는데(결과 9) 여기선 1.71초(생성 132 토큰/초 — 토큰마다 3B 만 쓴다).
+  규칙 17/20 은 노트북의 18/20 과 비슷하지만 칩은 test4 덤프트럭(P7)에 '앞에 선 차'(→ 정상 정차로 틀림) · N4·S2 에 거짓 '손상' · P5 의 사람을 놓침 — 4B 보다 낫지 않다
+- qwen4 는 같은 3B 활성인데 3.6 보다 1.8배 느리다(생성 72 토큰/초). 입력 토큰 693(4B·3.6 은 682 — 토크나이저가 다르다). 올리기 27초 · 첫 호출 6.5초.
+  `think false` 가 먹었다(생각 글자 0 · 출력 150~190 토큰 · 모두 stop). 모델 기본값에 반복 억제가 없지만(`presence_penalty 0` · `repeat_penalty 1`) 결과 15 의 MiniCPM 처럼 되풀이로 깨진 답은 없다
+- **4B 의 답이 11-22·11-26 과 40개 중 25개만 글자까지 같다** — 그사이 Ollama 가 0.40.17 → 0.40.21 로 올랐고 GPU 가 두 장이 됐다(4B 는 GPU 0 에만 올라감). 원인은 가르지 않았다.
+  그래서 이 표도 같은 날 다시 돌린 4B 와 견준다(규칙 D3 13 — 11-22 는 12). 앱도 사용자의 Ollama 를 쓰니 Ollama 가 오르면 앱의 VLM 칩·설명도 일부 장면에서 바뀔 수 있다
+- **판단: 앱은 아직 4B — 바꿀지는 사용자 결정.** 앱이 보여 주는 것(칩·설명)이 나아진 첫 후보다. 바꾸기 전에 볼 것:
+  ① 앱과 함께(결과 14 ② `Measure-GpuShare.ps1`) — qwen4 는 두 장을 다 쓰고 한 장(16 GB)엔 다 안 들어가 CPU 로 넘친다. 앱이 어느 장에서 추론하는지는 확인하지 않았다(두 장의 PCI 벤더·장치 ID 가 같다 — `FindDmlDevice`).
+  ② 새 장면 — 20장면 · Claude 가 쓴 초안 정답이라 과적합일 수 있다(결과 13 끝과 같은 단서). ③ 넣는다면 `VlmPrompt.Model` 만 바꾸고 `check_app_parity.py` 로 앱 요청이 실험과 같은지 본다.
+  GPU 가 한 장(16 GB)인 PC 에선 다 안 올라가 이 속도가 안 나온다
+- 받은 모델(`E:\ollama\models`, 36 GB)은 그대로 둔다 — 지우려면 `ollama rm qwen4:35b-a3b`
 
 ## 판단 (4차까지)
 
