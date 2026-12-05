@@ -19,6 +19,8 @@ namespace DetectView
     ///   vlm-fake          VLM 설명이 진짜 Ollama 대신 0.6초 뒤 정해진 답을 낸다 — 단서 출동 차량·차로 위 사람·앞에 선 차, 설명에 받은 그림 크기
     ///   vlm-down          VLM 설명이 켜지기는 하지만 부를 때마다 0.1초 뒤 '연결 안 됨'으로 실패한다
     ///   vlm-absent        VLM 설명을 켤 때의 확인이 'Ollama 가 꺼져 있음'으로 실패한다
+    ///   vlm-main-gpu-9    진짜 Ollama 에 main_gpu 9(범위 밖)를 보낸다 — Ollama 가 500 을 내면 순번 없이 다시 불러 모델을 올리고 상태바를 바로잡는지.
+    ///                     진짜 Ollama·모델이 있어야 해서 UI 테스트엔 없다(손으로 — docs/vlm-annotation.md '올릴 GPU')
     ///   trt-prep-fail     TensorRT 준비가 짝 모델 확인 2.5초 뒤 실패한다 — 그사이 다른 장치를 고른 뒤 앞 준비가 실패하는 길(Test-NpuSwitch)
     ///   file-detect-once  파일 재생의 검출이 영상 3.0초 이상인 첫 프레임에서 한 번 예외 — 한 프레임만 건너뛰고 이어 간다(Test-FileDetectFault)
     ///   file-detect-fail  파일 재생의 검출이 영상 5.0초 이상인 첫 프레임부터 12번 이어서 예외, 그 뒤 풀린다 — 10번째에 멈추고 상태바에 위치·사유,
@@ -27,7 +29,7 @@ namespace DetectView
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
     /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
-    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)는 값을 돌려줘야 해서 #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs)
+    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)은 값을 돌려줘야 해서 #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs)
     /// </summary>
     internal static class TestFaults
     {
@@ -123,6 +125,9 @@ namespace DetectView
             await Task.Delay(2500);
             throw new InvalidOperationException($"시험용 결함: TensorRT 준비 실패 ({EnvVar}=trt-prep-fail)");
         }
+
+        /// <summary>[UI] 진짜 Ollama 에 보낼 main_gpu — vlm-main-gpu-9 면 9(이 PC 엔 없는 순번), 없으면 null(앱이 고른다 — OllamaVlmClient.PickMainGpu)</summary>
+        public static int? VlmMainGpu() => Has("vlm-main-gpu-9") ? 9 : null;
 
         /// <summary>[UI] 이벤트 목록에 둘 행 수 — event-rows-2 면 2, 없으면 null(평소 값). 목록이 넘쳐 오래된 행이 빠지는 길을 2000건 넘게 쌓지 않고 돌려 본다 (MainWindow.Events.cs)</summary>
         public static int? EventListRows() => Has("event-rows-2") ? 2 : null;

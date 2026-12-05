@@ -1585,6 +1585,26 @@ static int GpuCheck()
     Case("GPU 하나", [A(0, 0.5, true, "내장")], "내장", ["내장"]);
     Expect(GpuAdapters.Best([]) == null, "어댑터 없음 → null");
 
+    // VLM 을 올릴 GPU (OllamaVlmClient.MainGpuFor — 2026-12-05): NVIDIA 가 둘 이상이고 앱의 GPU(Best)가 NVIDIA 일 때만 앱과 다른 장의 순번(DXGI 의 NVIDIA 순서), 아니면 -1(보내지 않음)
+    static GpuAdapters.Adapter V(int index, double gb, bool? integrated, uint vendor) =>
+        new(index, $"#{index}", vendor, 0, index + 1, (ulong)(gb * 1024 * 1024 * 1024), integrated);
+    const uint Nv = 0x10DE, Amd = 0x1002, Intel = 0x8086;
+    void Vlm(string what, GpuAdapters.Adapter[] list, int want)
+    {
+        foreach (var order in new[] { list, Enumerable.Reverse(list).ToArray() })
+        {
+            int got = OllamaVlmClient.MainGpuFor(order);
+            Expect(got == want, $"VLM GPU — {what}{(ReferenceEquals(order, list) ? "" : " (열거 거꾸로)")}: {got} (기대 {want})");
+        }
+    }
+    Vlm("같은 NVIDIA 두 장 (데스크탑 — 앱은 먼저 열거된 장)", [V(0, 16, false, Nv), V(1, 16, false, Nv)], 1);
+    Vlm("NVIDIA 두 장, 둘째가 VRAM 이 커 앱이 둘째", [V(0, 8, false, Nv), V(1, 16, false, Nv)], 0);
+    Vlm("내장 Intel + 같은 NVIDIA 두 장 (Intel 은 세지 않음)", [V(0, 0.1, true, Intel), V(1, 8, false, Nv), V(2, 8, false, Nv)], 1);
+    Vlm("노트북 — AMD 내장 + NVIDIA 하나", [V(0, 0.5, true, Amd), V(1, 8, false, Nv)], -1);
+    Vlm("NVIDIA 하나", [V(0, 16, false, Nv)], -1);
+    Vlm("앱이 AMD 외장 (NVIDIA 둘이 더 작음)", [V(0, 24, false, Amd), V(1, 8, false, Nv), V(2, 8, false, Nv)], -1);
+    Expect(OllamaVlmClient.MainGpuFor([]) == -1, "VLM GPU — 어댑터 없음 → -1");
+
     Console.WriteLine(failures == 0 ? "모두 통과" : $"실패 {failures}건");
     return failures;
 }

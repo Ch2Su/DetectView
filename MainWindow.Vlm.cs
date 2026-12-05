@@ -55,6 +55,7 @@ namespace DetectView
         {
 #if DEBUG
             if (TestFaults.VlmClient() is { } fake) return fake;   // UI 테스트의 가짜 VLM (DETECTVIEW_TEST_FAULTS=vlm-fake · vlm-down · vlm-absent)
+            if (TestFaults.VlmMainGpu() is int forced) return new OllamaVlmClient(forced);   // 진짜 Ollama 에 범위 밖 순번 (vlm-main-gpu-9)
 #endif
             return new OllamaVlmClient();
         }
@@ -90,7 +91,9 @@ namespace DetectView
             _vlmOn = true;
             _vlmLoaded = true;
             UpdateVlmButton();
-            Txt_Status.Text = $"VLM 설명 켜짐 — 유고 후보마다 {VlmClient.Model} 이 그 차 주변 그림을 보고 단서·설명을 붙입니다 (참고용, 판정은 그대로)";
+            // GPU 가 둘이면 앱과 다른 장에 올린다(OllamaVlmClient.PickMainGpu) — 어느 장인지 알린다
+            string where = VlmClient is OllamaVlmClient { MainGpu: int g } ? $" · VLM 은 GPU {g} 에" : "";
+            Txt_Status.Text = $"VLM 설명 켜짐 — 유고 후보마다 {VlmClient.Model} 이 그 차 주변 그림을 보고 단서·설명을 붙입니다 (참고용, 판정은 그대로{where})";
             _ = LoadVlmModelAsync();   // 첫 후보도 3초 안팎이 되게 미리 올린다 (실패해도 첫 후보 때 올라간다)
         }
 
@@ -106,8 +109,12 @@ namespace DetectView
         {
             CancellationToken token;
             lock (_vlmLock) token = _vlmCallCts.Token;   // 그 사이 끄면 같이 취소된다
+            int? announced = (VlmClient as OllamaVlmClient)?.MainGpu;
             try { await VlmClient.LoadAsync(token); }
             catch (Exception ex) { Debug.WriteLine($"VLM 모델 올리기 실패: {ex.Message}"); }
+            // 켤 때 알린 GPU 에 못 올려 순번을 버렸으면(OllamaVlmClient.DropMainGpu — Ollama 가 그 순번을 못 씀) 상태바의 'VLM 은 GPU n 에'를 바로잡는다
+            if (announced is int g && _vlmOn && !token.IsCancellationRequested && VlmClient is OllamaVlmClient { MainGpu: null })
+                Txt_Status.Text = $"VLM 설명 켜짐 — GPU {g} 에 올리지 못해 Ollama 가 고른 GPU 에 올렸습니다 (앱과 같은 GPU 면 재생이 느려질 수 있음)";
         }
 
         private async Task UnloadVlmModelAsync()

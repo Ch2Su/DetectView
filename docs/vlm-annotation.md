@@ -65,7 +65,7 @@
   앱 + VLM 의 GPU 메모리 최대 5,903 MiB(16 GB 의 36%). CPU 로 돌리면 앱 65.1 FPS(−17%) · VLM 16.6초 — 여기서도 GPU 로 돌리는 쪽이 낫다. 노트북의 −22% 는 8 GB · 하이브리드 GPU 에서의 값이다
 - **GPU 가 두 장이 된 데스크탑에서 다시**(2026-12-05, 배포본 `77751ba` — README 결과 16 ②): 앱은 GPU 0 에서 돌고, Ollama 는 4B 를 비어 있는 GPU 1 이 아니라 **앱과 같은 GPU 0** 에 올린다 —
   쉬지 않는 부하에서 앱 82.2 → **57.5 FPS(−30%)**(11-26 한 장일 땐 −4% — 무엇이 바뀌었는지는 가르지 않음: Ollama 0.40.21 · GPU 0 PCIe x8 · 드라이버). 요청 옵션 `main_gpu 1` 로 4B 를 GPU 1 에 두면
-  앱 87.7 FPS(±0) · VLM 1.63초. qwen4:35b-a3b 를 두 장에 나누면 앱 −4~7%(GPU 0 메모리 14.0 GB). 지금 앱은 `main_gpu` 를 보내지 않는다 — 올릴 장을 고르는 길은 사용자 결정
+  앱 87.7 FPS(±0) · VLM 1.63초. qwen4:35b-a3b 를 두 장에 나누면 앱 −4~7%(GPU 0 메모리 14.0 GB). → 같은 날 앱이 VLM 을 앱과 다른 장에 올리게 고쳤다(사용자 결정 — 아래 '올릴 GPU')
 
 ## 흐름
 
@@ -118,6 +118,22 @@
   스키마대로 못 읽으면 '실패 — 답을 읽지 못함'(원문은 Debug 출력)
 - **끌 때 · 소스 전환 · 창 닫기**: 기다리던 일은 버리고(그 행은 VLM 표시 없이) 진행 중 요청은 취소한다. 끄거나 닫을 때는 모델을 내린다(`keep_alive 0` — GPU 메모리 4 GB 를 바로 돌려준다.
   닫을 땐 0.5초까지만 기다린다)
+
+### 올릴 GPU (2026-12-05 — NVIDIA 가 둘 이상일 때)
+
+- 앱(DirectML)과 다른 GPU 에 VLM 을 올리라고 Ollama 요청 옵션 `main_gpu` 를 보낸다(`OllamaVlmClient.MainGpuFor`). DXGI 의 NVIDIA 어댑터가 둘 이상이고 앱의 GPU(`GpuAdapters.Best`)가
+  그중 하나일 때만 — 앱의 GPU 가 NVIDIA 중 첫째(DXGI 열거 순번)면 1, 아니면 0. 그 밖(노트북 — AMD 내장 + NVIDIA 하나 · NVIDIA 하나 · 앱이 NVIDIA 가 아님)엔 보내지 않아
+  요청이 고치기 전 · 실험과 같다(`check_app_parity` 33개 같음). 까닭은 위 '근거가 된 실측'의 두 장 기록 — Ollama 가 고르면 4B 가 앱과 같은 GPU 0 에 올라 앱 −30%, GPU 1 이면 ±0
+- Ollama 의 순번(CUDA)은 DXGI 어댑터와 직접 맞출 길이 없어 'DXGI 의 NVIDIA 순서 = Ollama 순서'로 본다. 틀리면 VLM 이 앱과 같은 장에 오를 뿐이다(고치기 전과 같다).
+  같은 카드 두 장에서 바탕화면을 다른 장으로 옮기면 DXGI 순서가 바뀌어 틀릴 수 있다(확인 안 함). 앱의 DirectML 장치가 DXGI 의 Best 와 같은 장이라는 것도 같은 카드 두 장에선 보장이 없다(이 PC 에선 같았다)
+- **모든 요청에 같은 값**(올리기 `/api/generate` · `/api/chat`) — 순번이 앞 요청과 다르면 Ollama 가 모델을 다시 올린다(실측). 내리기(`keep_alive 0`)엔 옵션을 붙이지 않는다
+- Ollama 가 그 순번을 못 쓰면(보이는 GPU 가 더 적다 — `CUDA_VISIBLE_DEVICES` 등) 500 `llama-server process has terminated` 를 준다(실측 `main_gpu 5`) → 순번을 버리고 한 번 더 부른다.
+  이 클라이언트가 사는 동안(앱을 닫을 때까지) 다시 보내지 않는다. 404(모델 없음) 말고는 모두 버리는 쪽이라 순번과 무관한 500(메모리 부족 등)도 그 뒤론 순번 없이 부른다
+- 상태바: 켤 때 '… (참고용, 판정은 그대로 · VLM 은 GPU 1 에)', 올리다 순번을 버렸으면 올린 뒤 'VLM 설명 켜짐 — GPU n 에 올리지 못해 Ollama 가 고른 GPU 에 올렸습니다'
+- 확인(12-05, 데스크탑 RTX 5060 Ti 두 장): `TrackerCheck gpu` 가 만든 목록 일곱 가지(열거 양쪽 — 같은 NVIDIA 두 장 · 둘째가 큼 · Intel 내장 + NVIDIA 둘 · 노트북 · NVIDIA 하나 · 앱이 AMD · 없음).
+  진짜 Ollama 로 Debug 앱(test4 + 차로 구역): 상태바 'VLM 은 GPU 1 에' · GPU 1 에 3,936 MiB(GPU 0 은 앱만) · 덤프트럭 행에 단서 줄 · 창을 닫으면 GPU 1 이 0 MiB.
+  Debug 결함 `vlm-main-gpu-9`(진짜 Ollama 가 있어야 해서 손으로 — UI 테스트엔 없다): 500 → 순번 없이 GPU 0 에 올리고 상태바를 바로잡고 답은 같다.
+  4B 를 GPU 1 에 올려도 장면 20개 × D2·D3 의 답이 GPU 0 때와 글자까지 같다(README 결과 16 ③). `Test-VlmAnnotation` 통과(가짜 VLM 이라 순번은 보지 않는다)
 
 ### 동시성 (CLAUDE.md '동시성 규칙')
 

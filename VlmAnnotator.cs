@@ -144,14 +144,16 @@ namespace DetectView
         public static IReadOnlyList<VlmCue> CuesOf(IReadOnlyDictionary<string, string> answers) =>
             CueTable.Where(c => answers.TryGetValue(c.Field, out var v) && v == c.When).Select(c => c.Cue).ToArray();
 
-        // 올릴 때(/api/generate)도 같은 값이어야 한다 — num_ctx 가 다르면 첫 호출에서 모델을 다시 올린다 (실험의 OPTIONS)
-        private static void WriteOptions(Utf8JsonWriter w, bool withPredict)
+        // 올릴 때(/api/generate)도 같은 값이어야 한다 — num_ctx 가 다르면 첫 호출에서 모델을 다시 올린다 (실험의 OPTIONS).
+        // main_gpu 도 같다(12-05 실측 — 요청마다 다르면 모델을 다시 올린다). 실험에 없는 값이라 넣을 때만 쓴다(null 이면 실험과 같은 요청 — check_app_parity)
+        private static void WriteOptions(Utf8JsonWriter w, bool withPredict, int? mainGpu)
         {
             w.WriteStartObject("options");
             w.WriteNumber("temperature", 0);
             w.WriteNumber("seed", 7);
             w.WriteNumber("num_ctx", 8192);
             if (withPredict) w.WriteNumber("num_predict", 768);
+            if (mainGpu is int g) w.WriteNumber("main_gpu", g);
             w.WriteEndObject();
         }
 
@@ -193,7 +195,7 @@ namespace DetectView
         }
 
         /// <summary>/api/chat 요청 본문 — 실험 4차 D3 와 같다 (keep_alive 만 앱 사정: 켜 있는 동안 모델을 붙들어 두는 시간)</summary>
-        public static byte[] ChatRequest(string model, byte[] jpeg, string keepAlive) => Json(w =>
+        public static byte[] ChatRequest(string model, byte[] jpeg, string keepAlive, int? mainGpu = null) => Json(w =>
         {
             w.WriteString("model", model);
             w.WriteBoolean("stream", false);
@@ -212,17 +214,17 @@ namespace DetectView
             w.WriteEndArray();
             w.WriteEndObject();
             w.WriteEndArray();
-            WriteOptions(w, withPredict: true);
+            WriteOptions(w, withPredict: true, mainGpu);
             w.WriteBoolean("think", false);   // 생각 모드는 끈다 — 1차에서 11~100초에 답을 못 낸 적이 많았다
         });
 
         /// <summary>/api/generate — 빈 글로 모델만 올린다 (실험의 데우기와 같은 옵션)</summary>
-        public static byte[] LoadRequest(string model, string keepAlive) => Json(w =>
+        public static byte[] LoadRequest(string model, string keepAlive, int? mainGpu = null) => Json(w =>
         {
             w.WriteString("model", model);
             w.WriteString("prompt", "");
             w.WriteString("keep_alive", keepAlive);
-            WriteOptions(w, withPredict: false);
+            WriteOptions(w, withPredict: false, mainGpu);
         });
 
         /// <summary>/api/generate — keep_alive 0 이면 모델을 바로 내린다</summary>
@@ -293,6 +295,56 @@ namespace DetectView
 
         public string Model => VlmPrompt.Model;
 
+        private const uint NvidiaVendorId = 0x10DE;
+
+        // VLM 을 올릴 GPU — Ollama 의 main_gpu 순번, 보내지 않으면 -1. 요청마다 같은 값을 보낸다(다르면 Ollama 가 모델을 다시 올린다).
+        // 작업 스레드가 읽고 실패하면 -1 로 내린다
+        private volatile int _mainGpu;
+
+        /// <param name="mainGpu">시험용 — 주면 고르지 않고 이 순번을 보낸다 (Debug 의 vlm-main-gpu-9: 범위 밖 순번으로 되돌아가는 길을 진짜 Ollama 로 본다)</param>
+        public OllamaVlmClient(int? mainGpu = null) => _mainGpu = mainGpu ?? PickMainGpu();
+
+        /// <summary>VLM 을 올리라고 Ollama 에 보내는 GPU 순번 (상태바 안내). 보내지 않으면 null — Ollama 가 고른다</summary>
+        public int? MainGpu => _mainGpu >= 0 ? _mainGpu : null;
+
+        /// <summary>
+        /// 앱(DirectML)과 다른 GPU 에 VLM 을 올린다 (2026-12-05 — VlmCheck 결과 16 ②: 같은 RTX 5060 Ti 두 장인 데스크탑에서 Ollama 는 4B 를 비어 있는 GPU 1 이 아니라
+        /// 앱과 같은 GPU 0 에 올려, 쉬지 않는 부하에서 앱이 −30%였다. main_gpu 1 이면 ±0 · VLM 도 1.63초로 빨랐다).
+        /// Ollama 의 순번은 Ollama(CUDA)가 센 것이라 DXGI 어댑터와 직접 맞출 길이 없다 — NVIDIA 어댑터가 둘 이상이고 앱의 GPU(<see cref="GpuAdapters.Best"/>)가
+        /// 그중 하나일 때만, DXGI 의 NVIDIA 순서가 Ollama 의 순서와 같다고 보고 앱의 GPU 가 첫째면 1, 아니면 0 을 보낸다.
+        /// 맞춤이 틀려도 VLM 이 앱과 같은 장에 오를 뿐이다(고치기 전과 같다). NVIDIA 가 하나이거나(노트북 — AMD 내장 + NVIDIA) 앱이 NVIDIA 가 아니면 보내지 않는다.
+        /// 앱의 DirectML 장치는 같은 벤더·장치 ID 의 첫 장치라(<c>FindDmlDevice</c>) 같은 카드 두 장이면 DXGI Best 와 같은 장이라는 보장은 없다 — 이 PC 에선 같았다(GPU 0)
+        /// </summary>
+        private static int PickMainGpu()
+        {
+            try { return MainGpuFor(GpuAdapters.Enumerate()); }
+            catch { return -1; }   // 어댑터를 못 읽으면 Ollama 에 맡긴다
+        }
+
+        /// <summary>어댑터 목록으로 보낼 순번을 고른다 (<see cref="PickMainGpu"/> — 보내지 않으면 -1). 순서는 DXGI 열거 순번(<c>Index</c>)으로 센다 — TrackerCheck gpu 가 만든 목록으로 본다</summary>
+        internal static int MainGpuFor(IReadOnlyList<GpuAdapters.Adapter> all)
+        {
+            if (GpuAdapters.Best(all) is not { VendorId: NvidiaVendorId } app) return -1;
+            int nvidia = 0, before = 0;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i].VendorId != NvidiaVendorId) continue;
+                nvidia++;
+                if (all[i].Index < app.Index) before++;
+            }
+            return nvidia >= 2 ? (before == 0 ? 1 : 0) : -1;
+        }
+
+        // Ollama 가 그 순번의 GPU 를 못 쓰면(보이는 GPU 가 더 적다 — CUDA_VISIBLE_DEVICES 등) 모델을 못 올리고 500('llama-server process has terminated')을 준다
+        // (12-05 실측: main_gpu 5). 그땐 순번을 버리고 한 번 더 부른다 — 이 클라이언트가 사는 동안 다시 보내지 않는다
+        private bool DropMainGpu(HttpResponseMessage res)
+        {
+            if (res.IsSuccessStatusCode || res.StatusCode == HttpStatusCode.NotFound || _mainGpu < 0) return false;
+            System.Diagnostics.Debug.WriteLine($"VLM: main_gpu {_mainGpu} 로 실패({(int)res.StatusCode}) — 순번 없이 다시 부른다");
+            _mainGpu = -1;
+            return true;
+        }
+
         public async Task<string?> CheckAsync(CancellationToken ct)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -313,7 +365,9 @@ namespace DetectView
 
         public async Task LoadAsync(CancellationToken ct)
         {
-            using var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive), ct).ConfigureAwait(false);
+            using (var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false))
+                if (!DropMainGpu(res)) return;
+            using var again = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false);
         }
 
         public async Task<VlmObservation> ObserveAsync(byte[] jpeg, CancellationToken ct)
@@ -321,7 +375,13 @@ namespace DetectView
             string body;
             try
             {
-                using var res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive), ct).ConfigureAwait(false);
+                var res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive, MainGpu), ct).ConfigureAwait(false);
+                if (DropMainGpu(res))
+                {
+                    res.Dispose();
+                    res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive, MainGpu), ct).ConfigureAwait(false);
+                }
+                using var _ = res;
                 body = await res.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (res.StatusCode == HttpStatusCode.NotFound) throw new VlmException($"모델 {Model} 이 없음");
                 if (!res.IsSuccessStatusCode) throw new VlmException($"Ollama 오류 {(int)res.StatusCode}");

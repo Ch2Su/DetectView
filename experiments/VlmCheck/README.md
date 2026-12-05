@@ -674,8 +674,15 @@ VLM 은 test4 덤프트럭 그림(P7) 하나를 **쉬지 않고** 부른 최악 
 - VLM 한 번의 시간은 같은 그림을 되풀이해 실제와 다르다 — qwen4 는 같은 P7 이 장면별 실행(①)에선 3.01초인데 여기선 혼자서도 2.0초 안팎(같은 요청을 이어 보내 앞부분을 다시 계산하지 않는 것으로 보인다 — 가르지 않음).
   장면이 바뀌는 실제 쓰임의 시간은 ① 의 값(4B 1.75초 · qwen4 3.04초)으로 읽는다
 - 처음 한 번은 `-Models qwen3.5:4b,qwen4:35b-a3b` 가 `pwsh -File` 에서 글자 하나로 넘어가 없는 모델 이름으로 부하 없이 지나갔다 — 스크립트가 이제 쉼표로 다시 나누고, VLM 이 4분 안에 한 번도 답하지 않으면 그 단계를 건너뛴다고 알린다
-- 판단: **두 장이면 4B 든 qwen4 든 앱을 거의 밀지 않게 둘 수 있다** — 4B 는 GPU 1 에 두면 되고(지금 앱은 `main_gpu` 를 보내지 않아 Ollama 가 GPU 0 에 올린다), qwen4 는 두 장을 다 쓰지만 −4~7%.
-  앱에서 VLM 을 올릴 장을 고르는 길(요청에 `main_gpu` · 사용자의 Ollama 에 `CUDA_VISIBLE_DEVICES`)은 정하지 않았다 — 사용자 결정
+- 판단: **두 장이면 4B 든 qwen4 든 앱을 거의 밀지 않게 둘 수 있다** — 4B 는 GPU 1 에 두면 되고, qwen4 는 두 장을 다 쓰지만 −4~7%.
+  올릴 장을 고르는 길 가운데 사용자가 요청에 `main_gpu` 를 넣는 쪽을 골라 같은 날 앱을 고쳤다(③ — Ollama 쪽 `CUDA_VISIBLE_DEVICES` 는 사용자의 다른 쓰임까지 바꿔 쓰지 않았다)
+
+**③ 앱이 앱과 다른 장에 올리게 고치며** (2026-12-05 — 앱은 NVIDIA 가 둘 이상이면 앱과 다른 장의 순번을 `main_gpu` 로 보낸다. 설계·확인은 docs/vlm-annotation.md '올릴 GPU')
+
+- `run_vlm.py --qwen4` 의 `r4-qwen3.5-4b-gpu1`(4B 에 `options.main_gpu 1`): 장면 20개 × D2·D3 = 40개 답이 같은 날 GPU 0 때(`r4-qwen3.5-4b`)와 **글자까지 같다** — 올리는 장은 답을 바꾸지 않는다.
+  GPU 메모리는 GPU 1 에만 3,936 MiB(`gpu_mib_each_after_first` [1592, 3936])
+- Ollama 0.40.21 에 없는 순번(`main_gpu 5`)을 주면 HTTP 500 `llama-server process has terminated: exit status 1`. 순번이 앞 요청과 다르면 모델을 다시 올린다 →
+  앱은 모든 요청에 같은 값을 보내고 500 이면 순번을 버리고 다시 부른다(Debug 결함 `vlm-main-gpu-9` 로 진짜 Ollama 에서 확인)
 
 ## 판단 (4차까지)
 

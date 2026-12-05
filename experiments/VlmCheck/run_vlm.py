@@ -119,6 +119,8 @@ QWEN4 = [  # 결과 16(12-05 — 사용자: "Qwen4-35B-A3B 나왔는데 vlm 모�
     {"name": "r4-qwen3.5-4b", "model": "qwen3.5:4b", "think": False, "r4": True, "variants": ["D2", "D3"]},
     {"name": "r4-qwen3.6-35b-a3b", "model": "qwen3.6:35b-a3b", "think": False, "r4": True, "variants": ["D2", "D3"]},
     {"name": "r4-qwen4-35b-a3b", "model": "qwen4:35b-a3b", "think": False, "r4": True, "variants": ["D2", "D3"]},
+    # 결과 16 ③: 앱이 VLM 을 앱과 다른 GPU 에 올리게(main_gpu) 고치며 — 같은 4B 를 GPU 1 에 올려도 답이 GPU 0 때와 글자까지 같은지
+    {"name": "r4-qwen3.5-4b-gpu1", "model": "qwen3.5:4b", "think": False, "r4": True, "variants": ["D2", "D3"], "options": {"main_gpu": 1}},
 ]
 STRATA ="http://127.0.0.1:8080"   # Strata 엔진(OpenAI 호환) — 사용자가 E:\Strata 에 설치, `strata launch` 로 띄운다
 STRATA_POOL = [  # Strata(11-08 — 사용자 요청): Qwen3.6-35B-A3B(Unsloth UD-Q4_K_XL, 그림 읽는 부분은 24 GB 미만 카드면 CPU).
