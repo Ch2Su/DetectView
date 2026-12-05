@@ -56,6 +56,7 @@ uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py 
 uv run --no-project --python 3.12 --with opencv-python-headless --with numpy --with onnxruntime experiments/VlmCheck/make_seq.py   # 결과 15 — 시간순 그림(3초 전 · 1.5초 전 · 지금)과 움직임 정답
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --seq --results round4_seq   # 결과 15 — 시간순 그림에 '자리를 옮겼나'를 더 묻는다(채점은 score.py round4_seq)
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --qwen4 --results round4_qwen4   # 결과 16 — 먼저 ollama pull qwen4:35b-a3b(36 GB · Ollama 0.40.21 이상) · qwen3.6:35b-a3b
+pwsh experiments/VlmCheck/Measure-GpuShare.ps1 -Models qwen3.5:4b,qwen4:35b-a3b -Modes gpu   # 결과 16 ② — 앱과 함께(-MainGpu 1 이면 VLM 을 GPU 1 에)
 uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --strata --results round4_quant  # 결과 9 — 먼저 strata launch(이 노트북에선 아직 못 띄움)
 uv run --no-project --python 3.12 --with anthropic experiments/VlmCheck/run_vlm.py --claude --results round4_quant   # 결과 10 — 돈이 든다(40번 약 $0.55), 그림이 밖으로 나간다
 uv run --no-project --python 3.12 experiments/VlmCheck/score.py round4
@@ -649,10 +650,32 @@ qwen4 는 36 GB 를 받았지만 올라간 크기는 21.0 GiB 다(까닭은 가�
 - **4B 의 답이 11-22·11-26 과 40개 중 25개만 글자까지 같다** — 그사이 Ollama 가 0.40.17 → 0.40.21 로 올랐고 GPU 가 두 장이 됐다(4B 는 GPU 0 에만 올라감). 원인은 가르지 않았다.
   그래서 이 표도 같은 날 다시 돌린 4B 와 견준다(규칙 D3 13 — 11-22 는 12). 앱도 사용자의 Ollama 를 쓰니 Ollama 가 오르면 앱의 VLM 칩·설명도 일부 장면에서 바뀔 수 있다
 - **판단: 앱은 아직 4B — 바꿀지는 사용자 결정.** 앱이 보여 주는 것(칩·설명)이 나아진 첫 후보다. 바꾸기 전에 볼 것:
-  ① 앱과 함께(결과 14 ② `Measure-GpuShare.ps1`) — qwen4 는 두 장을 다 쓰고 한 장(16 GB)엔 다 안 들어가 CPU 로 넘친다. 앱이 어느 장에서 추론하는지는 확인하지 않았다(두 장의 PCI 벤더·장치 ID 가 같다 — `FindDmlDevice`).
+  ① 앱과 함께 — 같은 날 아래 ② 에서 쟀다(qwen4 를 두 장에 나누면 쉬지 않는 부하에서도 앱 −4~7%).
   ② 새 장면 — 20장면 · Claude 가 쓴 초안 정답이라 과적합일 수 있다(결과 13 끝과 같은 단서). ③ 넣는다면 `VlmPrompt.Model` 만 바꾸고 `check_app_parity.py` 로 앱 요청이 실험과 같은지 본다.
   GPU 가 한 장(16 GB)인 PC 에선 다 안 올라가 이 속도가 안 나온다
 - 받은 모델(`E:\ollama\models`, 36 GB)은 그대로 둔다 — 지우려면 `ollama rm qwen4:35b-a3b`
+
+**② 앱과 함께 돌릴 때** (`Measure-GpuShare.ps1 -Models … -Modes gpu [-MainGpu 1]` — 결과 14 ② 와 같게 배포본(`77751ba`) · GPU(DirectML) · test1.mp4, 3회 × 15초의 실행별 중앙값의 중앙.
+VLM 은 test4 덤프트럭 그림(P7) 하나를 **쉬지 않고** 부른 최악 조건. 이번에 스크립트가 단계마다 GPU 별 사용률·메모리를 1초마다 적게 했다)
+
+| 조건 | 재생 처리 FPS | VLM 한 번(같은 그림 되풀이) | GPU 0 사용률(중앙) · 메모리 최대 | GPU 1 |
+|---|---|---|---|---|
+| 기준선 (앞 · 뒤) | 82.2 · 84.8 | — | 21% · 1,978 MiB | 0% · 0 |
+| 4B — Ollama 가 고른 자리(GPU 0, 앱과 같은 장) | **57.5 (−30%)** (57.4 / 57.5 / 57.6) | 39번 — 중앙 2.07초 | 89% · 5,924 MiB | 0% |
+| qwen4 — 두 장에 나눔 | **78.9 (−4~7%)** (80.4 / 78.9 / 78.6) | 37번 — 중앙 2.11초 · 첫 호출 21.7초 | 43% · 13,993 MiB | 46% · 11,180 MiB |
+| 기준선 (앞 · 뒤 — 다음 실행) | 82.1 · 85.9 | — | 19% · 2,309 MiB | 0% · 0 |
+| 4B — `main_gpu 1`(GPU 1 에만) | **87.7 (±0)** (87.5 / 87.7 / 87.7) | 47번 — 중앙 1.63초 | 19% · 2,025 MiB | 85% · 3,936 MiB |
+
+- **앱은 GPU 0 에서 돈다**(기준선에서 GPU 0 만 19~21% — 바탕화면도 이 장이다). Ollama 는 4B 를 비어 있는 GPU 1 이 아니라 앱과 같은 GPU 0 에 올렸다
+- **4B 를 앱과 같은 장에 두면 앱이 −30%** — 11-26 한 장일 때 같은 계측(결과 14 ②)은 −4%(78.6 → 75.4)였고 VLM 한 번(2.07초 · GPU 사용률 89%)은 그때와 같다.
+  무엇이 바뀌어 앱이 더 밀리는지는 가르지 않았다(그사이 Ollama 0.40.17 → 0.40.21 · 둘째 GPU 가 들어오며 GPU 0 이 PCIe x8 · 드라이버). 실제 앱은 유고 후보 하나에 한 번만 부르니 이건 최악 조건이다
+- **4B 를 GPU 1 에 두면(`main_gpu 1`) 앱은 그대로이고 VLM 도 더 빠르다**(1.63초 — GPU 1 은 PCIe x4 지만 혼자 쓴다). Ollama 의 요청 옵션 `main_gpu` 가 이 판에서 먹는 것을 먼저 따로 확인했다(4B 가 GPU 1 에만 3.9 GB)
+- **qwen4 는 두 장에 나눠도 앱 −4~7%** 다 — 층을 장마다 나눠 차례로 돌려 장마다 사용률이 반쯤(43% · 46%)이다. GPU 0 메모리는 앱 · 바탕화면과 함께 14.0 GB(16.3 GB 중) — 남는 건 2.3 GB 뿐이다
+- VLM 한 번의 시간은 같은 그림을 되풀이해 실제와 다르다 — qwen4 는 같은 P7 이 장면별 실행(①)에선 3.01초인데 여기선 혼자서도 2.0초 안팎(같은 요청을 이어 보내 앞부분을 다시 계산하지 않는 것으로 보인다 — 가르지 않음).
+  장면이 바뀌는 실제 쓰임의 시간은 ① 의 값(4B 1.75초 · qwen4 3.04초)으로 읽는다
+- 처음 한 번은 `-Models qwen3.5:4b,qwen4:35b-a3b` 가 `pwsh -File` 에서 글자 하나로 넘어가 없는 모델 이름으로 부하 없이 지나갔다 — 스크립트가 이제 쉼표로 다시 나누고, VLM 이 4분 안에 한 번도 답하지 않으면 그 단계를 건너뛴다고 알린다
+- 판단: **두 장이면 4B 든 qwen4 든 앱을 거의 밀지 않게 둘 수 있다** — 4B 는 GPU 1 에 두면 되고(지금 앱은 `main_gpu` 를 보내지 않아 Ollama 가 GPU 0 에 올린다), qwen4 는 두 장을 다 쓰지만 −4~7%.
+  앱에서 VLM 을 올릴 장을 고르는 길(요청에 `main_gpu` · 사용자의 Ollama 에 `CUDA_VISIBLE_DEVICES`)은 정하지 않았다 — 사용자 결정
 
 ## 판단 (4차까지)
 

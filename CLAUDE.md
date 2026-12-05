@@ -107,7 +107,7 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
   TensorRT 를 쓰겠다고 `Microsoft.ML.OnnxRuntime.Gpu` 류 패키지를 넣지 말 것(위 이름 겹침). 2026-11-08 실측: 같은 모델 FP32 6.6 ms · FP16 2.8 ms(DirectML 10.0 ms), 검출은 사실상 같고
   같은 입력이면 비트까지 같다. 대가는 추론 동안 CPU 코어 하나가 돌고, 첫 엔진 만들기 약 10초(`experiments/NpuBench` README 결과 6).
   같은 날 앱의 '추론 장치'에 TensorRT 로 넣었다 — 아래 "추론 장치"
-- DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 12-05 부터 같은 NVIDIA 두 장 — 벤더·장치 ID 가 같아 앱이 어느 장을 잡는지는 확인하지 않았다). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
+- DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 12-05 부터 같은 NVIDIA 두 장 — 벤더·장치 ID 가 같은데 앱은 GPU 0(바탕화면이 있는 장)에서 돈다: 그날 GPU 별 사용률로 확인, VlmCheck 결과 16 ②). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
 - 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **22.0 MB · 파일 버전 1.27**, `DirectML.dll` 17.8 MB(1.15.4). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
 - TFM 은 `net10.0-windows10.0.19041.0` (Windows ML 의 WinRT API 때문에 SDK 버전 필요). **22621 이상으로 올리지 말 것** — `Vortice.DXGI` 가 그 TFM 전용 빌드로 바뀐다. Debug 출력도 `bin\Debug\net10.0-windows10.0.19041.0\` 로 바뀌었다
 - 교체 전후 속도는 차이가 없고 **검출 결과는 비트 단위로 같다**(실측은 docs/runtime.md) — 런타임을 다시 바꿀 땐 `experiments/RuntimeParity/`(같은 소스를 `Old/`·`WinML/` 로 두 번 빌드)로 같은 방법으로 확인한다
@@ -293,7 +293,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   같은 날 데스크탑 실측: 앱의 GPU 메모리는 재생 중 0.4~0.5 GiB · VLM(4B) 4.0 GiB — 함께 돌려도 앱 −4%. `num_ctx` 를 줄여도 0.2~0.3 GiB 만 줄고 답이 글자까지 같지 않다
 - **모델을 바꾸거나 시간순 그림(앞뒤 화면)을 주자는 제안은 이미 재 봤다**(VlmCheck 결과 13·15 — 16 GB 에 들어가는 후보 여섯 · 3초 전부터의 세 칸): 규칙 숫자가 오른 모델도 앱이 보여 주는 칩은 4B 보다 못했고,
   시간순 그림은 4B 만 견줘 읽지만 대표 양성(test4 덤프트럭)에 틀린 답이 생긴다. 다시 꺼내기 전에 docs/vlm-annotation.md 의 11-22·11-26 기록을 본다.
-  12-05 Qwen4-35B-A3B(결과 16)는 처음으로 앱 칩·설명이 4B 보다 나았다(차로 위 사람 5/5 · "주행 중" 다섯 중 하나) — 대신 GPU 두 장에 21 GiB · 한 번 3초라 앱은 아직 4B(바꿀지는 사용자 — 앱과 함께·새 장면으로 잰 뒤)
+  12-05 Qwen4-35B-A3B(결과 16)는 처음으로 앱 칩·설명이 4B 보다 나았다(차로 위 사람 5/5 · "주행 중" 다섯 중 하나) — 대신 GPU 두 장에 21 GiB · 한 번 3초라 앱은 아직 4B(바꿀지는 사용자 — 새 장면으로 잰 뒤).
+  같은 날 앱과 함께(결과 16 ②): Ollama 는 4B 를 **앱과 같은 GPU 0** 에 올려 쉬지 않는 부하에서 앱 −30%(11-26 한 장일 땐 −4%), 요청에 `main_gpu 1` 이면 ±0, qwen4 를 두 장에 나누면 −4~7%. 지금 앱은 `main_gpu` 를 보내지 않는다
 
 ## 도메인 지식 — RF-DETR 검토 (2026-11-04~06 — 3단계: 사용자가 YOLO26m 640×384 를 골라 루트 모델을 바꿨다)
 
