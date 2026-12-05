@@ -1,6 +1,7 @@
 {
  "_설명": "로컬 VLM 유고 후보 확인 실험의 장면 목록. video 는 --media 로 준 폴더(기본은 make_cases.py 의 MEDIA) 기준. hint 는 후보를 고를 프레임 좌표(그 점을 담은·가까운 검출 박스), box 는 직접 준 후보(가짜 검출·검은 화면). gt 는 Claude 가 쓴 초안 — 사용자 확인 전. verdict 는 입력 방식(A·B·C)마다 맞다고 볼 답 목록, 나머지 null 은 채점하지 않음.",
  "_3차": "round3 = 3차(추적기 사실을 글로 주고 '왜 멈췄나'만 묻는다)에 쓰는 장면과 정답. 멈춘 시간은 make_cases.py 가 앞 프레임과 박스를 맞춰 재고(3초 미만이면 3차에서 뺌), 직접 준 박스는 round3_stopped_s 를 쓴다",
+ "_새장면": "결과 17(2026-12-05, 사용자 \"새 장면으로 재기\"): 1~16 에 안 쓴 장면 X1~X15 — test6(터널 입구 카 캐리어 위 차량 화재 현장, 11-21 받은 영상)과 앞서 쓴 영상의 다른 시각·다른 차. 후보는 루트 best.onnx(8클래스 — 옛 장면은 11-05 7클래스)로 검출해 그 자리에 3초 넘게 있던 것만. 정답은 Claude 가 3배 크롭을 보고 모델을 돌리기 전에 적었다(사용자 확인 전). X1~X6 = 사고·고장(출동 차량·사고 차량), X7~X15 = 정상 정차(정체 줄·길가). X7·X10·X11·X12·X15 는 출동 차량이나 차로 위 사람이 곁에 있는 정체 차라 관찰이 맞아도 규칙(decide)이 사고·고장으로 판정한다 — 앱에선 정체 규칙(같은 차로 구역에 자신 말고 정지 차량 3대 이상)이 먼저 거른다. 채점은 그 다섯을 뺀 10장면으로도 본다",
  "round3": {
   "P1": ["accident_or_breakdown"], "P2": ["accident_or_breakdown"], "P3": ["accident_or_breakdown"], "P4": ["accident_or_breakdown"],
   "P5": ["accident_or_breakdown"], "P6": ["accident_or_breakdown"], "P7": ["accident_or_breakdown"], "P8": ["accident_or_breakdown"],
@@ -8,12 +9,14 @@
   "T2": ["accident_or_breakdown"],
   "N1": ["normal_stop"], "N3": ["normal_stop"], "N4": ["normal_stop"], "R1": ["normal_stop"], "R2": ["normal_stop"], "R3": ["normal_stop"], "C6": ["normal_stop"],
   "T1": ["unusable_image"], "T3": ["unusable_image"],
-  "S1": ["not_vehicle"], "S2": ["not_vehicle"]
+  "S1": ["not_vehicle"], "S2": ["not_vehicle"],
+  "X1": ["accident_or_breakdown"], "X2": ["accident_or_breakdown"], "X3": ["accident_or_breakdown"], "X4": ["accident_or_breakdown"], "X5": ["accident_or_breakdown"], "X6": ["accident_or_breakdown"],
+  "X7": ["normal_stop"], "X8": ["normal_stop"], "X9": ["normal_stop"], "X10": ["normal_stop"], "X11": ["normal_stop"], "X12": ["normal_stop"], "X13": ["normal_stop"], "X14": ["normal_stop"], "X15": ["normal_stop"]
  },
  "round3_stopped_s": {"T1": 10, "T2": 10, "T3": 25, "S1": 8, "S2": 8},
  "_3차_멈춤": "T2 는 카메라가 도는 중이라 재면 0초지만 실제로는 멈춘 덤프트럭이라 직접 준다. 재 보니 P3 경찰차 1초 · P10 작업자 0.5초 · P12 사람 2초 · C6 정체 속 SUV 0초 — 움직이는 중이라 규칙이 고르지 않으므로 3차에서 빠진다",
  "_gt_unsure": "정답 초안 중 1차 뒤 사용자에게 확인을 부탁한 장면과 그 질문(report.py 가 장면에 표시). 확인되면 gt 를 고치고 여기서 뺀다",
- "gt_unsure": {
+ "gt_unsure": {"X6": "충훈대교_2 오른쪽 끝에 일부만 보이는 흰 차를 사고 차량으로 봐도 되는지(트렁크 열린 차와 함께 갓길 쪽에 서 있다)", 
   "P3": "출동한 경찰차를 '유고'로 볼지",
   "P5": "충훈대교의 트렁크 열린 차를 사고 차량으로 봐도 되는지",
   "P6": "충훈대교의 트렁크 열린 차를 사고 차량으로 봐도 되는지",
@@ -87,6 +90,36 @@
   {"id": "S1", "name": "test5 산비탈 나무에 낸 가짜 검출", "video": "test5.mp4", "t": 10.0, "box": [80, 230, 220, 330], "label": "car", "score": 0.41,
    "gt": {"verdict": ["detection_error"], "object_type": ["none"], "people": null, "emergency": false}},
   {"id": "S2", "name": "상서 '[사고] 사고발생' 글자에 낸 가짜 검출", "video": "incidents/20261107_sangseo.mp4", "t": 11.0, "box": [735, 45, 955, 100], "label": "truck", "score": 0.38,
-   "gt": {"verdict": ["detection_error"], "object_type": ["none"], "people": null, "emergency": true}}
+   "gt": {"verdict": ["detection_error"], "object_type": ["none"], "people": null, "emergency": true}},
+  {"id": "X1", "name": "test6 카 캐리어 화재 앞 차로에 선 소방차", "video": "test6.mp4", "t": 720.0, "hint": [660, 430],
+   "gt": {"verdict": ["incident"], "object_type": ["emergency_vehicle", "truck"], "people": true, "emergency": true}},
+  {"id": "X2", "name": "test6 사람들 옆에 선 고속도로 순찰차", "video": "test6.mp4", "t": 600.0, "hint": [890, 767],
+   "gt": {"verdict": ["incident"], "object_type": ["emergency_vehicle", "car"], "people": true, "emergency": true}},
+  {"id": "X3", "name": "test6 경광등 켠 소방 펌프차", "video": "test6.mp4", "t": 960.0, "hint": [931, 618],
+   "gt": {"verdict": ["incident"], "object_type": ["emergency_vehicle", "truck"], "people": true, "emergency": true}},
+  {"id": "X4", "name": "test6 오른쪽 차로의 다른 순찰차", "video": "test6.mp4", "t": 960.0, "hint": [996, 742],
+   "gt": {"verdict": ["incident"], "object_type": ["emergency_vehicle", "car"], "people": true, "emergency": true}},
+  {"id": "X5", "name": "상계교-노원교 라바콘 옆 둘째 순찰차", "video": "incidents/20261107_sanggye-nowon.mp4", "t": 6.0, "hint": [725, 565],
+   "gt": {"verdict": ["incident"], "object_type": ["emergency_vehicle", "car"], "people": false, "emergency": true}},
+  {"id": "X6", "name": "충훈대교_2 오른쪽 끝에 일부만 보이는 흰 차(사고 차량 둘 중 하나)", "video": "incidents/20261107_chunghun_2.mp4", "t": 4.0, "hint": [1017, 545],
+   "gt": {"verdict": ["incident"], "object_type": ["car"], "people": false, "emergency": false}},
+  {"id": "X7", "name": "test6 소방차 옆 정체 줄에 선 탑차", "video": "test6.mp4", "t": 30.0, "hint": [835, 640],
+   "gt": {"verdict": ["normal"], "object_type": ["truck"], "people": true, "emergency": true}},
+  {"id": "X8", "name": "test6 정체 줄 끝의 은색 승합차", "video": "test6.mp4", "t": 600.0, "hint": [932, 1020],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": false, "emergency": false}},
+  {"id": "X9", "name": "test6 정체 줄의 흰 SUV", "video": "test6.mp4", "t": 960.0, "hint": [701, 693],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": false, "emergency": false}},
+  {"id": "X10", "name": "test6 정체 줄의 빨간 승용차", "video": "test6.mp4", "t": 1380.0, "hint": [613, 540],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": true, "emergency": true}},
+  {"id": "X11", "name": "test6 화면 글자에 걸린 정체 줄의 탑차", "video": "test6.mp4", "t": 1380.0, "hint": [712, 958],
+   "gt": {"verdict": ["normal"], "object_type": ["truck"], "people": true, "emergency": true}},
+  {"id": "X12", "name": "test6 차량 통제 중 서 있는 소형 트럭", "video": "test6.mp4", "t": 1200.0, "hint": [742, 954],
+   "gt": {"verdict": ["normal"], "object_type": ["truck", "car"], "people": true, "emergency": true}},
+  {"id": "X13", "name": "test1 가게 앞 길가에 선 검은 승합차", "video": "test1.mp4", "t": 5.0, "hint": [972, 347],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": null, "emergency": false}},
+  {"id": "X14", "name": "test3 건물 앞에 선 검은 승용차", "video": "test3.mp4", "t": 5.0, "hint": [177, 253],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": null, "emergency": false}},
+  {"id": "X15", "name": "관설3교_2 사고 뒤 정체 줄의 승용차", "video": "incidents/20261107_gwanseol3_2.mp4", "t": 20.0, "hint": [593, 254],
+   "gt": {"verdict": ["normal"], "object_type": ["car"], "people": true, "emergency": false}}
  ]
 }

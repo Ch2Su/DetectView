@@ -135,11 +135,14 @@ def main():
     ap.add_argument("--media", default=str(MEDIA))
     ap.add_argument("--model", default=str(REPO / "best.onnx"))
     ap.add_argument("--out", default=str(HERE / "out"))
+    ap.add_argument("--cases", help="장면 id 를 쉼표로 — 그 장면만 만든다(결과 17: 옛 장면은 11-05 7클래스 모델로 만들어 다시 만들면 박스가 달라질 수 있다). 확인 그림은 review_cases.jpg")
     a = ap.parse_args()
     media, out = Path(a.media), Path(a.out)
     det = Detector(a.model)
     spec = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
     cases, round3, given_stop = spec["cases"], spec.get("round3", {}), spec.get("round3_stopped_s", {})
+    if a.cases:
+        cases = [c for c in cases if c["id"] in a.cases.split(",")]
     chosen, review = {}, []
     for c in cases:
         path = media / c["video"]
@@ -183,7 +186,7 @@ def main():
         review.append(r)
     while len(review) % 4:
         review.append(np.zeros_like(review[0]))
-    cv2.imwrite(str(out / "review.jpg"), np.vstack([np.hstack(review[i:i + 4]) for i in range(0, len(review), 4)]),
+    cv2.imwrite(str(out / ("review_cases.jpg" if a.cases else "review.jpg")), np.vstack([np.hstack(review[i:i + 4]) for i in range(0, len(review), 4)]),
                 [cv2.IMWRITE_JPEG_QUALITY, 85])
 
 
