@@ -155,7 +155,7 @@ pwsh tests/ui/Run-All.ps1
 | 구성요소 | 판 | 라이선스 |
 |---|---|---|
 | [YoloDotNet](https://github.com/NickSwardh/YoloDotNet) | 4.2.0 | MIT |
-| [OpenCvSharp4](https://github.com/shimat/opencvsharp) · runtime.win | 4.13.0.20260302 | Apache-2.0 |
+| [OpenCvSharp5](https://github.com/shimat/opencvsharp) · runtime.win | 5.1.0.20261125 | Apache-2.0 |
 | SkiaSharp | 3.119.2 | MIT |
 | Vortice.DXGI · Vortice.Direct3D11 | 3.8.3 | MIT |
 | [DirectShowLib.Standard](https://github.com/luthfiampas/DirectShowLib) | 2.1.0 | LGPL-2.1 |

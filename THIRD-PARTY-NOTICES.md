@@ -7,7 +7,7 @@ DetectView 는 [GNU AGPL-3.0](LICENSE) 으로 공개합니다. 이 저장소에 
 | `best.onnx` · `best.npu.onnx` · `best.fp16.onnx` | Ultralytics YOLO26m 을 파인튜닝한 모델과 그 NPU 양자화본·FP16 변환본 | AGPL-3.0 |
 | `WindowsMlExecutionProvider.cs` | YoloDotNet 의 DirectML 실행 공급자 | MIT |
 
-빌드할 때 NuGet 이 내려받는 패키지(OpenCvSharp4 · SkiaSharp · Vortice · DirectShowLib.Standard · Windows ML 등)는 저장소에 들어 있지 않습니다.
+빌드할 때 NuGet 이 내려받는 패키지(OpenCvSharp5 · SkiaSharp · Vortice · DirectShowLib.Standard · Windows ML 등)는 저장소에 들어 있지 않습니다.
 목록과 라이선스는 [README 의 라이선스 절](README.md#라이선스)에 있습니다. 빌드한 실행 파일을 배포할 땐 그 패키지들의 고지도 함께 넣어야 합니다.
 
 ## Ultralytics YOLO26 — AGPL-3.0

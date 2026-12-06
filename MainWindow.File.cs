@@ -37,12 +37,42 @@ namespace DetectView
             finally { _switchingMode = false; }
         }
 
+        /// <summary>
+        /// 영상 파일을 연다 — AV1 이면 하드웨어 디코딩(D3D11)으로. 파일을 여는 곳(재생·탐침·길이 분석·시크용 다시 열기)은 모두 이것을 쓴다(같은 파일을 서로 다른 디코더로 읽지 않게).
+        /// AV1 의 소프트웨어 디코딩은 1080p60 에 프레임당 17~30 ms 라(60fps 예산 16.7 ms) AV1 로 녹화한 mkv 가 0.4~0.65배속으로 돌았다(2026-12-06 실측 —
+        /// 그때 판 4.13 의 FFmpeg 4.4 는 AV1 하드웨어 디코더가 아예 없었고, 5.1 의 소프트웨어도 17~23 ms). 하드웨어는 5~6 ms 이고 시각(PTS)·프레임 시크 위치는 소프트웨어와 같다
+        /// (화소는 평균 1단계쯤 다르다 — 색 변환 경로). 다른 코덱은 그대로 소프트웨어다: 작은 H.264 는 하드웨어가 오히려 느리고(test4 1.4 → 2.2 ms),
+        /// 디코딩 결과가 바뀌면 검출도 달라져 지난 실측과 견줄 수 없게 된다. GPU 가 AV1 을 못 풀면 OpenCV 가 가속 없이 열어 준다(HwAcceleration 0) — 그땐 처음 연 것을 그대로 쓴다
+        /// </summary>
+        private static VideoCapture OpenFileCapture(string path)
+        {
+            var cap = new VideoCapture(path);
+            if (!cap.IsOpened()) return cap;
+            int fourcc = (int)cap.Get(VideoCaptureProperties.FourCC);
+            string codec = string.Concat(Enumerable.Range(0, 4).Select(i => (char)((fourcc >> (8 * i)) & 0xFF))).ToUpperInvariant();
+            if (codec != "AV01") return cap;
+
+            VideoCapture? hw = null;
+            try
+            {
+                hw = new VideoCapture(path, VideoCaptureAPIs.FFMPEG, [(int)VideoCaptureProperties.HwAcceleration, (int)VideoAccelerationType.Any]);
+                if (hw.IsOpened() && hw.Get(VideoCaptureProperties.HwAcceleration) > 0)
+                {
+                    cap.Dispose();
+                    return hw;
+                }
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"하드웨어 디코딩으로 열기 실패: {ex.Message}"); }
+            hw?.Dispose();
+            return cap;
+        }
+
         // 이전 소스는 이미 내렸다. 못 열면 소스 없음 상태로 둔다 (옛 모드가 남지 않게)
         private void OpenVideoFile(string path)
         {
             try
             {
-                var cap = new VideoCapture(path);
+                var cap = OpenFileCapture(path);
                 if (!cap.IsOpened())
                 {
                     cap.Dispose();
@@ -221,7 +251,7 @@ namespace DetectView
             if (frameCount <= 0 || fps <= 0) return false;
             try
             {
-                using var p = new VideoCapture(path);
+                using var p = OpenFileCapture(path);
                 if (!p.IsOpened()) return false;
 
                 int target = (int)(frameCount / 2);
@@ -245,7 +275,7 @@ namespace DetectView
         {
             try
             {
-                using var scan = new VideoCapture(path);
+                using var scan = OpenFileCapture(path);
                 if (!scan.IsOpened()) return (0, 0);
 
                 int count = 0;

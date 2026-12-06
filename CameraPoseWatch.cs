@@ -145,7 +145,7 @@ namespace DetectView
         private readonly PoseWatchOptions _o;
         private readonly ViewIdentityOptions _v;
         private readonly ViewMatcher _m = new();
-        private OpenCvSharp.Features2D.SIFT? _sift;   // OpenCvSharp 4.13 은 SIFT 를 Features2D 이름공간에 둔다
+        private SIFT? _sift;
         private BFMatcher? _l2;
         private State _state;
         private OverlayMask? _overlay;                   // 이번 확인 때의 배운 글자 — '그 자리'를 볼 때 글자로 제자리인 짝은 빼고 센다
@@ -697,11 +697,11 @@ namespace DetectView
 
         private SiftSet SiftOf(Mat gray)
         {
-            _sift ??= OpenCvSharp.Features2D.SIFT.Create(_o.ConfirmFeatures);
+            _sift ??= SIFT.Create(_o.ConfirmFeatures);
             var desc = new Mat();
             try
             {
-                _sift.DetectAndCompute(gray, null, out KeyPoint[] kps, desc);
+                _sift.DetectAndCompute(gray, default, out KeyPoint[] kps, desc);
                 return new SiftSet(kps, desc, gray.Width, gray.Height);
             }
             catch

@@ -29,11 +29,17 @@
     <Compile Include="..\..\VlmCrop.cs" />
   </ItemGroup>
 
+  <!-- 셀프 테스트 장면의 덧씌운 글자 도장(TextStamps.cs). 굽는 도구(stamps/MakeTextStamps.cs)는 OpenCV 4.13 을 직접 참조하는 따로 도는 파일이라 이 빌드에서 뺀다 -->
+  <ItemGroup>
+    <Compile Remove="stamps/**" />
+    <EmbeddedResource Include="stamps/text_stamps.bin" LogicalName="text_stamps.bin" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <!-- OpenCvSharp 판은 저장소 루트 Directory.Build.props 의 OpenCvSharpVersion (본 앱과 같은 값) -->
-    <PackageReference Include="OpenCvSharp4" Version="$(OpenCvSharpVersion)" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="$(OpenCvSharpVersion)" />
+    <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
+    <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="SkiaSharp" Version="3.119.2" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
     <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" />

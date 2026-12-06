@@ -98,7 +98,7 @@ static class YoloBench
         float s = Math.Min((float)w / bgr.Width, (float)h / bgr.Height);
         int nw = (int)(bgr.Width * s + 0.5f), nh = (int)(bgr.Height * s + 0.5f);
         using var canvas = new Mat(h, w, MatType.CV_8UC3, Scalar.All(0));
-        using (var resized = bgr.Resize(new OpenCvSharp.Size(nw, nh), 0, 0, InterpolationFlags.Linear))
+        using (var resized = Prep.Resized(bgr, new OpenCvSharp.Size(nw, nh), InterpolationFlags.Linear))
         using (var roi = new Mat(canvas, new Rect((w - nw) / 2, (h - nh) / 2, nw, nh)))
             resized.CopyTo(roi);
         int plane = w * h;

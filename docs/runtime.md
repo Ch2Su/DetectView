@@ -12,7 +12,36 @@
 
 ## OpenCvSharp 판
 
-지금 판은 4.13.0.20260302 짝이다(판은 `Directory.Build.props` 한 곳 — CLAUDE.md '절대 건드리면 안 되는 것들' 1번).
+지금 판은 **OpenCvSharp5 5.1.0.20261125** 짝이다(판은 `Directory.Build.props` 한 곳 — CLAUDE.md '절대 건드리면 안 되는 것들' 1번). 2026-12-06 `OpenCvSharp4` 4.13.0.20260302 에서 올렸다 — 아래 '5.1 로 올림'.
+그 아래 문단은 4.13 때의 경과다.
+
+### 5.1 로 올림 (2026-12-06 — AV1 하드웨어 디코딩, 사용자 결정)
+
+**왜**: 1080p60 AV1 mkv(녹화 프로그램이 만든 것으로 보인다)가 0.4~0.65배속으로 돌았다. 4.13 의 `opencv_videoio_ffmpeg4130_64.dll` 은 FFmpeg 4.4.6 + libaom-av1(소프트웨어)이고
+하드웨어 디코더는 h264·hevc·vp9 것만 들어 있다(DLL 안의 이름으로 확인 — `HwAcceleration` 을 줘도 AV1 은 0). 디코딩만 프레임당 24.8~29.7 ms(60fps 예산 16.7 ms).
+4.14.0.20261127 과 5.1.0.20261125 는 AV1 을 D3D11 로 푼다(5.0~5.8 ms). 4.14 는 소스 수정 없이 빌드되고 셀프 테스트도 그대로 통과했지만 사용자가 5 를 골랐다. 재생 쪽 실측은 docs/playback.md 'AV1'.
+
+**바뀐 API**(패키지 이름 `OpenCvSharp4` → `OpenCvSharp5`, 이름공간은 그대로 `OpenCvSharp`):
+- `OpenCvSharp.Features2D.SIFT` → `OpenCvSharp.SIFT`
+- `InputArray` 가 구조체 — 마스크 없음은 `null` 이 아니라 `default`(`DetectAndCompute(gray, default, …)`)
+- `Cv2.ImEncode` 의 인자가 `params` 가 아니라 배열(`[new ImageEncodingParam(…)]`)
+- 새 `Mat` 을 돌려주는 `Mat.Resize(크기, fx, fy, 보간)` 과 `Mat.SaveImage` 가 없다 → `Cv2.Resize` · `Cv2.ImWrite` (실험 프로젝트만 썼다)
+- 하드웨어 디코딩으로 열 때 `HwDevice`(어댑터 순번)는 `VideoAccelerationType.D3D11` 과만 쓸 수 있다 — `Any` 와 같이 주면 열리지 않는다
+
+**4.13 과 견준 것**(같은 소스를 두 판으로 빌드해 출력·해시를 대조 — 임시 폴더에서):
+- 디코딩·시크: test1~5 · `vfr60_nodur.webm` · `vfr_cfrmeta.mp4` · `vfr_fps1000_dur.webm` 의 프레임별 시각(PTS)·화소 해시, 프레임 시크 다섯 곳(선 위치·시각·화소), grab 으로 센 프레임 수·끝 시각이 **모두 같다**.
+  test6(1620×1080) 만 화소가 다르다(시각·시크는 같다) — 채널 값의 약 21% 가 달라지고 평균 0.22 · 최대 12~16 단계. 폭이 16의 배수가 아닌 영상의 YUV→BGR 변환 경로가 새 FFmpeg(avcodec 63)에서 달라진 것으로 보인다(원인은 확인 안 함)
+- 검출: RuntimeParity(WinML 쪽) test1~5 200프레임 검출 2,731개 CSV 가 **바이트까지 같다**
+- 영상 처리 단계별(test4 프레임): 흑백 변환 · 축소(Area·Linear) · GaussianBlur · JPEG 인코딩(바이트)·디코딩 · ORB(특징점·기술자) · SIFT · KnnMatch · RANSAC 인라이어 수 · Circle·Line·Rectangle · Randn · ConvertTo 는 같다.
+  **다른 것**: `PutText`(글꼴 엔진이 바뀜 — 같은 글자의 바탕 아닌 화소 1433 → 2462) · `WarpAffine`(회전·확대 — 정수 이동은 같다) · `FindHomography` 가 돌려주는 행렬(소수 6~8째 자리, 인라이어 수는 같다) ·
+  ROI 에 제자리로 하는 `AddWeighted` 일부(셀프 테스트 '연기 같은 띠' 장면의 프레임 3장)
+- 앱 코드가 쓰는 것 가운데 달라진 건 `FindHomography` 하나다 → 문턱 바로 옆의 판정이 갈릴 수 있다. 셀프 테스트 ⑬ 25('무늬가 한 줄인 장면의 느린 팬')가 그 예: 같은 프레임(47.5초)을 4.13 은 Moving, 5.1 은 Still 로 봐
+  둘째 움직임을 2초 늦게(49.5초) 잡는다 — 통과 조건(첫 움직임 40초 안 · 새 뷰)은 그대로 만족한다. 그 밖의 셀프 테스트 출력은 4.13 과 줄까지 같다(시간 재는 [INFO] 한 줄 빼고)
+- 셀프 테스트의 합성 글자: 그대로 두면 ⑬ 다섯이 실패했다(글자가 굵고 커져 '글자만으로 맞는 인라이어'가 바뀜 — 예: 인라이어 29 → 136). 앱 결함이 아니라 시험 장면이 달라진 것이라,
+  글자는 4.13 의 `PutText` 결과를 구운 도장(`experiments/TrackerCheck/stamps/text_stamps.bin` — 화소마다 '바탕 값 → 결과' 표, 251 KB)을 찍게 했다(`TextStamps.cs`). 굽는 도구 `stamps/MakeTextStamps.cs` 는 4.13 을 직접 참조한다
+- 크기: `OpenCvSharpExtern.dll` 87.7 MB · `opencv_videoio_ffmpeg510_64.dll` 41.2 MB(4.13 은 ffmpeg 28.6 MB). 단일 파일 exe 132.7 → 147.0 MB(임시 폴더 Release publish)
+
+### 4.13 때 (2026-10-31)
 
   초기 커밋부터 관리 20260526 + 네이티브 20260302 로 어긋나 있었다 — 관리 DLL 의 P/Invoke 진입점 2879개 중 117개(`aruco_*`·`saliency_*`·`shape_*`·`ximgproc_*` 등)가 네이티브에 없었고
   시그니처가 바뀐 것도 10개(LineSegmentDetector·MergeDebevec·MergeMertens) 있었다. 빌드는 되고 부르는 순간 터진다.

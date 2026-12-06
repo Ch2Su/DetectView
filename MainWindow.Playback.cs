@@ -164,7 +164,7 @@ namespace DetectView
                     // 다시 열지 못하면(파일이 옮겨졌거나 지워짐 등) 지금 캡처로 계속한다.
                     // 예외가 재생 루프 밖으로 나가면 재생이 영구히 죽으므로 여기서 받는다
                     VideoCapture? reopened = null;
-                    try { reopened = new VideoCapture(_filePath); }
+                    try { reopened = OpenFileCapture(_filePath); }
                     catch (Exception ex) { Debug.WriteLine($"시크용 다시 열기 실패: {ex.Message}"); }
                     if (reopened != null && reopened.IsOpened()) { capture.Dispose(); _capture = reopened; }
                     else reopened?.Dispose();

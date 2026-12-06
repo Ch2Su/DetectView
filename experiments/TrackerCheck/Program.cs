@@ -1337,7 +1337,7 @@ void DrawSahiCompare(Yolo yolo, string name, double sec, string variant)
     Cv2.PutText(img, string.Create(CultureInfo.InvariantCulture, $"{name} {sec:F2}s  red=old(MergeNms)  green=new(full+{(variant == "cut" ? "MergeCutPieces" : "MergeNmm")})"),
                 new Point(6, 18), HersheyFonts.HersheyPlain, 1.2, Scalar.Yellow, 1);
     string file = Path.Combine(outDir, $"sahi_{variant}_{name}_{sec.ToString("F2", CultureInfo.InvariantCulture)}.png");
-    img.SaveImage(file);
+    Cv2.ImWrite(file, img);
     Console.WriteLine(file);
 }
 
@@ -1521,7 +1521,7 @@ int Render(string name, string crop, double scale, double[] secs)
     using var sheet = new Mat();
     Cv2.VConcat(tiles.ToArray(), sheet);
     string file = Path.Combine(outDir, $"render_{name}_{string.Join("_", secs.Select(s => s.ToString("F1", CultureInfo.InvariantCulture)))}.png");
-    sheet.SaveImage(file);
+    Cv2.ImWrite(file, sheet);
     Console.WriteLine(file);
     return 0;
 }

@@ -170,7 +170,7 @@ namespace DetectView
                 using var allow = overlay.DetectionMask(gray.Width, gray.Height);
                 _orb.DetectAndCompute(gray, allow, out kps, desc);
             }
-            else _orb.DetectAndCompute(gray, null, out kps, desc);
+            else _orb.DetectAndCompute(gray, default, out kps, desc);
             var pts = kps.Select(k => k.Pt).ToArray();
             return new ViewSignature(gray.Width, gray.Height, pts, desc.Clone());
         }
@@ -337,12 +337,12 @@ namespace DetectView
             Cv2.Randu(img, new Scalar(0), new Scalar(255));   // 특징점이 잡히는 무늬
             using var sig = m.Compute(img);
             m.Compare(sig, sig);
-            Cv2.ImEncode(".jpg", img, out byte[] jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, 75));
+            Cv2.ImEncode(".jpg", img, out byte[] jpeg, [new ImageEncodingParam(ImwriteFlags.JpegQuality, 75)]);
             using var back = Cv2.ImDecode(jpeg, ImreadModes.Grayscale);
             // 자세 지켜보기(CameraPoseWatch)가 카메라가 멈춘 뒤 한 번 쓰는 SIFT 도 — 처음 움직임에서 재생이 밀리지 않게
-            using var sift = OpenCvSharp.Features2D.SIFT.Create(200);
+            using var sift = SIFT.Create(200);
             using var d = new Mat();
-            sift.DetectAndCompute(img, null, out _, d);
+            sift.DetectAndCompute(img, default, out _, d);
         }
 
         public void Dispose()
@@ -545,7 +545,7 @@ namespace DetectView
             lock (_gate) e = _entries.FirstOrDefault(x => x.Id == viewId);
             if (e == null) return;
             using var gray = ViewMatcher.PrepareGray(frame);
-            Cv2.ImEncode(".jpg", gray, out byte[] jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, _o.JpegQuality));
+            Cv2.ImEncode(".jpg", gray, out byte[] jpeg, [new ImageEncodingParam(ImwriteFlags.JpegQuality, _o.JpegQuality)]);
             if (!double.IsNaN(atMs))
             {
                 int near = -1;
@@ -805,7 +805,7 @@ namespace DetectView
             if (entries.Length >= _o.MaxViews)
                 return new ViewIdentification(ViewOutcome.Unknown, 0, most);
 
-            Cv2.ImEncode(".jpg", gray, out byte[] jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, _o.JpegQuality));
+            Cv2.ImEncode(".jpg", gray, out byte[] jpeg, [new ImageEncodingParam(ImwriteFlags.JpegQuality, _o.JpegQuality)]);
             int id;
             lock (_gate)
             {

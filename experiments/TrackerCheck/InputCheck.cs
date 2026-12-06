@@ -27,6 +27,9 @@ using DetectView;
 
 static class InputCheck
 {
+    // OpenCvSharp5 엔 새 Mat 을 돌려주는 Mat.Resize(크기, fx, fy, 보간) 가 없다 (4.x 의 그것과 같은 일)
+    static Mat Resized(Mat src, Size size, InterpolationFlags interp) { var dst = new Mat(); Cv2.Resize(src, dst, size, 0, 0, interp); return dst; }
+
     /// <summary>본 앱 MainWindow.Inference.cs 의 InputSampling 과 같은 값 — 복사본이라 앱을 바꾸면 같이 바꾼다</summary>
     public static readonly SKSamplingOptions AppSampling = new(SKFilterMode.Linear, SKMipmapMode.None);
 
@@ -86,7 +89,7 @@ static class InputCheck
         }
         content = new Rect((Side - nw) / 2, (Side - nh) / 2, nw, nh);
         var canvas = new Mat(Side, Side, MatType.CV_8UC3, Scalar.All(0));
-        using var resized = (nw, nh) == (w, h) ? bgr.Clone() : bgr.Resize(new Size(nw, nh), 0, 0, interp);
+        using var resized = (nw, nh) == (w, h) ? bgr.Clone() : Resized(bgr, new Size(nw, nh), interp);
         using var roi = new Mat(canvas, content);
         resized.CopyTo(roi);
         return canvas;
@@ -291,7 +294,7 @@ static class InputCheck
         using var f720 = new Mat();
         if (!cap.Read(f720) || f720.Empty()) throw new InvalidDataException("test1.mp4 300번째 프레임을 못 읽음");
         // HUD 의 2560×1440 화면 대신 — 축소 비용은 출력 화소 수(640×360)로 정해지지만 원본이 크면 읽는 자리가 흩어진다
-        using var f1440 = f720.Resize(new Size(2560, 1440), 0, 0, InterpolationFlags.Linear);
+        using var f1440 = Resized(f720, new Size(2560, 1440), InterpolationFlags.Linear);
 
         static (double Median, double P90) Time(int n, Action a)
         {

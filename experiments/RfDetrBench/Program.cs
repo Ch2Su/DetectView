@@ -399,6 +399,9 @@ static class Rf
 
 static class Prep
 {
+    // OpenCvSharp5 엔 새 Mat 을 돌려주는 Mat.Resize(크기, fx, fy, 보간) 가 없다 (4.x 의 그것과 같은 일)
+    internal static Mat Resized(Mat src, OpenCvSharp.Size size, InterpolationFlags interp) { var dst = new Mat(); Cv2.Resize(src, dst, size, 0, 0, interp); return dst; }
+
     static readonly float[] Mean = [0.485f, 0.456f, 0.406f];
     static readonly float[] Std = [0.229f, 0.224f, 0.225f];
 
@@ -446,7 +449,7 @@ static class Prep
             (w, h) = ((int)(src.Width * s + 0.5f), (int)(src.Height * s + 0.5f));
         }
         using var canvas = new Mat(side, side, MatType.CV_8UC3, Scalar.All(0));
-        using (var resized = (w, h) == (src.Width, src.Height) ? src.Clone() : src.Resize(new OpenCvSharp.Size(w, h), 0, 0, InterpolationFlags.Linear))
+        using (var resized = (w, h) == (src.Width, src.Height) ? src.Clone() : Resized(src, new OpenCvSharp.Size(w, h), InterpolationFlags.Linear))
         using (var roi = new Mat(canvas, new Rect((side - w) / 2, (side - h) / 2, w, h)))
             resized.CopyTo(roi);
         int plane = side * side;

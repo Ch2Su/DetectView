@@ -106,8 +106,8 @@ internal static class ViewsCheck
         var tr = new Random(7000 + traffic);
         for (int i = 0; i < 8; i++)
             Cv2.Rectangle(img, new Rect(tr.Next(w - 100), tr.Next(h - 60), 80, 40), new Scalar(tr.Next(256), tr.Next(256), tr.Next(256)), -1);
-        Cv2.PutText(img, "CCTV 01  NORTH", new Point(30, 50), HersheyFonts.HersheySimplex, 1.2, Scalar.White, 3);
-        Cv2.PutText(img, "2026-11-03 10:00:00", new Point(w - 430, h - 30), HersheyFonts.HersheySimplex, 1.0, Scalar.White, 2);
+        // 고정 글자 둘("CCTV 01  NORTH" · "2026-11-03 10:00:00")은 구워 둔 도장으로 — OpenCV 5 의 PutText 는 글자 모양이 다르다 (TextStamps.cs. 도장은 1280×720 용)
+        TextStamps.Apply(img, "views-scene");
         return img;
     }
 
@@ -295,7 +295,7 @@ internal static class ViewsCheck
         yield return ("밝기 +25", g => { var o = new Mat(); g.ConvertTo(o, -1, 1, 25); return o; });
         yield return ("밝기 x0.75", g => { var o = new Mat(); g.ConvertTo(o, -1, 0.75, 0); return o; });
         yield return ("노이즈 s8", g => Noise(g, 8));
-        yield return ("JPEG 40", g => { Cv2.ImEncode(".jpg", g, out byte[] b, new ImageEncodingParam(ImwriteFlags.JpegQuality, 40)); return Cv2.ImDecode(b, ImreadModes.Grayscale); });
+        yield return ("JPEG 40", g => { Cv2.ImEncode(".jpg", g, out byte[] b, [new ImageEncodingParam(ImwriteFlags.JpegQuality, 40)]); return Cv2.ImDecode(b, ImreadModes.Grayscale); });
     }
 
     private static Mat Shift(Mat g, double dx, double dy)

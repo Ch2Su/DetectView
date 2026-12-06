@@ -65,7 +65,7 @@ namespace DetectView
         public static byte[] Encode(VlmRegion region)
         {
             using var img = Render(region);
-            Cv2.ImEncode(".jpg", img, out byte[] jpeg, new ImageEncodingParam(ImwriteFlags.JpegQuality, JpegQuality));
+            Cv2.ImEncode(".jpg", img, out byte[] jpeg, [new ImageEncodingParam(ImwriteFlags.JpegQuality, JpegQuality)]);
             return jpeg;
         }
     }

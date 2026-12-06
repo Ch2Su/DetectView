@@ -388,7 +388,7 @@ static Mat Letterbox(Mat src, int inW, int inH)
         (w, h) = ((int)(src.Width * s + 0.5f), (int)(src.Height * s + 0.5f));
     }
     var dst = new Mat(inH, inW, MatType.CV_8UC3, Scalar.All(0));
-    using var resized = (w, h) == (src.Width, src.Height) ? src.Clone() : src.Resize(new OpenCvSharp.Size(w, h), 0, 0, InterpolationFlags.Linear);
+    using var resized = (w, h) == (src.Width, src.Height) ? src.Clone() : Resized(src, new OpenCvSharp.Size(w, h), InterpolationFlags.Linear);
     using var roi = new Mat(dst, new Rect((inW - w) / 2, (inH - h) / 2, w, h));
     resized.CopyTo(roi);
     return dst;
@@ -529,6 +529,9 @@ static string FindRepoRoot()
         if (File.Exists(Path.Combine(dir.FullName, "DetectView.csproj"))) return dir.FullName;
     throw new DirectoryNotFoundException("저장소 루트(DetectView.csproj)를 찾지 못했습니다.");
 }
+
+// OpenCvSharp5 엔 새 Mat 을 돌려주는 Mat.Resize(크기, fx, fy, 보간) 가 없다 (4.x 의 그것과 같은 일)
+static Mat Resized(Mat src, OpenCvSharp.Size size, InterpolationFlags interp) { var dst = new Mat(); Cv2.Resize(src, dst, size, 0, 0, interp); return dst; }
 
 sealed class RunResult
 {

@@ -61,8 +61,8 @@
     <PackageReference Include="Vortice.Direct3D11" Version="3.8.3" />
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <!-- OpenCvSharp 관리·네이티브 두 패키지는 같은 날짜 판이어야 한다 → 판은 Directory.Build.props 의 OpenCvSharpVersion 한 곳에 (이슈 #9) -->
-    <PackageReference Include="OpenCvSharp4" Version="$(OpenCvSharpVersion)" />
-    <PackageReference Include="OpenCvSharp4.runtime.win" Version="$(OpenCvSharpVersion)" />
+    <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
+    <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="SkiaSharp" Version="3.119.2" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
 

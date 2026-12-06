@@ -109,12 +109,9 @@ internal static class PoseCheck
         }
         if (overlay)
         {
-            var texts = new (string, Point, double)[] { ("BRANCH 07", new(36, 60), 1.3), ("v DAEGU", new(26, 375), 1.3), ("GWANGJU 12.8 ^", new(706, 345), 1.1), ("LINE 90  BRIDGE 3", new(226, 510), 1.4) };
-            foreach (var (s, p, sc) in texts)
-            {
-                Cv2.PutText(img, s, p, HersheyFonts.HersheySimplex, sc, Scalar.Black, 7, LineTypes.AntiAlias);
-                Cv2.PutText(img, s, p, HersheyFonts.HersheySimplex, sc, Scalar.White, 2, LineTypes.AntiAlias);
-            }
+            // 글자 넷(BRANCH 07 · v DAEGU · GWANGJU 12.8 ^ · LINE 90  BRIDGE 3 — 검은 테두리에 흰 글씨)은 PutText 로 그리지 않고 구워 둔 도장을 찍는다:
+            // OpenCV 5 는 PutText 의 글자 모양이 달라져(더 굵고 크다) 이 장면들이 기대는 '글자만으로 맞는 정도'가 바뀐다. 글자·자리는 stamps/MakeTextStamps.cs
+            TextStamps.Apply(img, "pose-overlay");
         }
         if (logo)
         {
@@ -650,7 +647,7 @@ internal static class PoseCheck
             sw.Restart();
             using var g = ViewMatcher.PrepareGray(f);
             using var desc = new Mat();
-            orb.DetectAndCompute(g, null, out KeyPoint[] kps, desc);
+            orb.DetectAndCompute(g, default, out KeyPoint[] kps, desc);
             var sig = new ViewSignature(g.Width, g.Height, kps.Select(k => k.Pt).ToArray(), desc.Clone());
             featMs += sw.Elapsed.TotalMilliseconds;
             if (prev != null)
