@@ -10,6 +10,10 @@
   같은 까닭으로 임시 폴더로 만들고 exe 만 옮김, `Run-All -ExeDir publish` 271 항목 통과 — 11-21 보다 `Test-ScreenHud` 가 8 많은 것은 화면에 검출할 물체가 있어 [INFO] 로 건너뛴 항목이 없어서 · 11-26 Gemini 리뷰 반영판 `81e6348`(앱 코드는 `6c67588` 과 같음) 132,726,391 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김, `Run-All -ExeDir publish` 269 항목 통과(`Test-ScreenHud` 는 화면에 물체가 없어 [INFO] 로 건너뛴 항목이 있다. 첫 실행에서 `Test-Roi` 의 실제 마우스 끌기 단계가 3건 실패 — 그 파일만 다시 돌려 33 항목 모두 통과) · 11-28 ChatGPT 리뷰 반영판 `74a0810` 132,727,819 바이트 —
   같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 279 항목 통과(+10 은 `Test-VfrPlayback` 의 새 VFR mp4 검사, `Test-FileDetectFault` 는 결함 주입이 Debug 전용이라 [INFO] 로 건너뜀) · 11-29 GPT-6.2 Astra 리뷰 반영판 `e4a1a93` 132,728,702 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 280 항목 통과(+1 은 `Test-Incident` 의 [비우기] 검사) · 12-01 셋째 리뷰 반영판 `77751ba`(코드 두 항목 + 사용자가 시안에서 고른 화면 개선 — 끝난 행 · 후보 라벨 · 후보 행 바탕 · 다시 보기 · 0건 까닭 · 0.1초)
   132,731,402 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 288 항목 통과(4분 — +8 은 `Test-Incident` 의 다시 보기 4 · `Test-ZoneEvents` 의 0건 까닭 4) · 배포 폴더 `best.onnx` 는 MD5 `AB56CED7…` 그대로). 테스트 영상(`test1~4.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
+- 2026-12-06 밤 **OpenCvSharp5 5.1 · AV1 하드웨어 디코딩판 `819b247`** — `DetectView.exe` **147,026,775 바이트**(140.2 MB. 그 전 132,731,402 — OpenCV 5 네이티브 `OpenCvSharpExtern.dll` 87.7 MB · `opencv_videoio_ffmpeg510_64.dll` 41.2 MB 로 커졌다).
+  같은 까닭(루트 `best.onnx` 가 배포 폴더 것보다 새로움)으로 임시 폴더로 만들고 exe 만 옮겼다(옛 exe 는 보관하지 않았다 — `77751ba` 를 빌드하면 같은 파일). 배포 폴더 `best.onnx` 는 MD5 `AB56CED7…` 그대로.
+  `Run-All -ExeDir publish` 287 통과 · 1 실패(`Test-Roi` 의 '앱 창이 맨 앞' — 실제 마우스를 쓰는 테스트라 실행 중 다른 창이 앞에 왔다) → `Test-Roi` 만 다시 돌려 모두 통과.
+  배포본으로 AV1 1080p60 mkv 둘: 0.92~0.97배속(63~65 FPS) · 0.75~0.79배속(53~59 FPS) — 4.13 판 배포본은 0.50~0.65 · 0.40~0.45 (docs/playback.md 'AV1')
 
 ## 배포 폴더의 모델
 
