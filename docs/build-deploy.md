@@ -22,7 +22,8 @@
   2026-11-06 엔 사용자 승인으로 루트와 같은 YOLO26m 640×384(`94A26C12…`)로 바꿨다 — 그 전 YOLO26s(09-17, `87D0E1CB…`)와 그 짝은
   `publish\best.yolo26s-0917.onnx` · `best.yolo26s-0917.npu.onnx` 로 이름을 바꿔 옆에 두었다(앱은 `best.onnx`·`best.npu.onnx` 만 읽는다. `Test-NpuSwitch` 의 '다른 모델의 짝'이 이것을 쓴다).
   2026-11-08 루트를 8클래스 YOLO26m(`AB56CED7…`)으로 바꾸고 같은 날 사용자 승인("배포하기")으로 배포 폴더도 같은 모델·짝(`546567CB…` — 루트 짝과 바이트까지 같다)으로 바꿨다.
-  그 전 7클래스 YOLO26m(11-05, `94A26C12…`)과 짝(`BD18D32C…`)은 `publish\best.yolo26m-1105.onnx` · `best.yolo26m-1105.npu.onnx` 로 이름을 바꿔 보관했다
+  그 전 7클래스 YOLO26m(11-05, `94A26C12…`)과 짝(`BD18D32C…`)은 `publish\best.yolo26m-1105.onnx` · `best.yolo26m-1105.npu.onnx` 로 이름을 바꿔 보관했다.
+  2026-12-06 루트는 10클래스 YOLO26m 1280×736(`A828ADCA…`)으로 바꿨고 **배포 폴더는 8클래스 640×384(`AB56CED7…`) 그대로**다(배포 폴더 모델은 사용자 몫 — 아래 '앱용 ONNX 내보내기')
   **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목에 보이고(아래),
   아니면 파일 끝의 Ultralytics 메타데이터를 읽는다:
   `uv run --no-project --python 3.12 python -c "import re,sys;f=open(sys.argv[1],'rb');f.seek(-65536,2);t=f.read().decode('utf-8','ignore');[print(k,'=',v.strip()[:80]) for k,v in re.findall(r'(description|names|date|imgsz)\x12.?([^\x00-\x08\x0e-\x1f]+)',t)]" publish/best.onnx`
@@ -35,6 +36,28 @@
   (`experiments/RfDetrBench/step2/export_trained.py yolo <best.pt> <이름> --imgsz 384 640` — 그 README 끝 '8클래스'). 그 전 YOLO26s 는 8.4.31 기본값으로 end-to-end 였다 (2026-11-04 실측 — `experiments/RfDetrBench` README. 원출력 꼴을 앱이 어떻게 처리하는지는 확인 안 함 — 아래 3번의 전제가 깨진다).
   같은 판의 **val 도 `nms` 를 안 주면 one-to-many 출력 + NMS 로 잰다**(학습 중 검증·`best.pt` 고르기도) — 학습 로그의 mAP 는 앱이 쓰는 end-to-end 출력보다 0.007~0.010 높게 나온다(2026-11-05 실측). 앱과 같은 걸 재려면 val 에 `nms=False`.
   그 몫은 val 의 NMS 가 **multi-label**(한 박스가 여러 클래스로 남음)이라서다 — `nms=True` 로 내보낸 ONNX(박스마다 최고 클래스 하나)는 앱 경로에서 end-to-end 보다 AP 가 0.003~0.005 **낮다**(같은 날 — 아래 3번·"RF-DETR 검토")
+- **10클래스 YOLO26m 1280×736 (2026-12-06 — 사용자 "새로 학습한 클래스 10개의 모델을 적용", 입력 크기·기본 장치도 사용자가 골랐다)**:
+  라벨링 도구(`C:\local_auto_labeling` — 데스크탑으로 옮겨 왔다)의 운영 가중치 `models/best_y26m_10cls_split1.pt`(sha256 `678edce4…` — 12-06 실제 DB 첫 분할 train 334 · val 72 · test 72 로
+  COCO 출발 · **imgsz 1280** · batch 5 · 100 epoch, 그 저장소 docs/experiments.md '새 데이터 첫 분할·첫 학습'). 클래스 = 8클래스 + `responder`(8, 출동 차량) · `cone`(9, 라바콘).
+  - 내보내기: 가중치를 스크래치로 복사해 Ultralytics **8.4.228**(그 도구의 지금 판 — 그 `.venv` 는 건드리지 않고 `uv run --no-project --python 3.12 --with "ultralytics==8.4.228" --with onnx --with onnxslim --with onnxruntime`)로
+    `YOLO(pt).export(format="onnx", imgsz=[736, 1280], nms=False, max_det=300)` → 82.0 MB(81,964,953 바이트), MD5 `A828ADCA…`, 입력 `[1,3,736,1280]` · 출력 `[1,300,6]` · opset 18 · 노드 418개 · `end2end True`.
+    **`max_det=300` 이 없으면 출력이 `[1,1000,6]`** — 그 도구가 12-03 `predict.max_det` 을 올리며 가중치 인자에 1000 이 남았다. 메타데이터 `date` 는 내보낸 때(12-06 22:15)라 창 제목의 학습일도 그 날짜다
+  - **입력 크기를 고른 근거**(test 72장, 앱처럼 end-to-end — `val(split="test", rect=True, nms=False, batch=1)`, CPU. mAP50-95, 8클래스가 다 가진 8클래스의 평균):
+
+    | 모델 @ 입력 | 공통 8클래스 | responder | cone |
+    |---|---|---|---|
+    | 8클래스(그때까지 앱) @ 640 | 0.454 | – | – |
+    | 10클래스 @ 640 | 0.366 | 0.176 | 0.039 |
+    | **10클래스 @ 1280** | **0.508** | 0.231 | 0.207 |
+    | (참고) 8클래스 @ 1280 | 0.557 | – | – |
+
+    1280 으로 학습한 모델이라 640 에서 크게 떨어진다. 그 도구의 `test_baseline`(가릴 영역 빼고 채점, 1280)으로는 공통 8클래스 0.621 대 8클래스 0.663 — 숫자는 채점 방식이 달라 위 표와 견주지 않는다.
+    라벨이 옛 8클래스 모델의 자동 라벨을 고친 것이라 그 모델에 유리하게 잰다(그 문서의 '치우침'). test 72장 · responder 7 · cone 13 박스라 흔들림이 크다
+  - 속도(NpuBench `--gpu-only --trt`, `session.Run`): 640×384 DirectML 6.6 ms · TensorRT FP32 3.9 ms, **1280×736 DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · FP16 6.1 ms**
+    (FP16 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8%). 앱 재생(Debug): DirectML 로는 처리 약 36 FPS 라 30fps test4 는 1.00배속이지만 60fps 는 test5 0.56 · test6 0.51 · AV1 녹화 0.48 · 0.41배속,
+    TensorRT 로는 test5 1.00 · test6 0.96 · AV1 0.89 · 0.70 → **사용자 결정으로 켤 때 TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(docs/npu.md 'TensorRT')
+  - 짝: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). 데스크탑엔 NPU 가 없어 NPU 짝은 만들기만 했다(정확도 미확인)
+  - 두 도구 스크립트엔 Zone.Identifier(내려받은 파일 표시)가 붙어 있어 `pwsh -File` 은 RemoteSigned 에 막힌다 — 표시는 사용자 몫이라 그대로 두고 PowerShell 도구 안에서 돌렸다
 
 ## 창 제목 만드는 법
 

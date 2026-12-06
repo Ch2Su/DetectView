@@ -55,9 +55,13 @@ namespace DetectView
             FrameBoxes.TrackTextChanged += ShowTrackMarks;
             Loaded += (_, _) => { RefreshCameras(); RefreshMonitors(); };
 
-            // 추론 장치: 창이 뜬 뒤 NPU 를 쓸 수 있는지 확인해 툴바 "추론" 항목을 연다. --npu 면 확인 뒤 바로 NPU 로 (테스트·바로가기용)
-            bool startOnNpu = Environment.GetCommandLineArgs().Skip(1).Contains("--npu", StringComparer.OrdinalIgnoreCase);
-            Loaded += async (_, _) => await InitInferenceDeviceAsync(startOnNpu);
+            // 추론 장치: 창이 뜬 뒤 TensorRT·NPU 를 쓸 수 있는지 확인해 "추론 장치" 항목을 열고, 쓸 수 있으면 TensorRT 로 바꾼다(2026-12-06 — 아래 InitInferenceDeviceAsync).
+            // --npu 면 확인 뒤 NPU 로, --gpu 면 GPU(DirectML)에 머문다 (테스트·바로가기용 — UI 테스트는 --gpu 로 띄운다)
+            var cmd = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            InferenceDevice? startDevice = cmd.Contains("--npu", StringComparer.OrdinalIgnoreCase) ? InferenceDevice.Npu
+                                         : cmd.Contains("--gpu", StringComparer.OrdinalIgnoreCase) ? InferenceDevice.Gpu
+                                         : null;
+            Loaded += async (_, _) => await InitInferenceDeviceAsync(startDevice);
         }
 
         private void Btn_RefreshCameras_Click(object sender, RoutedEventArgs e)

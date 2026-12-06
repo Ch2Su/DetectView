@@ -10,7 +10,7 @@ WPF(.NET 10) 실시간 객체 검출 애플리케이션. YOLO ONNX 모델을 **D
 | 폴더 | `C:\DetectView` | 2026-11-17 데스크탑으로 옮김(아래 "개발 PC"). 그 전 노트북에선 `E:\DetectView` — 그 앞은 `E:\VS_E\YOLO11_Test`(2026-11-03 옮김, 옛 폴더는 사용자가 백업한 뒤 지웠다 — 2026-11-04 무렵) |
 | 프로젝트·솔루션 / 네임스페이스 / `AssemblyName` / 제품명 / 창 제목 | `DetectView` (`DetectView.csproj`·`DetectView.slnx`·`namespace DetectView`) | 예전엔 `YOLO11_Test` 였다 — 옛 이름은 git 기록(`old-history` 태그)과 클라우드에 백업한 옛 `old/` 안에만 남는다 |
 | 배포 폴더 | `publish` | 예전 `publish_gpu_ver` |
-| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **640×384**(16:9 영상용) (`best.onnx`, 78 MB, **8클래스** — 7클래스에 `pickup`) | 2026-11-08 교체 — 라벨링 도구(`E:\local_auto_labeling`)가 11-08 데이터로 학습한 8클래스 YOLO26m(사용자 결정). 그 전: 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
+| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **1280×736**(16:9 영상용) (`best.onnx`, 78 MB, **10클래스** — 8클래스에 `responder`(출동 차량)·`cone`(라바콘)) | 2026-12-06 교체 — 라벨링 도구(지금 `C:\local_auto_labeling`)가 12-06 첫 분할로 **1280 에서 학습**한 10클래스 YOLO26m(`best_y26m_10cls_split1.pt` — 사용자 결정: 입력도 1280×736, 기본 장치 TensorRT — 아래 "추론 장치"). 그 전: YOLO26m 640×384 8클래스(11-08~, 배포 폴더엔 아직 이것) · 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
 
 원래 학교 과제로 시작해(제출 완료) 지금은 개인 취미 프로젝트다. CPU 추론 → GPU(DirectML) 전환이 끝난 상태.
 **이 문서·`docs/`·메모의 옛 서술(날짜가 붙은 기록)에는 `YOLO11_Test`·`publish_gpu_ver` 대신 새 이름이 들어가 있다** — 이름만 일괄로 바꿨고 그때 폴더가 달랐다는 건 위 표가 말해 준다.
@@ -47,7 +47,9 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
   TensorRT `pwsh tools\Make-Fp16Model.ps1 -Model publish\best.onnx` (→ 그 옆 `best.fp16.onnx`, 2026-11-08 — 아래 "추론 장치").
   두 도구는 결과가 원본과 같은 파일(같은 경로·하드 링크)이면 멈추고 임시 파일에 다 쓴 뒤 옮긴다(2026-11-28 — 예전 FP16 도구는 `-Out` 이 원본이면 덮어쓰고 '차이 0'으로 통과했다)
 - **앱용 ONNX 를 새로 내보낼 땐 end-to-end(`[1,300,6]`)인지 본다** — Ultralytics 8.4.142(라벨링 도구가 쓰는 판)의 `export(format="onnx")` 기본값은 NMS 전 원출력 `[1,84,8400]` 이다.
-  `nms=False`(또는 `end2end=True`)를 줄 것. val 도 `nms=False` 를 줘야 앱과 같은 걸 잰다(안 주면 mAP 가 0.007~0.010 높게 나온다). 내보내기 명령·실측은 docs/build-deploy.md
+  `nms=False`(또는 `end2end=True`)를 줄 것. val 도 `nms=False` 를 줘야 앱과 같은 걸 잰다(안 주면 mAP 가 0.007~0.010 높게 나온다). 내보내기 명령·실측은 docs/build-deploy.md.
+  **`max_det=300` 도 준다**(2026-12-06 — 라벨링 도구의 12-06 가중치엔 그 도구의 `max_det` 1000 이 박혀 있어 그냥 내보내면 `[1,1000,6]`). **입력 크기는 학습 크기를 따른다** — 1280 으로 학습한 10클래스를 640×384 로 내보내면
+  test 공통 8클래스 mAP50-95 가 0.508 → 0.366 으로 떨어지고 라바콘은 0.21 → 0.04 였다(그때 8클래스@640 0.454 — docs/build-deploy.md)
 - publish 는 `best.onnx` 를 `PreserveNewest` 로 복사한다 → **루트 `best.onnx` 가 배포 폴더의 것보다 새로우면 덮어쓴다**.
   **worktree 에서 배포하면 거의 늘 그렇다**(루트 `best.onnx` 의 시각이 체크아웃한 때다) — 그땐 임시 폴더로 `-o` 를 주고 `DetectView.exe` 만 배포 폴더로 옮긴다(2026-11-05).
   worktree 에서 UI 테스트를 돌릴 때도 테스트가 `<저장소>\publish\test*.mp4` 를 찾으니 worktree 에 `publish` → 본 checkout 의 `publish`(지금 `C:\DetectView\publish`) 연결(junction)을 두고, 끝나면 링크만 지운다
@@ -56,7 +58,8 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
   다른 폴더에서 실행하면 모델을 못 찾고 엉뚱하게 "GPU 드라이버 확인" 오류를 냈다 (2026-09-23 수정, 실측 확인)
 - `.csproj` 의 `ExcludeSymbolsFromPublish` 타깃이 publish 출력에서 pdb(~92 MB, exe 밖에 따로 생기던 것)와 `.lib` 를 뺀다. 배포물은 `DetectView.exe` + `best.onnx` 뿐이다.
 - 실행 시 창 제목이 `DetectView — <모델> <입력 가로×세로> (<학습일> 학습) — <GPU 이름> (DirectML)` 로 바뀌면 GPU 초기화 성공이다.
-  예: `DetectView — YOLO26m 640×384 (2026-11-08 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)`(노트북에선 `… RTX 5060 Laptop GPU`). 스모크 테스트는 이걸로 확인하면 된다.
+  예: `DetectView — YOLO26m 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)`(노트북에선 `… RTX 5060 Laptop GPU`). 스모크 테스트는 이걸로 확인하면 된다.
+  12-06 부터는 그 뒤 TensorRT 를 쓸 수 있으면 수 초~10초 안에 `… (TensorRT · FP16)` 로 다시 바뀐다(`--gpu` 로 띄우면 DirectML 그대로 — 아래 "추론 장치")
   제목을 만드는 법(`DescribeModel` — 이름·입력 크기·학습일을 어디서 뽑는지)은 docs/build-deploy.md
 
 ## 파일 구조
@@ -129,23 +132,25 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
 
 ### 2. `TargetClasses` 의 `"scooter"`·`"pickup"` 은 의도된 것
 ```csharp
-["person", "car", "motorcycle", "truck", "bus", "scooter", "bicycle", "pickup"]
+["person", "car", "motorcycle", "truck", "bus", "scooter", "bicycle", "pickup", "responder", "cone"]
 ```
 COCO-80에 없는 클래스처럼 보여도 **사용자가 의도한 것**이다. 정리 대상이 아니다.
-루트 모델의 클래스가 정확히 이 8개(`bicycle, bus, car, motorcycle, person, scooter, truck, pickup` — 라벨링 도구의 순서, pickup 은 뒤에 붙인 8번째)라서 그 모델로는 필터가 걸러내는 게 없다.
-`pickup` 은 2026-11-08 8클래스 모델로 바꾸며 더했다(사용자: "8클래스에요") — 빼면 pickup 검출이 통째로 사라진다. 차량 묶음(`DuplicateBoxes`)·범례 순서(`BoxLayer.LegendOrder` — truck 바로 아래)·박스 색(`Box.pickup`)·
-TrackerCheck 사본 둘에도 같이 더했다. 클래스를 또 더하면 이 다섯 곳과 UI 테스트의 차량 라벨 패턴(`Test-Incident`·`Test-VlmAnnotation` 의 `$veh`)을 함께 고친다.
-모델을 바꿔 쓸 때의 안전장치다 — 실제로 배포 폴더에 COCO 80클래스 YOLO26x 를 넣어 쓴 적이 있고, 그땐 이 필터가 6개 클래스만 남긴다(COCO 엔 scooter·pickup 없음).
-보관한 7클래스 모델(`publish\best.yolo26m-1105.onnx`)로 되돌려 쓰면 pickup 이 나오지 않을 뿐 아무것도 바뀌지 않는다.
+루트 모델의 클래스가 정확히 이 10개(`bicycle, bus, car, motorcycle, person, scooter, truck, pickup, responder, cone` — 라벨링 도구의 순서, 뒤의 셋은 뒤에 붙인 것)라서 그 모델로는 필터가 걸러내는 게 없다.
+`pickup` 은 2026-11-08 8클래스 모델로 바꾸며 더했다(사용자: "8클래스에요"), `responder`(출동 차량 — 소방·구급·경찰·도로공사 순찰·견인)·`cone`(라바콘)은 2026-12-06 10클래스 모델로 바꾸며 더했다 — 빼면 그 검출이 통째로 사라진다.
+차량 묶음(`DuplicateBoxes` — responder 는 차라 넣고 cone 은 뺀다)·범례 순서(`BoxLayer.LegendOrder` — pickup 은 truck 바로 아래, responder 는 그 아래, cone 은 맨 끝)·박스 색(`Box.pickup` · `Box.responder` 초록 · `Box.cone` 흰색)·
+TrackerCheck 사본 둘에도 같이 더했다. 클래스를 또 더하면 이 다섯 곳과 UI 테스트의 차량 라벨 패턴(`Test-Incident`·`Test-VlmAnnotation` 의 `$veh`, `Test-Incident`·`Test-ZoneEvents` 의 CSV 패턴)을 함께 고친다.
+responder 도 차량 묶음이라 차로에 5초 멈추면 유고 후보가 된다(사고 현장의 출동 차량도 '차로에 선 차'다 — 그 판정을 바꿀지는 정하지 않았다). cone 은 추적·구역 이벤트엔 들어가고 유고 판정엔 안 들어간다.
+모델을 바꿔 쓸 때의 안전장치다 — 실제로 배포 폴더에 COCO 80클래스 YOLO26x 를 넣어 쓴 적이 있고, 그땐 이 필터가 6개 클래스만 남긴다(COCO 엔 scooter·pickup·responder·cone 없음).
+보관한 7·8클래스 모델(`publish\best.yolo26m-1105.onnx` · 배포 폴더의 `best.onnx`)로 되돌려 쓰면 없는 클래스가 나오지 않을 뿐 아무것도 바뀌지 않는다.
 
 ### 3. 모델은 end-to-end NMS 내장
-출력 `[1,300,6]`, 입력 고정(`dynamic:False`) — 지금 루트 모델은 `[1,3,384,640]`(16:9 영상용 640×384, 2026-11-06. 그 전 YOLO26s 는 `[1,3,640,640]`). 추론 해상도는 **모델이 결정**하며 코드로 바꿀 수 없다 —
+출력 `[1,300,6]`, 입력 고정(`dynamic:False`) — 지금 루트 모델은 `[1,3,736,1280]`(16:9 영상용 1280×736, 2026-12-06 — 그 전 640×384(11-06~) · YOLO26s 는 `[1,3,640,640]`). 추론 해상도는 **모델이 결정**하며 코드로 바꿀 수 없다 —
 레터박스(`YoloLetterbox`)·SAHI 타일·NPU 짝 보정은 모델 입력 크기를 읽어 따른다. 16:9 가 아닌 소스(test5 1280×854 · 4:3 웹캠)는 640×640 판보다 작게 들어간다(소스 비율로 세션을 고르지 않는다 — "RF-DETR 검토").
 따라서 단일 프레임 추론 후 **일반 NMS(교차 클래스 포함)는 다시 돌리지 않는다**(SAHI 타일 병합은 별개).
 단, **같은 자리 중복 박스는 실제로 나와서 그것만 뺀다** (2026-10-24 실측: test4 916 프레임 중 466 프레임에 같은 묶음 IoU>0.7 쌍, 대부분 **같은 클래스 IoU≈1.0** —
 `RunObjectDetection` 의 `iou` 인자가 이 end-to-end 모델엔 걸리지 않는 것으로 보인다. 범위만 다른 중복(짐칸·탑승자 포함/제외, IoU 0.5~0.7)과 같은 자리 car+truck 도 있다).
 예전엔 겹쳐 그려져 티가 안 났지만 라벨이 겹치고 상태바·HUD·SAHI 검출 수가 부풀었다.
-- 규칙은 `Detection.cs` 의 **`DuplicateBoxes` 하나** — 앱 표시와 추적기가 같이 쓴다. 같은 묶음(차량 7종은 한 묶음 — 11-08 pickup 더함)이고 작은 박스의 80% 이상이 큰 박스 안(IoS ≥ 0.8)
+- 규칙은 `Detection.cs` 의 **`DuplicateBoxes` 하나** — 앱 표시와 추적기가 같이 쓴다. 같은 묶음(차량 8종은 한 묶음 — 11-08 pickup · 12-06 responder 더함)이고 작은 박스의 80% 이상이 큰 박스 안(IoS ≥ 0.8)
   **이고** 넓이비 ≥ 0.5 일 때만 중복, 신뢰도 높은 쪽을 라벨·좌표 그대로 남긴다. 일반 NMS 가 아니라서 나란히 일부만 겹친 두 차,
   버스 박스에 거의 다 들어가는 옆 차(넓이비 0.13~0.16)는 남는다. 이 방향(중복만 뺀다, 일반 NMS 아님)은 2026-10-25 사용자가 골랐다.
   판정은 신뢰도 순 대표와 **직접** 겹치는 박스만 흡수한다(흡수된 박스는 다른 박스를 흡수하지 않음 — 비이행). 그래서 사슬 중복 A⊃B⊃C 에서
@@ -202,7 +207,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   **자주 바뀌는 표시는 `StatusBarPanel` 안에만** 둔다(그 밖에 두면 HUD 대상 모니터에서 추론을 깨운다)
 - 루프 → UI 는 latest-wins(`_uiUpdatePending` — UI 콜백은 맨 앞에서 깃발을 내린다). HUD FPS 의 역수 ≈ 박스 지연
 - **측정으로 기각된 아이디어 — 다시 제안하지 말 것**: GDI `CAPTUREBLT` 제거, 캡처 버퍼 알파 보정, (Nearest 때의) 긴 변 640 선축소. UI 테스트가 보고하는 HUD FPS 는 벤치마크로 쓰지 말 것
-- YOLO 입력 레터박스는 `YoloLetterbox`(OpenCV 쌍선형, 박스 +0.5 — 빼면 AP 가 쌍선형 이득보다 크게 떨어진다). 남은 개선 후보: 모션 예측 외삽 (16:9 소스에 640×384 입력은 2026-11-06 루트 모델로 들어갔다 — YOLO26m)
+- YOLO 입력 레터박스는 `YoloLetterbox`(OpenCV 쌍선형, 박스 +0.5 — 빼면 AP 가 쌍선형 이득보다 크게 떨어진다). 남은 개선 후보: 모션 예측 외삽 (16:9 소스에 640×384 입력은 2026-11-06 루트 모델로 들어갔다 — YOLO26m. 12-06 부터 1280×736 — 레터박스·텐서 변환도 4배 화소라 HUD FPS 가 그만큼 준다, 실측은 docs/testing.md 12-06)
 
 ## 도메인 지식 — SAHI (on-demand)
 
@@ -223,7 +228,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — 추적기 (유고 감지 1단계, 2026-10-24 · 앱에 연결 2026-11-02)
 
 자세한 설명·파라미터 근거·검증은 [docs/incident-detection.md](docs/incident-detection.md) '추적기'. 꼭 지킬 것:
-- `Tracker.cs` 는 **시각 기준**(프레임 수 아님) 탐욕적 IoU 다. 차량 7종(pickup 포함)은 한 묶음, 중복 박스는 한 물체로 묶고(`DuplicateBoxes`), 정지 판정은 마주 보는 두 변 중 덜 움직인 쪽으로 잰다.
+- `Tracker.cs` 는 **시각 기준**(프레임 수 아님) 탐욕적 IoU 다. 차량 8종(pickup·responder 포함)은 한 묶음, 중복 박스는 한 물체로 묶고(`DuplicateBoxes`), 정지 판정은 마주 보는 두 변 중 덜 움직인 쪽으로 잰다.
   `Reset()` 은 트랙만 비우고 번호는 이어서 센다
 - 앱은 `UpdateTagged`(번호·정지를 `Det.TrackId`·`Det.Stationary` init 속성으로)를 쓰고 **프레임 크기를 넘긴다**(`Update(dets, ms, 폭, 높이)` — 테두리에 걸친 박스의 멈춤 판정)
 - 파일은 영상 시각(`posMs`)으로 돌리고 **시크한 프레임은 먼저 `Reset()`** 한다(뒤로 가는 시각만 저절로 비워진다). 카메라는 멈췄다 재개하면 비운다
@@ -317,7 +322,10 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — 추론 장치: NPU · TensorRT (왼쪽 패널 "추론 장치"에서 GPU / TensorRT / NPU 선택)
 
 자세한 설명·실측은 [docs/npu.md](docs/npu.md) — 이 영역을 고치기 전에 읽는다. 꼭 지킬 것:
-- 시작은 항상 GPU(DirectML) 다. 가속 장치는 **짝 모델**이 있고 지금 `best.onnx` 의 짝일 때만 쓴다 — NPU 는 `<이름>.npu.onnx`(`tools\Make-NpuModel.ps1` — A16W8·가중치 채널별 QDQ, 메타데이터 `npu_quant`·`npu_source_md5`),
+- 모델은 늘 GPU(DirectML)로 먼저 연다(제목 `(DirectML)`). 그 뒤 확인에서 **TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(2026-12-06 사용자 결정 — `InitInferenceDeviceAsync`):
+  1280×736 10클래스 모델은 DirectML 로 한 장 약 20 ms 라 60fps 영상이 0.4~0.56배속, TensorRT(FP16 짝 약 6 ms)면 0.7~1.0배속이다(30fps 는 둘 다 1배속).
+  명령줄 `--gpu` 면 DirectML 에 머물고 `--npu` 면 NPU 로. **UI 테스트는 `--gpu` 로 띄운다**(`Start-DetectView` 기본 — 지난 기록과 같은 장치로 견주려고. 기본 장치는 `Test-NpuSwitch` 5)·`Test-VfrPlayback` 이 `-Device Default` 로 본다).
+  확인 중에 사용자가 이미 장치를 골랐으면 그 선택을 따른다. 가속 장치는 **짝 모델**이 있고 지금 `best.onnx` 의 짝일 때만 쓴다 — NPU 는 `<이름>.npu.onnx`(`tools\Make-NpuModel.ps1` — A16W8·가중치 채널별 QDQ, 메타데이터 `npu_quant`·`npu_source_md5`),
   TensorRT 는 `<이름>.fp16.onnx`(`tools\Make-Fp16Model.ps1` — FP16, 입출력 FP32, 메타데이터 `fp16_source_md5`). 짝은 publish 에 복사되지 않는다 — 배포 폴더 모델을 바꾸면 그 짝들도 도구로 다시 만든다.
   **FP32 를 NPU 에 넣지 말 것**(EP 의 BF16 변환이 실패하고 1.5시간 뒤 프로세스가 끝난다). **FP16 짝은 DirectML 로 못 연다**(그래프 융합 실패 — `best.onnx` 자리에 두면 앱이 안 뜬다)
 - 장치 전환은 `MainWindow.Npu.cs` 의 상태 기계 하나(`_onDevice`·`_wantDevice`·`_prepDevice` — 2026-11-08 장치가 셋이 되며 `_onNpu`·`_wantNpu`·`_npuBusy` 를 일반화). 확인 · EP 준비 · 컴파일·엔진 만들기는
@@ -405,8 +413,10 @@ pwsh tests/ui/Run-All.ps1
 - UIA 루트는 **`Start-DetectView` 가 돌려준 프로세스의 `.Root`** 를 쓴다 — WPF 트리가 붙을 때까지 기다려 확인한 바로 그 루트다(`Wait-AppRoot`). `$AE::FromHandle` 로 다시 잡지 말 것:
   창이 뜬 직후에 잡은 루트는 WPF 요소가 안 보이는 Win32 프록시일 수 있고 그 루트로는 끝까지 못 찾는다(2026-11-17 데스크탑 — docs/testing.md).
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`(난 곳을 붙인다)
-- 마지막 전체 통과: 2026-12-06 밤, 데스크탑 — OpenCvSharp5 5.1 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판 Debug `Run-All` 353 항목 모두 통과. `TrackerCheck selftest` 도 모두 통과
-  (4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치만 다르다), RuntimeParity 검출 CSV 는 4.13 과 바이트까지 같다. 배포본 `publish` 도 이 판으로 바꿨다(`819b247` — `Run-All -ExeDir publish` 287 통과 · `Test-Roi` 의 포커스 검사 1건은 다시 돌려 통과, docs/build-deploy.md).
+- 마지막 전체 통과: 2026-12-06 늦은 밤, 데스크탑 — 10클래스 1280×736 모델 + TensorRT 기본 판 Debug `Run-All` 356 통과 · `Test-ViewIdentity` 표본 수 1건(값은 맞음 — `--gpu` DirectML 이 무거워져
+  UIA 표본이 줄었다: 구간 문턱을 내리고 그 파일 27 모두 통과), `TrackerCheck selftest` 모두 통과(docs/testing.md 12-06).
+  그 전: 같은 날 밤 OpenCvSharp5 5.1 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판 Debug `Run-All` 353 항목 모두 통과. `TrackerCheck selftest` 도 모두 통과
+  (4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치만 다르다), RuntimeParity 검출 CSV 는 4.13 과 바이트까지 같다. 배포본 `publish` 는 그 판이다(`819b247` — `Run-All -ExeDir publish` 287 통과 · `Test-Roi` 의 포커스 검사 1건은 다시 돌려 통과, docs/build-deploy.md).
   `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(12-01·12-06 한 번씩 — 다시 돌리면 통과). 자세한 기록과 그 전 기록(노트북 포함)은 docs/testing.md
 - 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다
   (2026-11-29 새벽 — 둘째 리뷰 반영판의 `Run-All` 에서 10건, 고치기 전 커밋을 따로 빌드해 돌려도 같게 모자랐다. 같은 날 오전 같은 판의 배포본 `Run-All -ExeDir publish` 에선 모두 통과). 표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다

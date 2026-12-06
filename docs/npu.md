@@ -116,5 +116,10 @@
 - **확인 (2026-11-08, Debug, `Test-NpuSwitch` 2b)**: NPU 에서 곧바로 TensorRT 16.9초(엔진 처음), ①② 창 응답 WM_NULL 최대 3 ms · UIA 최대 40 ms. test1.mp4 재생 0.99배속,
   참고용 재생 처리 GPU 74.6 · **TensorRT 113.4** · NPU 36.9 FPS. 멈춘 프레임 두 곳(3.0·6.5초)의 검출이 GPU 와 클래스까지 같았다(11 · 13개 — 두 곳을 보는 건 엔진이 옛 입력을 다시 쓰는 잘못을 가리려고).
   SAHI(작업 스레드에서 같은 세션 — 19개)도 된다. 재생 중 다시 고르면 캐시로 6.7초(`TensorRT 확인 중 → TensorRT 준비 중`), 재생은 끊기지 않는다
-- 넣지 않은 것: EP 문맥 모델(`_ctx.onnx` — 미리 컴파일해 엔진 만들기를 더 줄인다고 한다, 재 보지 않음), FP32 원본을 TensorRT 로 도는 길(짝이 없을 때 1.5배라도 — 짝 하나로 단순하게),
-  시작부터 TensorRT 로 띄우는 명령줄(`--npu` 같은 것)
+- 넣지 않은 것: EP 문맥 모델(`_ctx.onnx` — 미리 컴파일해 엔진 만들기를 더 줄인다고 한다, 재 보지 않음), FP32 원본을 TensorRT 로 도는 길(짝이 없을 때 1.5배라도 — 짝 하나로 단순하게)
+- **기본 장치 (2026-12-06 — 사용자 결정)**: 루트 모델이 1280×736 10클래스로 바뀌어 DirectML 로는 한 장 20 ms 안팎(60fps 영상 0.4~0.56배속)이라, **인자 없이 켜면 확인 뒤 TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾼다**
+  (`InitInferenceDeviceAsync` — 확인 결과 `_trtAvailable` 이고 그사이 사용자가 장치를 고르지 않았을 때만. 실패하면 다른 전환처럼 GPU 에 머물고 사유는 상태바·툴팁).
+  모델은 여전히 GPU 로 먼저 연다(제목 `(DirectML)` — 엔진을 만드는 동안 DirectML 이 돈다). 명령줄 `--gpu` 면 GPU 에 머문다 — **UI 테스트는 `--gpu` 로 띄운다**
+  (`Common.ps1` `Start-DetectView -Device GPU` 기본 — 지난 기록과 같은 장치. 기본 장치는 `Test-NpuSwitch` 5)와 VFR 재생 속도(`Test-VfrPlayback` — `-Device Default`)가 본다).
+  1280×736 의 속도·재생 실측은 docs/build-deploy.md '10클래스 YOLO26m 1280×736'. 대가(추론 동안 CPU 코어 하나 · 첫 엔진 약 10초)는 위와 같다
+- **위 '앱의 장치 전환'의 "시작은 항상 GPU" 는 12-06 부터 '모델은 GPU 로 먼저 열고, TensorRT 를 쓸 수 있으면 바꾼다'로 읽는다**(그 글은 옮긴 그대로 둔다)

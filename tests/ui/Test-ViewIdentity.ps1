@@ -117,17 +117,19 @@ try {
     $s = Sample-Playback $root $range 29800 60000
     Check '표본을 충분히 모음' ($s.Count -ge 100 -and $s[-1].Pos -ge 29000) "표본 $($s.Count)개 · 마지막 위치 $([int]$s[-1].Pos) ms"
 
+    # 구간별 표본 수 문턱(15·15·20, 1.1초 구간 둘은 3)은 초당 3개쯤 — 2026-12-06 1280×736 모델로 바꾼 뒤 --gpu(DirectML, 한 장 약 20 ms)에선 UIA 응답이 느려
+    # 5~7초 구간에 19·19·27개 · 1.1초 구간에 4개만 모였다(값은 모두 맞음 — 8클래스 640×384 땐 20·20·30 · 5 문턱을 넘었다). 판정은 아래 비율이 한다
     # 1) 처음 — 옛 구역이 처음 알아본 뷰(V1)의 것이 된다
     $a1 = In-Range $s 2000 7500
-    Check '처음(A): 헤더 V1 · 1개, 알림 배지 없음 — 옛 구역이 처음 알아본 뷰의 것이 됨' ($a1.Count -ge 20 -and (Share $a1 { $_.Header -eq 'V1 · 1개' }) -ge 0.9 -and (Share $a1 { $_.Badge -eq '' }) -ge 0.99) "표본 $($a1.Count)개 · 헤더 $(@($a1 | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ') · 배지 [$((@($a1 | Group-Object Badge | ForEach-Object { $_.Name }) -join ' | '))]"
+    Check '처음(A): 헤더 V1 · 1개, 알림 배지 없음 — 옛 구역이 처음 알아본 뷰의 것이 됨' ($a1.Count -ge 15 -and (Share $a1 { $_.Header -eq 'V1 · 1개' }) -ge 0.9 -and (Share $a1 { $_.Badge -eq '' }) -ge 0.99) "표본 $($a1.Count)개 · 헤더 $(@($a1 | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ') · 배지 [$((@($a1 | Group-Object Badge | ForEach-Object { $_.Name }) -join ' | '))]"
     $inc1 = In-Range $s 6800 7900
-    Check '처음(A): 5초 넘게 멈춘 트럭이 유고 후보 (헤더 ⚠ 유고 후보 1)' ($inc1.Count -ge 5 -and (Share $inc1 { $_.Indicator -eq $INC }) -ge 0.8) "표본 $($inc1.Count)개 중 $(@($inc1 | Where-Object { $_.Indicator -eq $INC }).Count)개"
+    Check '처음(A): 5초 넘게 멈춘 트럭이 유고 후보 (헤더 ⚠ 유고 후보 1)' ($inc1.Count -ge 3 -and (Share $inc1 { $_.Indicator -eq $INC }) -ge 0.8) "표본 $($inc1.Count)개 중 $(@($inc1 | Where-Object { $_.Indicator -eq $INC }).Count)개"
 
     # 2) B 로 컷 — 처음 보는 화면이라 새 뷰, 구역 없음, 유고 표시가 사라짐
     $b1 = In-Range $s 8600 10200
     Check 'B 로 컷: 배지 ● 새 뷰 V2 · 구역 없음' ((Share $b1 { $_.Badge -eq $NEW2 }) -ge 0.7 -and $b1.Count -ge 5) "표본 $($b1.Count)개 · 배지 [$((@($b1 | Group-Object Badge | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ' | '))]"
     $b1late = In-Range $s 9000 13800
-    Check 'B: 헤더 V2 · 0개 (구역은 V1 의 것) · 유고 표시 없음' ($b1late.Count -ge 20 -and (Share $b1late { $_.Header -eq 'V2 · 0개' }) -ge 0.9 -and (Share $b1late { $_.Indicator -eq '' }) -ge 0.95) "표본 $($b1late.Count)개 · 헤더 $(@($b1late | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
+    Check 'B: 헤더 V2 · 0개 (구역은 V1 의 것) · 유고 표시 없음' ($b1late.Count -ge 15 -and (Share $b1late { $_.Header -eq 'V2 · 0개' }) -ge 0.9 -and (Share $b1late { $_.Indicator -eq '' }) -ge 0.95) "표본 $($b1late.Count)개 · 헤더 $(@($b1late | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
     $b1badgeOff = In-Range $s 10900 13800
     Check 'B: 알림 배지는 2초 뒤 사라짐' ($b1badgeOff.Count -ge 10 -and (Share $b1badgeOff { $_.Badge -eq '' }) -ge 0.95) "표본 $($b1badgeOff.Count)개 중 배지 있던 것 $(@($b1badgeOff | Where-Object { $_.Badge -ne '' }).Count)개"
 
@@ -135,9 +137,9 @@ try {
     $a2 = In-Range $s 14600 16200
     Check 'A 로 돌아옴: 배지 ● 뷰 V1 · 아는 화면' ((Share $a2 { $_.Badge -eq $KNOWN1 }) -ge 0.7 -and $a2.Count -ge 5) "표본 $($a2.Count)개 · 배지 [$((@($a2 | Group-Object Badge | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ' | '))]"
     $a2late = In-Range $s 15000 21900
-    Check 'A 로 돌아옴: 헤더 V1 · 1개 — 구역이 돌아옴' ($a2late.Count -ge 30 -and (Share $a2late { $_.Header -eq 'V1 · 1개' }) -ge 0.9) "표본 $($a2late.Count)개 · 헤더 $(@($a2late | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
+    Check 'A 로 돌아옴: 헤더 V1 · 1개 — 구역이 돌아옴' ($a2late.Count -ge 20 -and (Share $a2late { $_.Header -eq 'V1 · 1개' }) -ge 0.9) "표본 $($a2late.Count)개 · 헤더 $(@($a2late | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
     $inc2 = In-Range $s 20800 21900
-    Check '돌아온 뒤: 멈춘 트럭이 5초 넘게 서 있어 유고 후보가 다시 선언됨' ($inc2.Count -ge 5 -and (Share $inc2 { $_.Indicator -eq $INC }) -ge 0.8) "표본 $($inc2.Count)개 중 $(@($inc2 | Where-Object { $_.Indicator -eq $INC }).Count)개"
+    Check '돌아온 뒤: 멈춘 트럭이 5초 넘게 서 있어 유고 후보가 다시 선언됨' ($inc2.Count -ge 3 -and (Share $inc2 { $_.Indicator -eq $INC }) -ge 0.8) "표본 $($inc2.Count)개 중 $(@($inc2 | Where-Object { $_.Indicator -eq $INC }).Count)개"
 
     # 4) C(새 뷰) · B 로 다시(아는 뷰)
     $c = In-Range $s 22600 24200

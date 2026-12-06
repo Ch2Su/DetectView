@@ -57,10 +57,11 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 ```
 
 - 프로젝트 파일(`DetectView.csproj`)을 꼭 지정합니다. 빼면 폴더의 `.slnx` 가 잡혀 `NETSDK1194` 경고가 납니다.
-- 결과는 `publish\DetectView.exe`(약 127 MB, .NET 런타임 포함)와 `best.onnx` 입니다. **모델은 exe 에 들어가지 않으니 같은 폴더에 둡니다.**
+- 결과는 `publish\DetectView.exe`(약 140 MB, .NET 런타임 포함)와 `best.onnx` 입니다. **모델은 exe 에 들어가지 않으니 같은 폴더에 둡니다.**
 - 짝 모델은 publish 에 복사되지 않습니다. TensorRT · NPU 를 쓰려면 `best.fp16.onnx` · `best.npu.onnx` 도 exe 옆에 둡니다.
 - 실행해서 창 제목 끝에 GPU 이름과 `(DirectML)` 이 보이면 GPU 초기화에 성공한 것입니다.
-  예: `DetectView — YOLO26m 640×384 (2026-11-08 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)`
+  예: `DetectView — YOLO26m 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)`.
+  TensorRT 를 쓸 수 있는 PC(NVIDIA RTX 30 이후 · `best.fp16.onnx` 있음)에선 곧이어 `(TensorRT · FP16)` 으로 바뀝니다
 
 ## 사용법
 
@@ -75,7 +76,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 - **이벤트 로그** — 영상 아래 접이식 패널. 구역 진입·나감과 유고 후보 행이 쌓이고(후보 행엔 [다시 보기]), [CSV 저장] · [비우기] · [VLM 설명](켜고 끄기)이 있습니다. 지금 화면에 구역이 없으면 헤더에 그 까닭이 뜹니다
 - **상태바** — 상태 · 해상도 · FPS · 검출 수. 화면 HUD 중에 FPS 자리에 `대기 (화면 변화 없음)` 이 뜨면 화면이 그대로라 추론을 쉬는 중입니다
 - **VLM 설명** 을 쓰려면 Ollama 를 설치하고 `ollama pull qwen3.5:4b` 로 모델을 받아 Ollama 를 띄워 둔 뒤 [VLM 설명]을 켭니다
-- `DetectView.exe --npu` 로 시작하면 NPU 를 쓸 수 있는지 확인한 뒤 바로 NPU 로 바꿉니다
+- `DetectView.exe --npu` 로 시작하면 NPU 를 쓸 수 있는지 확인한 뒤 바로 NPU 로 바꿉니다. `--gpu` 로 시작하면 TensorRT 로 바꾸지 않고 GPU(DirectML)에 머뭅니다
 
 ### 문제 해결
 
@@ -85,17 +86,17 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 모델
 
-- `best.onnx` — Ultralytics **YOLO26m** 을 파인튜닝한 모델입니다(78 MB, 8클래스: person · car · motorcycle · truck · bus · scooter · bicycle · pickup).
-  입력은 16:9 영상에 맞춘 640×384 고정이고(16:9 가 아닌 영상은 그만큼 작게 들어갑니다), 출력은 NMS 가 모델 안에 든 end-to-end `[1, 300, 6]` 입니다.
-- 같은 형식의 다른 YOLO 모델로 바꿔 쓸 수 있습니다. 입력 크기는 모델에서 읽고, 창 제목의 모델 이름·입력 크기·학습일은 모델 메타데이터에서 읽습니다. 화면에는 위 8개 클래스만 보입니다.
-  앱은 end-to-end 출력을 전제로 합니다. Ultralytics 8.4 로 YOLO26 을 내보낼 땐 `export(format="onnx", nms=False)` 처럼 `nms=False` 를 줘야 end-to-end 로 나옵니다(기본값은 NMS 전 원출력).
+- `best.onnx` — Ultralytics **YOLO26m** 을 파인튜닝한 모델입니다(78 MB, 10클래스: person · car · motorcycle · truck · bus · scooter · bicycle · pickup · responder(출동 차량) · cone(라바콘)).
+  입력은 16:9 영상에 맞춘 1280×736 고정이고(1280 으로 학습한 모델이라서다. 16:9 가 아닌 영상은 그만큼 작게 들어갑니다), 출력은 NMS 가 모델 안에 든 end-to-end `[1, 300, 6]` 입니다.
+- 같은 형식의 다른 YOLO 모델로 바꿔 쓸 수 있습니다. 입력 크기는 모델에서 읽고, 창 제목의 모델 이름·입력 크기·학습일은 모델 메타데이터에서 읽습니다. 화면에는 위 10개 클래스만 보입니다.
+  앱은 end-to-end 출력을 전제로 합니다. Ultralytics 8.4 로 YOLO26 을 내보낼 땐 `export(format="onnx", nms=False, max_det=300)` 처럼 `nms=False` 를 줘야 end-to-end 로 나옵니다(기본값은 NMS 전 원출력). 출력이 `[1, 300, 6]` 인지도 봅니다
 
 ### 추론 장치와 짝 모델
 
 | 장치 | 모델 | 참고 |
 |---|---|---|
-| GPU (DirectML) | `best.onnx` | 기본값 |
-| TensorRT | `best.fp16.onnx` (FP16, 입출력은 FP32) | DirectML 보다 약 3배 빠릅니다. 처음 한 번 엔진을 만드느라 약 10초 걸리고, 추론하는 동안 CPU 코어 하나를 더 씁니다 |
+| GPU (DirectML) | `best.onnx` | 모델을 처음 여는 장치. TensorRT 를 못 쓰면 이것으로 돕니다 |
+| TensorRT | `best.fp16.onnx` (FP16, 입출력은 FP32) | 쓸 수 있으면 켤 때 자동으로 바꿉니다(기본). DirectML 보다 약 3배 빠릅니다 — 1280×736 모델은 DirectML 로는 60fps 영상이 제 속도를 못 냅니다. 처음 한 번 엔진을 만드느라 약 10초 걸리고, 추론하는 동안 CPU 코어 하나를 더 씁니다 |
 | NPU | `best.npu.onnx` (A16W8 양자화) | 처음 한 번 약 1분 컴파일합니다. GPU 보다 느리지만 GPU 를 비워 둡니다 |
 
 - 앱은 짝 모델에 적힌 원본 MD5 로 짝이 맞는지 확인하고, 맞지 않으면 그 장치를 막습니다.

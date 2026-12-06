@@ -74,11 +74,13 @@
         <Color x:Key="Box.car">#7CC4FF</Color>
         <Color x:Key="Box.truck">#FFAB5E</Color>
         <Color x:Key="Box.pickup">#F09CF0</Color>             <!-- 2026-11-08 8클래스 모델 — 다른 클래스 색과 색상환에서 가장 먼 자홍(300°) -->
+        <Color x:Key="Box.responder">#5BE37D</Color>          <!-- 2026-12-06 10클래스 모델의 출동 차량 — 비어 있던 초록(135°, bicycle 90° · motorcycle 172° 사이). 빨강은 유고 후보(Box.Incident) 몫이라 피했다 -->
         <Color x:Key="Box.bus">#B9A2FF</Color>
         <Color x:Key="Box.motorcycle">#5FD8C8</Color>
         <Color x:Key="Box.scooter">#F6DE6B</Color>
         <Color x:Key="Box.bicycle">#A8DE73</Color>
         <Color x:Key="Box.person">#FF7B9A</Color>
+        <Color x:Key="Box.cone">#FFFFFF</Color>               <!-- 2026-12-06 10클래스 모델의 라바콘 — 주황은 truck 과 겹쳐 흰색(반사띠). 관심 클래스 밖에만 쓰이는 Box.Other(#E2E8F0)보다 밝다 -->
         <Color x:Key="Box.Other">#E2E8F0</Color>
         <!-- 투명도 (2026-11-02 사용자 요청으로 '살짝 더 투명하게': 라벨 바탕 86→72%, 꺾쇠 100→85%, 테두리 40→30%, 꺾쇠 둘레 45→35%). 라벨 글자는 그대로 불투명 -->
         <Color x:Key="Box.LabelBack">#B80B1118</Color>        <!-- 라벨 바탕 (불투명도 72%) — 라벨 뒤 영상이 비쳐 보이게 -->

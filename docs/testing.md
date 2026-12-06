@@ -185,7 +185,15 @@ pwsh tests/ui/Run-All.ps1
   잘못 알아본 방문의 평소 수준을 되돌려도 바로 다시 적히던 것 — 을 고쳤는데 그 빌드(`bin\\rev3g`)는 막혀 돌리지 못했다(두 고침의 효과는 검증 작업이 `rev3f` 에 리플렉션으로 같은 조작을 넣어 확인 —
   1500 · 1550초 보조 기준이 남음 · 수준이 되돌려진 채 남음. 셀프 테스트·재생 흉내가 지나는 길은 바뀌지 않는다).
   UI 테스트가 확인하는 앱 화면(배지 · 로그 · 구역)과 배포본은 이 고침 뒤로 확인하지 못했다 — 스마트 앱 컨트롤을 끄거나 그 빌드를 허용한 뒤 `Run-All` · `poseself` 로 본다
-- 마지막 전체 통과: 2026-12-06 밤, 데스크탑 — **OpenCvSharp5 5.1.0.20261125 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판**(사용자 결정 — docs/runtime.md 'OpenCvSharp 판' · docs/playback.md 'AV1').
+- 마지막 전체 통과: 2026-12-06 늦은 밤, 데스크탑 — **10클래스 YOLO26m 1280×736 루트 모델 + TensorRT 기본 장치 판**(사용자 결정 — docs/build-deploy.md '10클래스 YOLO26m 1280×736' · docs/npu.md '기본 장치').
+  그 앞 단계(Windows ML 2.6.93 · SkiaSharp 4.159.0 — `bdbbff6`, 모델은 아직 8클래스)는 Debug `Run-All` 353 모두 통과 · `TrackerCheck selftest` 모두 통과 · RuntimeParity(WinML) 검출 CSV 가 올리기 전과 바이트까지 같다(docs/runtime.md).
+  모델을 바꾼 판의 Debug `Run-All` 은 **356 통과 · 1 실패**(`Test-NpuSwitch` +3 — 5) 기본 장치: 인자 없이 띄우면 4초 안에 `(TensorRT · FP16)`, `--gpu` 면 확인 뒤에도 DirectML ·
+  `Test-VfrPlayback` 은 인자 없이(TensorRT) 띄워 0.98배속). 실패 하나는 `Test-ViewIdentity` 의 표본 수(`A 로 돌아옴` 27개 < 30 — 값은 27/27 맞음). 그 파일만 다시 돌리면 표본 수 셋(19·19·27)이 모자라고
+  다음엔 1.1초 구간(4개 < 5)이 모자랐다 — UI 테스트는 `--gpu`(DirectML, 1280×736 한 장 약 20 ms)로 띄워 UIA 응답이 느려진 탓이다(같은 날 8클래스 640×384 에선 모두 넘었다).
+  구간 문턱을 초당 3개쯤(15·15·20 · 1.1초 구간 3)으로 내리고(비율 판정은 그대로) 다시 돌려 **27 모두 통과**. `TrackerCheck selftest` 도 10클래스 목록으로 모두 통과(141).
+  앱 재생 속도(Debug, 영상 시각 ÷ 걸린 시간): test4(30fps) DirectML 1.00배 · test5 DirectML 0.56 / TensorRT 1.00 · test6 0.51 / 0.96 · 1080p60 AV1 녹화 둘 0.48 / 0.89 · 0.41 / 0.70.
+  배포본 `publish` 는 아직 8클래스·이전 exe 다(배포는 사용자 몫)
+- 그 전 전체 통과: 2026-12-06 밤, 데스크탑 — **OpenCvSharp5 5.1.0.20261125 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판**(사용자 결정 — docs/runtime.md 'OpenCvSharp 판' · docs/playback.md 'AV1').
   Debug `Run-All` 353 항목 모두 통과(실패 0 — 스마트 앱 컨트롤에 막히지 않았다). `TrackerCheck selftest` 모두 통과 — 4.13 으로 빌드한 같은 소스의 출력과 줄 단위로 대조해
   ⑬ 25 한 줄의 수치(둘째 움직임을 2초 늦게 잡음 — `FindHomography` 의 미세한 차이)와 시간 재는 [INFO] 한 줄만 다르다. 합성 장면의 글자는 4.13 이 그린 대로 구운 도장으로 바꿨다(`TextStamps.cs` —
   도장 없이 5.1 의 `PutText` 로 그리면 ⑬ 다섯이 실패: 글자가 굵고 커져 시험하려던 상황이 달라진다). RuntimeParity(WinML) 검출 CSV 는 4.13 과 바이트까지 같고(200프레임 2,731개),

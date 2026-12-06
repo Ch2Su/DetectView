@@ -60,7 +60,9 @@ function Get-ShownFrameMs($Layer) {
 
 $proc = $null
 try {
-    $proc = Start-DetectView $ExeDir
+    # 기본 장치(인자 없음 — TensorRT 를 쓸 수 있으면 TensorRT)로 띄운다: 2026-12-06 부터 루트 모델이 1280×736 이라 GPU(DirectML)로는 한 장 약 20 ms,
+    # 이 60fps 파일이 0.67~0.70배속이다. 이 테스트가 보려는 건 처리량이 아니라 VFR 재생 시계라 앱의 기본 장치로 잰다
+    $proc = Start-DetectView $ExeDir -Device Default
     $root = $proc.Root
     $status = ById $root 'Txt_Status'
     $range = (ById $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)

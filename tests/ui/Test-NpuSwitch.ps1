@@ -10,6 +10,7 @@
 #      exe 폴더를 하드 링크로 본뜬 옆 폴더(<exe 폴더>.npu-test)에서 파일을 바꾼다 — 원래 폴더(배포 폴더 포함)는 건드리지 않는다
 #   4) 준비하는 사이 다른 장치를 골랐는데 앞 준비가 실패 (2026-11-25 — Debug 빌드의 결함 주입 trt-prep-fail: TensorRT 준비가 2.5초 뒤 실패):
 #      GPU 로 물린 뒤엔 실패 문구가 뜨지 않고 선택이 GPU 그대로, 물리지 않은 준비의 실패는 그대로 알린다
+#   5) 기본 장치(2026-12-06): 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 TensorRT 로, --gpu 면 GPU 그대로 (다른 테스트는 모두 --gpu 로 띄운다 — Common.ps1 Start-DetectView)
 #   NPU(AMD Ryzen AI · VitisAI)가 없는 PC 거나 짝 모델이 없으면 2) 는, NVIDIA RTX 가 아니거나 FP16 짝이 없으면 2b) 는 [INFO] 로 건너뛴다
 #   (1)·3) 은 둘 없이도 돈다)
 #
@@ -621,6 +622,31 @@ try {
         }
         Stop-DetectView $proc; $proc = $null
     }
+
+    # 5) 기본 장치 (2026-12-06 — 1280×736 모델이라 DirectML 로는 60fps 영상이 반쯤 빠르기라 사용자가 TensorRT 를 기본으로 골랐다):
+    #    인자 없이 띄우면 확인 뒤 TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾸고(못 쓰면 GPU 에 머묾), --gpu 로 띄우면 확인이 끝나도 GPU 그대로
+    $proc = Start-DetectView $ExeDir -Device Default
+    $root = $proc.Root
+    $proc.Refresh()
+    $help = (Need $root 'InferenceSelector').Current.HelpText
+    $title = $proc.MainWindowTitle
+    if ($help -notmatch 'TensorRT 를 쓸 수 없음') {
+        Check '기본 장치: 인자 없이 띄우면 TensorRT 로' ($title -match '\(TensorRT · FP16\)$' -and (Get-SelectedDevice $root) -eq 'TensorRT' -and -not (Get-DeviceStatus $root)) `
+            "제목='$title' · 선택='$(Get-SelectedDevice $root)' · 상태바='$(Get-DeviceStatus $root)'"
+    }
+    else {
+        Check '기본 장치: TensorRT 를 못 쓰면 GPU 에 머묾' ($title -match '\(DirectML\)$' -and (Get-SelectedDevice $root) -eq 'GPU') `
+            "제목='$title' · TensorRT 사유='$((($help -split "`n") | Where-Object { $_ -like 'TensorRT:*' }) -join '')'"
+    }
+    Stop-DetectView $proc; $proc = $null
+    $proc = Start-DetectView $ExeDir   # --gpu
+    $root = $proc.Root
+    $null = Wait-DeviceCheck $root
+    Start-Sleep -Seconds 3
+    $proc.Refresh()
+    Check '--gpu 로 띄우면 확인 뒤에도 GPU 그대로' ($proc.MainWindowTitle -match '\(DirectML\)$' -and (Get-SelectedDevice $root) -eq 'GPU' -and -not (Get-DeviceStatus $root)) `
+        "제목='$($proc.MainWindowTitle)' · 선택='$(Get-SelectedDevice $root)'"
+    Stop-DetectView $proc; $proc = $null
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

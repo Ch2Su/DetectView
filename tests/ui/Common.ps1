@@ -112,12 +112,15 @@ function Resolve-ExeDir([string]$ExeDir) {
 
 # 앱을 띄우고 모델(GPU) 로드까지 기다린다. 창 제목이 "... (DirectML)" 로 바뀌면 성공.
 # 돌려주는 프로세스에는 WPF 트리까지 확인한 UIA 루트가 .Root 로 붙어 있다 — 루트는 이것을 쓴다($AE::FromHandle 로 다시 잡지 말 것 — Wait-AppRoot)
-function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir) {
+# -Device: 'GPU'(기본) 면 --gpu 로 띄워 GPU(DirectML)에 머문다. 앱은 2026-12-06 부터 인자가 없으면 TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾼다 —
+#   테스트는 지난 기록과 같은 장치로 견주려고 GPU 로 띄운다. 'Default' 면 인자 없이 띄우고, 장치 확인과 (쓸 수 있으면) TensorRT 전환이 끝날 때까지 기다린다
+function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir, [ValidateSet('GPU', 'Default')][string]$Device = 'GPU') {
     $exe = Join-Path $ExeDir 'DetectView.exe'
     if (-not (Test-Path $exe)) { throw "실행 파일이 없습니다: $exe (먼저 빌드하세요)" }
-    Note '대상' "$exe ($((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm')))"
+    Note '대상' "$exe ($((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm')))$(if ($Device -eq 'GPU') { ' · --gpu' } else { ' · 인자 없음(기본 장치)' })"
 
-    $proc = Start-Process $exe -WorkingDirectory $WorkingDirectory -PassThru
+    $proc = if ($Device -eq 'GPU') { Start-Process $exe -ArgumentList '--gpu' -WorkingDirectory $WorkingDirectory -PassThru }
+            else { Start-Process $exe -WorkingDirectory $WorkingDirectory -PassThru }
     $null = $proc.Handle   # 핸들을 잡아 둔다 — 안 그러면 앱이 끝난 뒤 ExitCode 를 읽지 못한다
     # 앱이 그사이 끝나면(시작 중 예외) 20초를 다 기다리지 않고 종료 코드를 남긴다
     $ok = WaitFor { $proc.Refresh(); $proc.HasExited -or $proc.MainWindowTitle -like '*DirectML*' } 20000
@@ -132,6 +135,18 @@ function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir) 
     try { $root = Wait-AppRoot $proc }
     catch { Stop-DetectView $proc; throw }
     Add-Member -InputObject $proc -NotePropertyName Root -NotePropertyValue $root -Force
+    if ($Device -eq 'Default') {
+        # 확인(콤보 툴팁의 '확인 중')이 끝나고 상태바 진행 표시가 사라질 때까지 — TensorRT 첫 엔진은 약 10초, 캐시 뒤 수 초
+        $combo = Need $root 'InferenceSelector'
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $null = WaitFor {
+            $h = $combo.Current.HelpText
+            $d = ById $root 'Txt_Device'
+            $proc.Refresh()
+            $h -and $h -notmatch 'NPU 확인 중|TensorRT 확인 중' -and -not ($d -and (NameOf $d))
+        } 90000 250
+        Note '기본 장치' "$([int]$sw.Elapsed.TotalSeconds)초 뒤 제목='$($proc.MainWindowTitle)'"
+    }
     return $proc
 }
 

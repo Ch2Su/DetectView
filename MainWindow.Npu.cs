@@ -70,9 +70,12 @@ namespace DetectView
         /// <summary>
         /// 창이 뜬 뒤: TensorRT·NPU 를 쓸 수 있는지 미리 확인해 항목을 열고 닫는다 (짝 모델·EP 유무만 — 컴파일·엔진은 고를 때).
         /// 짝 모델은 장치마다 따로 보고(하나가 실패해도 다른 쪽은 연다) EP 카탈로그는 한 번만 조회한다 (한 번에 수 초 — 클래스 주석).
-        /// 명령줄 --npu 면 확인 뒤 바로 NPU 를 고른다
+        /// 그다음 장치를 고른다: 명령줄 --npu 면 NPU, --gpu 면 GPU(DirectML) 그대로, 둘 다 없으면 <b>TensorRT 를 쓸 수 있을 때 TensorRT</b>.
+        /// 시작은 늘 GPU 로 모델을 연 뒤라(제목 '(DirectML)') 엔진을 만드는 동안(첫 실행 약 10초, 캐시 뒤 수 초)은 DirectML 이 돈다.
+        /// TensorRT 를 기본으로 한 까닭(2026-12-06 사용자 결정): 1280×736 10클래스 모델은 DirectML 로 한 장 약 20 ms 라 60fps 영상이 0.4~0.56배속,
+        /// TensorRT(FP16 짝, 약 6 ms)면 0.7~1.0배속이다(docs/npu.md 'TensorRT'). 고르다 실패하면 GPU 에 머물고 사유는 상태바·툴팁 — 다른 전환과 같다
         /// </summary>
-        private async Task InitInferenceDeviceAsync(bool startOnNpu)
+        private async Task InitInferenceDeviceAsync(InferenceDevice? startDevice)
         {
             if (_yolo == null)
             {
@@ -115,7 +118,11 @@ namespace DetectView
             }
             ApplyTrtCheck(r.trt, r.trtError ?? (r.trt?.Ok == true ? r.catalogError : null), r.trtState);
             UpdateDeviceUi();
-            if (startOnNpu) await SwitchToAsync(InferenceDevice.Npu);
+            if (startDevice == InferenceDevice.Npu) await SwitchToAsync(InferenceDevice.Npu);
+            // 사용자가 확인을 기다리는 사이 이미 장치를 골랐으면(_wantDevice 가 GPU 가 아님 — 콤보는 확인 중에도 열려 있다) 그 선택을 따른다
+            // (콤보 선택은 UpdateDeviceUi 가 _wantDevice 를 따라 맞춘다)
+            else if (startDevice == null && _trtAvailable == true && _wantDevice == InferenceDevice.Gpu && _onDevice == InferenceDevice.Gpu && _prepDevice == null)
+                await SwitchToAsync(InferenceDevice.TensorRt);
         }
 
         private void SetNpuUnavailable(string reason)
@@ -293,7 +300,7 @@ namespace DetectView
             };
             _updatingSelector = false;
 
-            Item_Gpu.ToolTip = $"{_gpuName} (DirectML) — 기본. 어느 GPU 에서나 돈다";
+            Item_Gpu.ToolTip = $"{_gpuName} (DirectML) — 어느 GPU 에서나 돈다. TensorRT 를 쓸 수 있으면 켤 때 TensorRT 로 바꾼다(--gpu 로 띄우면 여기 머문다)";
             // 쓴 캐시 키를 보인다 — 키가 바뀌면(EP·ORT 업데이트) 다시 컴파일하므로 어느 키 폴더인지 보여야 그 1분을 설명할 수 있다.
             // UI 테스트(Test-NpuSwitch)도 이 줄로 이번 실행이 쓴 키 폴더를 찾는다 — 문구를 바꾸면 테스트도 고칠 것 ('컴파일 캐시 키:' · '엔진 캐시 키:')
             string npuTip = _npuCacheKey == null ? _npuInfo : $"{_npuInfo}\n컴파일 캐시 키: {_npuCacheKey}";
