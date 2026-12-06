@@ -156,7 +156,7 @@ pwsh tests/ui/Run-All.ps1
 |---|---|---|
 | [YoloDotNet](https://github.com/NickSwardh/YoloDotNet) | 4.2.0 | MIT |
 | [OpenCvSharp5](https://github.com/shimat/opencvsharp) · runtime.win | 5.1.0.20261125 | Apache-2.0 |
-| SkiaSharp | 3.119.2 | MIT |
+| SkiaSharp | 4.159.0 | MIT |
 | Vortice.DXGI · Vortice.Direct3D11 | 3.8.3 | MIT |
 | [DirectShowLib.Standard](https://github.com/luthfiampas/DirectShowLib) | 2.1.0 | LGPL-2.1 |
-| [Windows ML](https://github.com/microsoft/windowsml) (`Microsoft.Windows.AI.MachineLearning`) | 2.4.89 | Microsoft 소프트웨어 사용 조건 |
+| [Windows ML](https://github.com/microsoft/windowsml) (`Microsoft.Windows.AI.MachineLearning`) | 2.6.93 | Microsoft 소프트웨어 사용 조건 |

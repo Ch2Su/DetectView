@@ -24,7 +24,7 @@
     <PackageReference Include="Vortice.DXGI" Version="3.8.3" />
     <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />
-    <PackageReference Include="SkiaSharp" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
     <PackageReference Include="YoloDotNet.ExecutionProvider.DirectML" Version="1.0.0" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.DirectML" Version="1.23.0" />

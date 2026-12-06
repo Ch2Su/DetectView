@@ -63,13 +63,13 @@
     <!-- OpenCvSharp 관리·네이티브 두 패키지는 같은 날짜 판이어야 한다 → 판은 Directory.Build.props 의 OpenCvSharpVersion 한 곳에 (이슈 #9) -->
     <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />
-    <PackageReference Include="SkiaSharp" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
 
     <!-- ONNX Runtime 은 Windows ML 것 하나만 쓴다 (onnxruntime 1.27 + DirectML 포함, 나중에 NPU EP 도 같은 런타임에 붙는다).
          Microsoft.ML.OnnxRuntime.* 나 YoloDotNet.ExecutionProvider.* 패키지를 다시 넣지 말 것 — 같은 이름의
          Microsoft.ML.OnnxRuntime 어셈블리·onnxruntime.dll 이 겹친다. 실행 공급자는 WindowsMlExecutionProvider.cs -->
-    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />
   </ItemGroup>
 
   <!-- publish 출력에서 디버그 심볼(pdb, 약 92 MB: libSkiaSharp·DirectML)과 import lib 를 뺀다.

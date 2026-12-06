@@ -95,9 +95,9 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
 
 ### 1. ONNX Runtime 은 Windows ML 것 하나만 (2026-10-24 `spike/windows-ml-runtime` 에서 교체)
 ```xml
-<PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" />
+<PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />
 ```
-- Windows ML 은 `Microsoft.ML.OnnxRuntime.dll`(관리 어셈블리, **버전 0.0.0.0**, 서명 `f27f157f0a5b7bb6`)과 `onnxruntime.dll`(1.27)·`DirectML.dll` 을 가져온다.
+- Windows ML 은 `Microsoft.ML.OnnxRuntime.dll`(관리 어셈블리, **버전 0.0.0.0**, 서명 `f27f157f0a5b7bb6`)과 `onnxruntime.dll`(1.30 — 2026-12-06 Windows ML 2.4.89(ORT 1.27)에서 올림)·`DirectML.dll` 을 가져온다.
   `Microsoft.ML.OnnxRuntime.*` 나 `YoloDotNet.ExecutionProvider.*` 패키지를 넣으면 **이름이 겹친다**. 그 공급자들은 ORT 1.23.0.0 에 묶여 컴파일돼서 0.0.0.0 으로는 로드조차 안 된다
 - 그래서 실행 공급자는 직접 둔다: `WindowsMlExecutionProvider.cs` — YoloDotNet `IExecutionProvider` 구현 (YoloDotNet 의 DirectML 공급자 MIT 소스 바탕).
   YoloDotNet 본체는 ORT 를 참조하지 않고 세션을 리플렉션으로 읽는다(`ParseOnnx`). GPU 는 Windows ML 에 들어 있는 DirectML 로 돈다 (EP 카탈로그 다운로드 없음).
@@ -108,12 +108,14 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
   같은 입력이면 비트까지 같다. 대가는 추론 동안 CPU 코어 하나가 돌고, 첫 엔진 만들기 약 10초(`experiments/NpuBench` README 결과 6).
   같은 날 앱의 '추론 장치'에 TensorRT 로 넣었다 — 아래 "추론 장치"
 - DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 12-05 부터 같은 NVIDIA 두 장 — 벤더·장치 ID 가 같은데 앱은 GPU 0(바탕화면이 있는 장)에서 돈다: 그날 GPU 별 사용률로 확인, VlmCheck 결과 16 ②). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
-- 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **22.0 MB · 파일 버전 1.27**, `DirectML.dll` 17.8 MB(1.15.4). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
+- 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **23.1 MB · 파일 버전 1.30.1**, `DirectML.dll` 17.8 MB(1.15.4 — 2.6.93 에서도 그대로). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
 - TFM 은 `net10.0-windows10.0.19041.0` (Windows ML 의 WinRT API 때문에 SDK 버전 필요). **22621 이상으로 올리지 말 것** — `Vortice.DXGI` 가 그 TFM 전용 빌드로 바뀐다. Debug 출력도 `bin\Debug\net10.0-windows10.0.19041.0\` 로 바뀌었다
 - 교체 전후 속도는 차이가 없고 **검출 결과는 비트 단위로 같다**(실측은 docs/runtime.md) — 런타임을 다시 바꿀 땐 `experiments/RuntimeParity/`(같은 소스를 `Old/`·`WinML/` 로 두 번 빌드)로 같은 방법으로 확인한다
 - 이전 조합(`Microsoft.ML.OnnxRuntime.DirectML`/`.Managed`/`ExcludeAssets` 세 줄, `onnxruntime.dll` 16.4 MB 검증)은 `main` 기록에 있다.
   그때의 교훈은 그대로다: 코드에서 쓰지도 않던 `YoloSharp` 6.1.0 이 `Microsoft.ML.OnnxRuntime >= 1.23.2` 를 끌어와 CPU판으로 되돌려놨었다. **ONNX 관련 패키지를 추가할 때 이 충돌을 먼저 의심할 것.**
 - 미사용 패키지(`Compunet.ScreenCapture`, `SixLabors.ImageSharp`, `OpenCvSharp4.Extensions`/`.WpfExtensions`/`.Windows`)는 2026-09-11 제거했다. `Vortice.Direct3D11` 은 DXGI 캡처용으로 추가(`Vortice.DXGI` 와 같은 3.8.3 으로 맞출 것).
+- `SkiaSharp` 는 4.159.0 인데 YoloDotNet 4.2.0 은 3.119.1 을 참조해 컴파일됐다(2026-12-06 — 빌드로는 이진 호환을 모른다: RuntimeParity 검출 CSV 가 바이트까지 같은 것으로 확인, docs/runtime.md).
+  SkiaSharp·YoloDotNet 을 바꿀 땐 RuntimeParity(WinML)로 같은지 먼저 본다
 - OpenCvSharp 두 패키지(관리 `OpenCvSharp5`·네이티브 `OpenCvSharp5.runtime.win`)는 **같은 날짜 판**이어야 한다. 판은 저장소 루트 **`Directory.Build.props` 의 `OpenCvSharpVersion` 한 곳**이고,
   본 앱과 실험 프로젝트 다섯(NpuBench·TrackerCheck·RfDetrBench·RuntimeParity/Old·WinML)의 두 `PackageReference` 가 모두 그 값을 쓴다. 지금 판은 **5.1.0.20261125**(두 nuspec 이 같은 원본 커밋 shimat/opencvsharp `579d40f` 을 가리키는 짝 —
   2026-12-06 `OpenCvSharp4` 4.13.0.20260302 에서 올렸다: AV1 하드웨어 디코딩 때문, 사용자 결정. 4.x 의 `OpenCvSharp4` 패키지를 다시 섞지 말 것).

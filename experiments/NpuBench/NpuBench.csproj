@@ -18,7 +18,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />
     <!-- 본 앱과 같은 판 (테스트 영상 디코딩). 판은 저장소 루트 Directory.Build.props 의 OpenCvSharpVersion -->
     <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />

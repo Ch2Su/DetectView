@@ -10,6 +10,18 @@
   `experiments/RuntimeParity/`(같은 소스를 `Old/`·`WinML/` 로 두 번 빌드) — 런타임을 다시 바꿀 때 같은 방법으로 확인한다.
   참고로 옛 조합은 `DirectML.dll` 을 배포하지 않고 **OS 의 `System32\DirectML.dll`(1.15.6)** 을 썼다. Windows ML 은 자기 것(1.15.4)을 exe 에 넣는다
 
+## Windows ML 2.6.93 · SkiaSharp 4 로 올림 (2026-12-06 — 사용자 "라이브러리 최신으로")
+
+- `dotnet list package --outdated` 로 본 앱에서 밀린 것은 둘이었다: `Microsoft.Windows.AI.MachineLearning` 2.4.89 → **2.6.93**, `SkiaSharp` 3.119.2 → **4.159.0**(주 버전).
+  YoloDotNet 4.2.0 · Vortice 3.8.3 · DirectShowLib.Standard 2.1.0 · OpenCvSharp5 5.1.0.20261125 는 이미 최신. 실험 프로젝트 다섯도 같은 판으로(`RuntimeParity/Old` 는 SkiaSharp 만 —
+  옛 런타임 `Microsoft.ML.OnnxRuntime.*` 1.23 은 '교체 전' 기준이라 그대로 둔다)
+- Windows ML 2.6.93 의 `onnxruntime.dll` 은 **1.30.1**(1.30.1.20261030.2.1ef9e54 · 24,267,472 바이트 — 그 전 1.27.20260711.1 · 22.0 MB), `DirectML.dll` 은 1.15.4 그대로.
+  TensorRT for RTX EP 는 카탈로그에서 2.50.53.0 이 들어왔다(NpuBench `--gpu-only --trt` 로 엔진 만들기·추론 확인 — 8클래스 640×384 DirectML 6.4 ms · TensorRT FP32 3.9 ms).
+  NPU·TensorRT 컴파일 캐시 키의 ORT 조각이 바뀌어 첫 전환은 한 번 다시 컴파일한다(키가 그렇게 짜여 있다 — docs/npu.md)
+- **YoloDotNet 4.2.0 은 SkiaSharp 3.119.1 을 참조해 컴파일됐다** — 4.x 와 이진 호환인지는 빌드로는 모른다(앱은 `YoloLetterbox` 가 만든 `SKBitmap` 을 넘기고 YoloDotNet 이 그 화소를 읽는다).
+  확인: RuntimeParity(WinML) test1~5 200프레임 검출 2,731개 CSV 가 올리기 전과 **바이트까지 같다**(MD5 `8c112e22…`), `TrackerCheck selftest` 141 통과(출력이 시간 [INFO] 빼고 줄까지 같다),
+  Debug `Run-All` 353 모두 통과. YoloDotNet 이 SkiaSharp 4 를 쓰는 판을 내면 그때 다시 본다
+
 ## OpenCvSharp 판
 
 지금 판은 **OpenCvSharp5 5.1.0.20261125** 짝이다(판은 `Directory.Build.props` 한 곳 — CLAUDE.md '절대 건드리면 안 되는 것들' 1번). 2026-12-06 `OpenCvSharp4` 4.13.0.20260302 에서 올렸다 — 아래 '5.1 로 올림'.

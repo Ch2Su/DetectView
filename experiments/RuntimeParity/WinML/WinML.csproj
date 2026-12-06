@@ -22,9 +22,9 @@
     <!-- OpenCvSharp 판은 저장소 루트 Directory.Build.props 의 OpenCvSharpVersion (본 앱·Old 쪽과 같은 값) -->
     <PackageReference Include="OpenCvSharp5" Version="$(OpenCvSharpVersion)" />
     <PackageReference Include="OpenCvSharp5.runtime.win" Version="$(OpenCvSharpVersion)" />
-    <PackageReference Include="SkiaSharp" Version="3.119.2" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
-    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.4.89" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />
   </ItemGroup>
 
 </Project>
