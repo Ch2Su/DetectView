@@ -192,7 +192,7 @@ pwsh tests/ui/Run-All.ps1
   다음엔 1.1초 구간(4개 < 5)이 모자랐다 — UI 테스트는 `--gpu`(DirectML, 1280×736 한 장 약 20 ms)로 띄워 UIA 응답이 느려진 탓이다(같은 날 8클래스 640×384 에선 모두 넘었다).
   구간 문턱을 초당 3개쯤(15·15·20 · 1.1초 구간 3)으로 내리고(비율 판정은 그대로) 다시 돌려 **27 모두 통과**. `TrackerCheck selftest` 도 10클래스 목록으로 모두 통과(141).
   앱 재생 속도(Debug, 영상 시각 ÷ 걸린 시간): test4(30fps) DirectML 1.00배 · test5 DirectML 0.56 / TensorRT 1.00 · test6 0.51 / 0.96 · 1080p60 AV1 녹화 둘 0.48 / 0.89 · 0.41 / 0.70.
-  배포본 `publish` 는 아직 8클래스·이전 exe 다(배포는 사용자 몫)
+  같은 날 사용자 승인으로 배포본 `publish` 도 이 판(`faf0df0`)과 10클래스 모델·짝으로 바꿨다(docs/build-deploy.md)
 - 그 전 전체 통과: 2026-12-06 밤, 데스크탑 — **OpenCvSharp5 5.1.0.20261125 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판**(사용자 결정 — docs/runtime.md 'OpenCvSharp 판' · docs/playback.md 'AV1').
   Debug `Run-All` 353 항목 모두 통과(실패 0 — 스마트 앱 컨트롤에 막히지 않았다). `TrackerCheck selftest` 모두 통과 — 4.13 으로 빌드한 같은 소스의 출력과 줄 단위로 대조해
   ⑬ 25 한 줄의 수치(둘째 움직임을 2초 늦게 잡음 — `FindHomography` 의 미세한 차이)와 시간 재는 [INFO] 한 줄만 다르다. 합성 장면의 글자는 4.13 이 그린 대로 구운 도장으로 바꿨다(`TextStamps.cs` —

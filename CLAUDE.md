@@ -10,7 +10,7 @@ WPF(.NET 10) 실시간 객체 검출 애플리케이션. YOLO ONNX 모델을 **D
 | 폴더 | `C:\DetectView` | 2026-11-17 데스크탑으로 옮김(아래 "개발 PC"). 그 전 노트북에선 `E:\DetectView` — 그 앞은 `E:\VS_E\YOLO11_Test`(2026-11-03 옮김, 옛 폴더는 사용자가 백업한 뒤 지웠다 — 2026-11-04 무렵) |
 | 프로젝트·솔루션 / 네임스페이스 / `AssemblyName` / 제품명 / 창 제목 | `DetectView` (`DetectView.csproj`·`DetectView.slnx`·`namespace DetectView`) | 예전엔 `YOLO11_Test` 였다 — 옛 이름은 git 기록(`old-history` 태그)과 클라우드에 백업한 옛 `old/` 안에만 남는다 |
 | 배포 폴더 | `publish` | 예전 `publish_gpu_ver` |
-| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **1280×736**(16:9 영상용) (`best.onnx`, 78 MB, **10클래스** — 8클래스에 `responder`(출동 차량)·`cone`(라바콘)) | 2026-12-06 교체 — 라벨링 도구(지금 `C:\local_auto_labeling`)가 12-06 첫 분할로 **1280 에서 학습**한 10클래스 YOLO26m(`best_y26m_10cls_split1.pt` — 사용자 결정: 입력도 1280×736, 기본 장치 TensorRT — 아래 "추론 장치"). 그 전: YOLO26m 640×384 8클래스(11-08~, 배포 폴더엔 아직 이것) · 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
+| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **1280×736**(16:9 영상용) (`best.onnx`, 78 MB, **10클래스** — 8클래스에 `responder`(출동 차량)·`cone`(라바콘)) | 2026-12-06 교체 — 라벨링 도구(지금 `C:\local_auto_labeling`)가 12-06 첫 분할로 **1280 에서 학습**한 10클래스 YOLO26m(`best_y26m_10cls_split1.pt` — 사용자 결정: 입력도 1280×736, 기본 장치 TensorRT — 아래 "추론 장치"). 그 전: YOLO26m 640×384 8클래스(11-08~, 배포 폴더엔 12-06 같은 날 넣고 이것은 `publish\best.yolo26m-1108.onnx` 로 보관) · 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
 
 원래 학교 과제로 시작해(제출 완료) 지금은 개인 취미 프로젝트다. CPU 추론 → GPU(DirectML) 전환이 끝난 상태.
 **이 문서·`docs/`·메모의 옛 서술(날짜가 붙은 기록)에는 `YOLO11_Test`·`publish_gpu_ver` 대신 새 이름이 들어가 있다** — 이름만 일괄로 바꿨고 그때 폴더가 달랐다는 건 위 표가 말해 준다.
@@ -39,9 +39,9 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 ```
 
 - 프로젝트 파일(`DetectView.csproj`)을 꼭 지정한다. 생략하면 폴더의 `.slnx` 가 잡혀 `NETSDK1194`(솔루션 + `--output`) 경고가 난다
-- 결과: `DetectView.exe` 한 파일 140.2 MB(147,026,775 바이트 — 12-06 OpenCvSharp5 · AV1 하드웨어 디코딩판 `819b247`. 그 전 `77751ba` 는 132,731,402 — OpenCV 5 네이티브가 커졌다. 판별 배포 이력은 docs/build-deploy.md). 테스트 영상(`test*.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
+- 결과: `DetectView.exe` 한 파일 141.3 MB(148,211,469 바이트 — 12-06 10클래스·TensorRT 기본판 `faf0df0`. 그 전 `819b247` 147,026,775 · `77751ba` 132,731,402 — OpenCV 5 네이티브가 커졌다. 판별 배포 이력은 docs/build-deploy.md). 테스트 영상(`test*.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
 - publish 뒤에는 배포본으로 UI 테스트를 돌린다: `pwsh tests\ui\Run-All.ps1 -ExeDir publish`
-- **`publish\best.onnx` 는 루트의 것과 다를 수 있고, 사용자가 수시로 바꾼다. 건드리지 말 것** (바꾼 경과와 옆에 보관한 옛 모델 이름은 docs/build-deploy.md — 11-08 부터는 루트와 같은 8클래스 YOLO26m 이다).
+- **`publish\best.onnx` 는 루트의 것과 다를 수 있고, 사용자가 수시로 바꾼다. 건드리지 말 것** (바꾼 경과와 옆에 보관한 옛 모델 이름은 docs/build-deploy.md — 12-06 부터 루트와 같은 10클래스 YOLO26m 1280×736 이다. 옛 8클래스는 옆에 `best.yolo26m-1108.*` 로 보관).
   **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목에 보이고, 아니면 파일 끝의 Ultralytics 메타데이터를 읽는다(한 줄 명령은 docs/build-deploy.md)
 - 배포 폴더 모델을 바꾸면 짝 둘도 다시 만든다: NPU `pwsh tools\Make-NpuModel.ps1 -Model publish\best.onnx` (→ 그 옆 `best.npu.onnx`) ·
   TensorRT `pwsh tools\Make-Fp16Model.ps1 -Model publish\best.onnx` (→ 그 옆 `best.fp16.onnx`, 2026-11-08 — 아래 "추론 장치").
@@ -141,7 +141,7 @@ COCO-80에 없는 클래스처럼 보여도 **사용자가 의도한 것**이다
 TrackerCheck 사본 둘에도 같이 더했다. 클래스를 또 더하면 이 다섯 곳과 UI 테스트의 차량 라벨 패턴(`Test-Incident`·`Test-VlmAnnotation` 의 `$veh`, `Test-Incident`·`Test-ZoneEvents` 의 CSV 패턴)을 함께 고친다.
 responder 도 차량 묶음이라 차로에 5초 멈추면 유고 후보가 된다(사고 현장의 출동 차량도 '차로에 선 차'다 — 그 판정을 바꿀지는 정하지 않았다). cone 은 추적·구역 이벤트엔 들어가고 유고 판정엔 안 들어간다.
 모델을 바꿔 쓸 때의 안전장치다 — 실제로 배포 폴더에 COCO 80클래스 YOLO26x 를 넣어 쓴 적이 있고, 그땐 이 필터가 6개 클래스만 남긴다(COCO 엔 scooter·pickup·responder·cone 없음).
-보관한 7·8클래스 모델(`publish\best.yolo26m-1105.onnx` · 배포 폴더의 `best.onnx`)로 되돌려 쓰면 없는 클래스가 나오지 않을 뿐 아무것도 바뀌지 않는다.
+보관한 7·8클래스 모델(`publish\best.yolo26m-1105.onnx` · `best.yolo26m-1108.onnx`)로 되돌려 쓰면 없는 클래스가 나오지 않을 뿐 아무것도 바뀌지 않는다.
 
 ### 3. 모델은 end-to-end NMS 내장
 출력 `[1,300,6]`, 입력 고정(`dynamic:False`) — 지금 루트 모델은 `[1,3,736,1280]`(16:9 영상용 1280×736, 2026-12-06 — 그 전 640×384(11-06~) · YOLO26s 는 `[1,3,640,640]`). 추론 해상도는 **모델이 결정**하며 코드로 바꿀 수 없다 —
@@ -414,9 +414,9 @@ pwsh tests/ui/Run-All.ps1
   창이 뜬 직후에 잡은 루트는 WPF 요소가 안 보이는 Win32 프록시일 수 있고 그 루트로는 끝까지 못 찾는다(2026-11-17 데스크탑 — docs/testing.md).
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`(난 곳을 붙인다)
 - 마지막 전체 통과: 2026-12-06 늦은 밤, 데스크탑 — 10클래스 1280×736 모델 + TensorRT 기본 판 Debug `Run-All` 356 통과 · `Test-ViewIdentity` 표본 수 1건(값은 맞음 — `--gpu` DirectML 이 무거워져
-  UIA 표본이 줄었다: 구간 문턱을 내리고 그 파일 27 모두 통과), `TrackerCheck selftest` 모두 통과(docs/testing.md 12-06).
+  UIA 표본이 줄었다: 구간 문턱을 내리고 그 파일 27 모두 통과), `TrackerCheck selftest` 모두 통과(docs/testing.md 12-06). 배포본 `publish` 도 이 판·모델로 바꿨다(`faf0df0` — `Run-All -ExeDir publish` 292 모두 통과, docs/build-deploy.md).
   그 전: 같은 날 밤 OpenCvSharp5 5.1 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판 Debug `Run-All` 353 항목 모두 통과. `TrackerCheck selftest` 도 모두 통과
-  (4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치만 다르다), RuntimeParity 검출 CSV 는 4.13 과 바이트까지 같다. 배포본 `publish` 는 그 판이다(`819b247` — `Run-All -ExeDir publish` 287 통과 · `Test-Roi` 의 포커스 검사 1건은 다시 돌려 통과, docs/build-deploy.md).
+  (4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치만 다르다), RuntimeParity 검출 CSV 는 4.13 과 바이트까지 같다. 그 판의 배포(`819b247`)는 `Run-All -ExeDir publish` 287 통과 · `Test-Roi` 의 포커스 검사 1건은 다시 돌려 통과.
   `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(12-01·12-06 한 번씩 — 다시 돌리면 통과). 자세한 기록과 그 전 기록(노트북 포함)은 docs/testing.md
 - 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다
   (2026-11-29 새벽 — 둘째 리뷰 반영판의 `Run-All` 에서 10건, 고치기 전 커밋을 따로 빌드해 돌려도 같게 모자랐다. 같은 날 오전 같은 판의 배포본 `Run-All -ExeDir publish` 에선 모두 통과). 표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다

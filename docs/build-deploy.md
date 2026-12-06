@@ -14,6 +14,10 @@
   같은 까닭(루트 `best.onnx` 가 배포 폴더 것보다 새로움)으로 임시 폴더로 만들고 exe 만 옮겼다(옛 exe 는 보관하지 않았다 — `77751ba` 를 빌드하면 같은 파일). 배포 폴더 `best.onnx` 는 MD5 `AB56CED7…` 그대로.
   `Run-All -ExeDir publish` 287 통과 · 1 실패(`Test-Roi` 의 '앱 창이 맨 앞' — 실제 마우스를 쓰는 테스트라 실행 중 다른 창이 앞에 왔다) → `Test-Roi` 만 다시 돌려 모두 통과.
   배포본으로 AV1 1080p60 mkv 둘: 0.92~0.97배속(63~65 FPS) · 0.75~0.79배속(53~59 FPS) — 4.13 판 배포본은 0.50~0.65 · 0.40~0.45 (docs/playback.md 'AV1')
+- 2026-12-06 늦은 밤 **10클래스 1280×736 · TensorRT 기본판 `faf0df0`**(Windows ML 2.6.93 · SkiaSharp 4.159.0 `bdbbff6` 포함) — `DetectView.exe` **148,211,469 바이트**(141.3 MB).
+  사용자 승인("배포하기")으로 배포 폴더 모델도 바꿨다 — 옛 8클래스와 짝 둘은 `best.yolo26m-1108.*` 로 이름을 바꿔 보관하고 루트의 `best.onnx`·`best.npu.onnx`·`best.fp16.onnx` 를 복사(아래 '배포 폴더의 모델').
+  exe 는 임시 폴더로 만들어 옮겼다(옛 `819b247` exe 는 스크래치에 보관). 띄우면 제목이 `… 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)` → 수 초 뒤 `(TensorRT · FP16)`,
+  프로세스 모듈 `onnxruntime.dll` 1.30.1 · `DirectML.dll` 1.15.4. 스마트 앱 컨트롤에 막히지 않았다. `Run-All -ExeDir publish` **292 항목 모두 통과**(+5 — `Test-NpuSwitch` 5) 기본 장치 등)
 
 ## 배포 폴더의 모델
 
@@ -23,7 +27,8 @@
   `publish\best.yolo26s-0917.onnx` · `best.yolo26s-0917.npu.onnx` 로 이름을 바꿔 옆에 두었다(앱은 `best.onnx`·`best.npu.onnx` 만 읽는다. `Test-NpuSwitch` 의 '다른 모델의 짝'이 이것을 쓴다).
   2026-11-08 루트를 8클래스 YOLO26m(`AB56CED7…`)으로 바꾸고 같은 날 사용자 승인("배포하기")으로 배포 폴더도 같은 모델·짝(`546567CB…` — 루트 짝과 바이트까지 같다)으로 바꿨다.
   그 전 7클래스 YOLO26m(11-05, `94A26C12…`)과 짝(`BD18D32C…`)은 `publish\best.yolo26m-1105.onnx` · `best.yolo26m-1105.npu.onnx` 로 이름을 바꿔 보관했다.
-  2026-12-06 루트는 10클래스 YOLO26m 1280×736(`A828ADCA…`)으로 바꿨고 **배포 폴더는 8클래스 640×384(`AB56CED7…`) 그대로**다(배포 폴더 모델은 사용자 몫 — 아래 '앱용 ONNX 내보내기')
+  2026-12-06 루트를 10클래스 YOLO26m 1280×736(`A828ADCA…`)으로 바꾸고 같은 날 사용자 승인("배포하기")으로 배포 폴더도 같은 모델·짝(NPU `70E5D956…` · FP16 `CFEDE35C…` — 루트 짝과 바이트까지 같다)으로 바꿨다.
+  그 전 8클래스 YOLO26m 640×384(11-08, `AB56CED7…`)와 짝 둘(NPU `546567CB…` · FP16 `D7D760DC…`)은 `publish\best.yolo26m-1108.onnx` · `.npu.onnx` · `.fp16.onnx` 로 이름을 바꿔 보관했다
   **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목에 보이고(아래),
   아니면 파일 끝의 Ultralytics 메타데이터를 읽는다:
   `uv run --no-project --python 3.12 python -c "import re,sys;f=open(sys.argv[1],'rb');f.seek(-65536,2);t=f.read().decode('utf-8','ignore');[print(k,'=',v.strip()[:80]) for k,v in re.findall(r'(description|names|date|imgsz)\x12.?([^\x00-\x08\x0e-\x1f]+)',t)]" publish/best.onnx`
