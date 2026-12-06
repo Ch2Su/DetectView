@@ -39,7 +39,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 ```
 
 - 프로젝트 파일(`DetectView.csproj`)을 꼭 지정한다. 생략하면 폴더의 `.slnx` 가 잡혀 `NETSDK1194`(솔루션 + `--output`) 경고가 난다
-- 결과: `DetectView.exe` 한 파일 126.6 MB(132,731,402 바이트 — 12-01 셋째 리뷰 반영판 `77751ba`. 판별 배포 이력은 docs/build-deploy.md). 테스트 영상(`test*.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
+- 결과: `DetectView.exe` 한 파일 140.2 MB(147,026,775 바이트 — 12-06 OpenCvSharp5 · AV1 하드웨어 디코딩판 `819b247`. 그 전 `77751ba` 는 132,731,402 — OpenCV 5 네이티브가 커졌다. 판별 배포 이력은 docs/build-deploy.md). 테스트 영상(`test*.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
 - publish 뒤에는 배포본으로 UI 테스트를 돌린다: `pwsh tests\ui\Run-All.ps1 -ExeDir publish`
 - **`publish\best.onnx` 는 루트의 것과 다를 수 있고, 사용자가 수시로 바꾼다. 건드리지 말 것** (바꾼 경과와 옆에 보관한 옛 모델 이름은 docs/build-deploy.md — 11-08 부터는 루트와 같은 8클래스 YOLO26m 이다).
   **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목에 보이고, 아니면 파일 끝의 Ultralytics 메타데이터를 읽는다(한 줄 명령은 docs/build-deploy.md)
@@ -114,9 +114,13 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
 - 이전 조합(`Microsoft.ML.OnnxRuntime.DirectML`/`.Managed`/`ExcludeAssets` 세 줄, `onnxruntime.dll` 16.4 MB 검증)은 `main` 기록에 있다.
   그때의 교훈은 그대로다: 코드에서 쓰지도 않던 `YoloSharp` 6.1.0 이 `Microsoft.ML.OnnxRuntime >= 1.23.2` 를 끌어와 CPU판으로 되돌려놨었다. **ONNX 관련 패키지를 추가할 때 이 충돌을 먼저 의심할 것.**
 - 미사용 패키지(`Compunet.ScreenCapture`, `SixLabors.ImageSharp`, `OpenCvSharp4.Extensions`/`.WpfExtensions`/`.Windows`)는 2026-09-11 제거했다. `Vortice.Direct3D11` 은 DXGI 캡처용으로 추가(`Vortice.DXGI` 와 같은 3.8.3 으로 맞출 것).
-- OpenCvSharp 두 패키지(관리 `OpenCvSharp4`·네이티브 `OpenCvSharp4.runtime.win`)는 **같은 날짜 판**이어야 한다. 판은 저장소 루트 **`Directory.Build.props` 의 `OpenCvSharpVersion` 한 곳**이고,
-  본 앱과 실험 프로젝트 다섯(NpuBench·TrackerCheck·RfDetrBench·RuntimeParity/Old·WinML)의 두 `PackageReference` 가 모두 그 값을 쓴다. 지금 판은 4.13.0.**20260302**(두 nuspec 이 같은 원본 커밋 shimat/opencvsharp `4f66185` 을 가리키는 짝).
-  (초기 커밋부터 두 판이 어긋나 있던 경과와 맞춘 뒤의 검증은 docs/runtime.md 'OpenCvSharp 판')
+- OpenCvSharp 두 패키지(관리 `OpenCvSharp5`·네이티브 `OpenCvSharp5.runtime.win`)는 **같은 날짜 판**이어야 한다. 판은 저장소 루트 **`Directory.Build.props` 의 `OpenCvSharpVersion` 한 곳**이고,
+  본 앱과 실험 프로젝트 다섯(NpuBench·TrackerCheck·RfDetrBench·RuntimeParity/Old·WinML)의 두 `PackageReference` 가 모두 그 값을 쓴다. 지금 판은 **5.1.0.20261125**(두 nuspec 이 같은 원본 커밋 shimat/opencvsharp `579d40f` 을 가리키는 짝 —
+  2026-12-06 `OpenCvSharp4` 4.13.0.20260302 에서 올렸다: AV1 하드웨어 디코딩 때문, 사용자 결정. 4.x 의 `OpenCvSharp4` 패키지를 다시 섞지 말 것).
+  (4.13 때 두 판이 어긋나 있던 경과, 5.1 로 올리며 바뀐 API·달라진 것·검증은 docs/runtime.md 'OpenCvSharp 판')
+  **OpenCV 5 에서 결과가 달라진 함수**(12-06 실측): `PutText`(글꼴 엔진이 바뀌어 글자 모양이 다르다)·`WarpAffine`(정수 이동이 아닌 변환)·`FindHomography`(행렬이 소수 6~8째 자리에서 다르다 — 인라이어 수는 같다)·
+  `AddWeighted` 일부. 앱은 `FindHomography` 만 쓴다(문턱 바로 옆 판정이 갈릴 수 있다 — 셀프 테스트 ⑬ 25 가 둘째 움직임을 2초 늦게 잡는다). 앱이 쓰는 나머지(흑백 변환·축소·ORB·SIFT·매칭·JPEG)는 4.13 과 비트까지 같고,
+  셀프 테스트의 합성 글자는 4.13 이 그린 대로 구운 도장을 찍는다(`experiments/TrackerCheck/TextStamps.cs` — 장면에 글자를 새로 그릴 땐 `PutText` 대신 도장을 굽는다). 디코딩·시크는 test1~5 · VFR 표본 셋이 4.13 과 같고 test6(1620×1080)만 화소가 조금 다르다(시각·시크는 같다)
   **판은 `Directory.Build.props` 에서만 바꾼다** — `dotnet add package` 로 한쪽만 올리면 그 줄의 `$(OpenCvSharpVersion)` 이 숫자로 덮여 다시 어긋난다(속성이 비면 복원이 NU1015 로 멈춘다).
   바꿀 땐 ① NuGet 에 그 날짜의 runtime.win 이 있는지 먼저 보고 ② 네이티브가 바뀌면 아래 "파일 재생 · 시크"의 OpenCV 동작·검출 결과(RuntimeParity)·UI 테스트를 다시 본다.
   `Directory.Build.props` 는 MSBuild 가 위로 올라가며 처음 찾은 하나만 읽어서 `.claude\worktrees\` 의 빌드(예전엔 `old\*.csproj` 도)도 가져간다 — 지금은 속성 하나라 무해하지만 타깃을 넣으면 그 빌드들에도 걸린다
@@ -178,6 +182,9 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   건너뛰면 화면과 [정밀 분석]의 대상은 옛 프레임, 시각 표시만 새 위치였다). 그 한 장도 검출한 프레임과 **같은 길**(시크 뒤 정리·화면 식별·뷰/구역/유고 표시)로 내보내고
   추적기·감지기에만 넣지 않는다(`detectFailWhy` — 2026-12-01 리뷰 1번: 그림만 따로 보내면 'V1 · 1개'·구역·'⚠ 유고 후보'·구역 편집이 옮기기 전 화면 것으로 남아 다른 화면을 보며 그린 구역이 옛 뷰에 저장될 수 있었다)
 - 디코딩 버퍼는 `_lastFrame` 과 맞바꿔 재사용한다(매 프레임 `Clone()` 금지), `BitmapSource.Create` 는 `IntPtr` 오버로드
+- 파일은 **`OpenFileCapture` 로만** 연다(열기 · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기 — 2026-12-06): AV1 이면 하드웨어 디코딩(D3D11), 다른 코덱은 소프트웨어 그대로다
+  (1080p60 AV1 녹화가 소프트웨어 디코딩 25~30 ms/프레임이라 0.4~0.65배속으로 돌았다 — 재생 루프는 프레임을 건너뛰지 않아 처리가 늦으면 그만큼 느리게 돈다. docs/playback.md 'AV1').
+  다른 코덱까지 하드웨어로 넓히지 말 것(작은 H.264 는 하드웨어가 오히려 느리고 — test4 1.4 → 2.2 ms — 화소가 평균 1단계쯤 달라져 검출을 지난 실측과 견줄 수 없게 된다). 어댑터를 고르는 `HwDevice` 는 `VideoAccelerationType.D3D11` 과만 쓴다(`Any` 와 주면 안 열린다 — 둘째 GPU 로 디코딩하면 더 느렸다)
 
 ## 도메인 지식 — 화면 HUD
 
@@ -396,9 +403,9 @@ pwsh tests/ui/Run-All.ps1
 - UIA 루트는 **`Start-DetectView` 가 돌려준 프로세스의 `.Root`** 를 쓴다 — WPF 트리가 붙을 때까지 기다려 확인한 바로 그 루트다(`Wait-AppRoot`). `$AE::FromHandle` 로 다시 잡지 말 것:
   창이 뜬 직후에 잡은 루트는 WPF 요소가 안 보이는 Win32 프록시일 수 있고 그 루트로는 끝까지 못 찾는다(2026-11-17 데스크탑 — docs/testing.md).
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`(난 곳을 붙인다)
-- 마지막 전체 통과: 2026-12-01 밤 늦게, 데스크탑 — 셋째 리뷰의 코드 두 항목을 고친 뒤 화면 제안 가운데 사용자가 시안에서 고른 것(끝난 행 · 후보 라벨 · 후보 행 바탕 · 다시 보기 · 0건 까닭 · 0.1초)을 넣은 판 Debug `Run-All` 353 항목 모두 통과
-  (`Test-ScreenHud` 는 화면에 물체가 없어 몇 개가 [INFO]). `TrackerCheck selftest` 는 11-29 새벽 141 통과(그 뒤 추적기·감지기는 안 바뀜). 배포본 `publish` 도 이 판으로 새로 만들었다(`77751ba` — `Run-All -ExeDir publish` 288 통과, docs/build-deploy.md).
-  `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(그날 한 번 — 다시 돌리면 통과). 자세한 기록과 그 전 기록(노트북 포함)은 docs/testing.md
+- 마지막 전체 통과: 2026-12-06 밤, 데스크탑 — OpenCvSharp5 5.1 로 올리고 AV1 을 하드웨어 디코딩으로 여는 판 Debug `Run-All` 353 항목 모두 통과. `TrackerCheck selftest` 도 모두 통과
+  (4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치만 다르다), RuntimeParity 검출 CSV 는 4.13 과 바이트까지 같다. 배포본 `publish` 도 이 판으로 바꿨다(`819b247` — `Run-All -ExeDir publish` 287 통과 · `Test-Roi` 의 포커스 검사 1건은 다시 돌려 통과, docs/build-deploy.md).
+  `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(12-01·12-06 한 번씩 — 다시 돌리면 통과). 자세한 기록과 그 전 기록(노트북 포함)은 docs/testing.md
 - 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다
   (2026-11-29 새벽 — 둘째 리뷰 반영판의 `Run-All` 에서 10건, 고치기 전 커밋을 따로 빌드해 돌려도 같게 모자랐다. 같은 날 오전 같은 판의 배포본 `Run-All -ExeDir publish` 에선 모두 통과). 표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다
 
