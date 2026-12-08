@@ -153,7 +153,14 @@ internal static class ViewsCheck
         int cnt = reg.Count;
         using var flat = new Mat(720, 1280, MatType.CV_8UC3, new Scalar(120, 120, 120));
         using var grad = new Mat(720, 1280, MatType.CV_8UC3);
-        for (int y = 0; y < 720; y++) grad.Row(y).SetTo(new Scalar(40 + y / 6, 40 + y / 6, 40 + y / 6));
+        // 줄마다 grad.Row(y) 로 채우면 해제하지 않는 행 Mat 이 720개 생긴다(OpenCvSharp5 분석기 OCVS003·OCVS004) —
+        // 행 접근자로 같은 값(세 채널 모두 40 + y/6 — 40~159)을 채운다
+        var gradRows = grad.AsRows<Vec3b>();
+        for (int y = 0; y < gradRows.Count; y++)
+        {
+            byte v = (byte)(40 + y / 6);
+            gradRows[y].Fill(new Vec3b(v, v, v));
+        }
         var idFlat = reg.Identify(flat);
         var idGrad = reg.Identify(grad);
         check(idFlat.Outcome == ViewOutcome.Unknown && idGrad.Outcome == ViewOutcome.Unknown && reg.Count == cnt,
