@@ -24,7 +24,7 @@ Windows 그래픽 설정(`HKCU\…\UserGpuPreferences`)은 exe 경로별이라 �
   **이 문서·`docs/`·메모에서 2026-11-17 전의 '이 PC'·성능 실측·GPU 이름·`E:\` 경로는 모두 노트북 것이다** — 데스크탑에서 잰 값과 섞어 견주지 말 것(날짜가 붙은 옛 기록은 그때 사실이라 고치지 않는다)
 - 데스크탑에선 확인할 수 없는 것: 하이브리드 GPU·DXGI 어댑터 함정("화면 HUD"), NPU(장치 목록에서 막히고 `Test-NpuSwitch` 의 NPU 쪽은 [INFO] 로 건너뛴다 — NPU 실패 경로 셋은
   툴팁 사유만 본다. 항목은 VitisAI 가 없어 어차피 막혀 있다). 그 코드·규칙은 그대로 둔다 — 그 영역을 고치면 검증이 비는 걸 알린다
-- 데스크탑에 옮기지 않은 것: 라벨링 도구(`E:\local_auto_labeling`) · 옛 worktree(Ollama 모델은 이 PC 에서 새로 받았다 — 사용자 환경 변수 `OLLAMA_MODELS` = `E:\ollama\models`, 12-05 확인). `old-history` 태그 · `pre-push` 훅 · 로컬 브랜치는 같이 왔다
+- 데스크탑에 옮기지 않은 것: 옛 worktree(라벨링 도구는 2026-12-06 무렵 `C:\local_auto_labeling` 으로 옮겨 왔다 — 데스크탑 WSL 에 그 학습 환경·데이터셋도 있다. Ollama 모델은 이 PC 에서 새로 받았다 — 사용자 환경 변수 `OLLAMA_MODELS` = `E:\ollama\models`, 12-05 확인). `old-history` 태그 · `pre-push` 훅 · 로컬 브랜치는 같이 왔다
 - 전역 Claude 설정(`~/.claude/settings.json` — graft 훅·자동 모드)은 아직 켜지 않았다(`settings.json.from-laptop` 으로만 있다 — 켜는 건 사용자). 그동안 `graft/` 의 `.md` 카드는
   갱신되지 않는다(아래 '코드 인덱스' — 데스크탑에선 2026-11-11 노트북 빌드 그대로). graft 도구(ask·grep·callers·skeleton)는 쿼리마다 그래프를 새로 읽으니 그것만 믿는다
 - .NET SDK 가 10.0.404 · 11.0.100 둘이고 `global.json` 이 없어 빌드는 SDK 11 로 돈다(TFM 은 그대로 net10.0). 이전 경과·그날 검증은 docs/testing.md 의 2026-11-17 기록
@@ -317,7 +317,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — RF-DETR 검토 (2026-11-04~06 — 3단계: 사용자가 YOLO26m 640×384 를 골라 루트 모델을 바꿨다)
 
 수치·경과(단계별 AP · 16:9 비교 · 2026-11-08 8클래스 교체)는 [docs/rf-detr.md](docs/rf-detr.md)와 `experiments/RfDetrBench/README.md` — **모델을 바꾸거나 AP 를 견주기 전에 읽는다**(이 절에 있던 요약은 2026-11-21 그 문서 끝으로 글자 그대로 옮겼다). 꼭 알 것:
-- 학습·평가 데이터는 WSL 백업 `/home/chisu/datasets_backup/visible_2026-11-04` 를 쓴다(원본은 라벨링 도구의 'WSL 학습' 버튼이 덮어쓴다) — **노트북의 WSL 에만 있다**(2026-11-17 현재 — 데스크탑에서 평가하려면 먼저 옮긴다)
+- 학습·평가 데이터는 WSL 백업 `/home/chisu/datasets_backup/visible_2026-11-04` 를 쓴다(원본은 라벨링 도구의 'WSL 학습' 버튼이 덮어쓴다) — **노트북의 WSL 에만 있다**(2026-12-08 확인: 데스크탑 WSL 엔 라벨링 도구의 데이터셋은 있어도 이 백업은 없다 — 데스크탑에서 평가하려면 먼저 옮긴다)
 
 ## 도메인 지식 — 추론 장치: NPU · TensorRT (왼쪽 패널 "추론 장치"에서 GPU / TensorRT / NPU 선택)
 
