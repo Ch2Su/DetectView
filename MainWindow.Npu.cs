@@ -512,8 +512,8 @@ namespace DetectView
             return null;
         }
 
-        // 캐시 키의 ORT 버전: 이 프로세스에 올라온 onnxruntime.dll 의 파일 버전 (Windows ML 2.4.89 는 1.27.20260711.1.7b7c0e2 — 빌드 날짜·커밋).
-        // GetVersionString() 은 의미 버전("1.27.1")뿐이라 Windows ML 패키지가 같은 번호로 다시 빌드한 ORT 를 넣으면 키가 그대로였다.
+        // 캐시 키의 ORT 버전: 이 프로세스에 올라온 onnxruntime.dll 의 파일 버전 (Windows ML 2.6.93 은 1.30.1.20261030.2.1ef9e54, 그 전 2.4.89 는 1.27.20260711.1.7b7c0e2 — 빌드 날짜·커밋).
+        // GetVersionString() 은 의미 버전(2.4.89 때 "1.27.1")뿐이라 Windows ML 패키지가 같은 번호로 다시 빌드한 ORT 를 넣으면 키가 그대로였다.
         // 파일 경로가 아니라 올라온 모듈에서 찾는다 — 단일 파일 배포본은 onnxruntime.dll 을 임시 폴더(%TEMP%\.net\DetectView\…)에 풀어 올린다.
         // 이름이 같은 다른 ORT 가 올라와도 섞이지 않게(이 PC 엔 Windows 구성 요소용 System32\onnxruntime.dll 1.17 이 있다) 의미 버전과
         // 앞 두 자리가 맞는 것만 본다. 못 찾거나 읽다 실패하면 의미 버전, 그것도 실패하면 null → 키 그 자리가 'unknown' 이 되고

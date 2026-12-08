@@ -92,5 +92,5 @@
 | `docs/` · `CLAUDE.md` | 영역별 자세한 문서(세션마다 자동으로 읽히지 않는다 — 목록은 CLAUDE.md '자세한 문서')와 세션마다 읽히는 규칙·함정 |
 | `README.md` | GitHub 첫 화면. 스크린샷은 영상 사용 권리를 확인하지 못해 뺐다 — 다시 넣으려면 권리가 분명한 영상으로 |
 | `LICENSE` · `THIRD-PARTY-NOTICES.md` | 저장소 라이선스 GNU AGPL-3.0(들어 있는 `best.onnx` 가 Ultralytics YOLO26 파인튜닝이라 프로젝트 전체에 AGPL-3.0 이 요구된다)과 남의 저작물 고지(모델 AGPL-3.0·`WindowsMlExecutionProvider.cs` 의 바탕 YoloDotNet MIT) |
-| `.gitattributes` · `.editorconfig` · `.gitignore` · `.ignore` · `.claude/settings.json` | 줄 끝 LF 고정 · PowerShell 스크립트 UTF-8 BOM · git 에 올리지 않는 것 · ripgrep 검색 범위 · 이 저장소의 Claude Code 설정(허용 명령) |
+| `.gitattributes` · `.editorconfig` · `.gitignore` · `.claude/settings.json` | 줄 끝 LF 고정 · PowerShell 스크립트 UTF-8 BOM · git 에 올리지 않는 것 · 이 저장소의 Claude Code 설정(허용 명령) |
 | `publish/` | git 에 없는 배포 폴더 — `DetectView.exe` + 모델(docs/build-deploy.md)과 테스트 영상 `test*.mp4`(docs/testing.md '테스트 영상 내용') |

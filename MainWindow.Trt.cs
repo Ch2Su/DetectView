@@ -13,9 +13,11 @@ namespace DetectView
     /// 추론 장치 TensorRT — 같은 NVIDIA GPU 를 DirectML 대신 NVIDIA TensorRT for RTX 로 쓴다 (2026-11-08).
     /// Windows ML EP 카탈로그에 NPU 의 VitisAI 처럼 들어오는 NvTensorRTRTXExecutionProvider 라 새 NuGet 이 없다(CLAUDE.md '절대 건드리면 안 되는 것들' 1번).
     /// 길은 NPU 와 같다(MainWindow.Npu.cs 의 장치 전환): ① FP16 짝 모델 확인(best.fp16.onnx — tools/Make-Fp16Model.ps1) →
-    /// ② EP 준비·등록과 엔진 커널 캐시 확인 → ③ 세션 생성(= 엔진 만들기 — 처음 약 10초, 캐시가 있으면 수 초). 모두 스레드 풀에서.
-    /// TensorRT for RTX 는 모델에 적힌 정밀도대로 돈다 — FP32 원본 그대로면 1.5배, FP16 짝이면 약 3.5배 빠르다
-    /// (session.Run 10.0 → 6.6 · 2.8 ms, 검출은 DirectML 대비 99.6% / 99.9% — experiments/NpuBench README 결과 6). 그래서 짝으로 돈다.
+    /// ② EP 준비·등록과 엔진 커널 캐시 확인 → ③ 세션 생성(= 엔진 만들기). 모두 스레드 풀에서.
+    /// 앱을 켜서 TensorRT 로 바뀌기까지 처음 약 9초, 캐시가 있으면 약 5초(데스크탑 · 1280×736, 2026-12-08 — docs/npu.md).
+    /// TensorRT for RTX 는 모델에 적힌 정밀도대로 돈다 — FP32 원본 그대로면 약 1.6배, FP16 짝이면 약 3.4배 빠르다
+    /// (데스크탑 · 1280×736: session.Run 20.6 → 12.9 · 6.1 ms, 검출은 DirectML 대비 99.8% / 99.8% — experiments/NpuBench README 결과 6b.
+    /// 노트북 · 640×384 때는 10.0 → 6.6 · 2.8 ms — 결과 6). 그래서 짝으로 돈다.
     /// 대가: session.Run 동안 그 스레드가 GPU 를 기다리며 돈다(1회당 CPU 시간 ≈ 추론 시간 — DirectML 은 1 ms 안팎) ·
     /// 처음 엔진 만들기 · 짝 파일(41 MB, DirectML 로는 못 연다) · NVIDIA RTX(Ampere 이후)에서만 EP 가 나온다.
     /// 같은 입력이면 출력이 비트까지 같다(세션 안 — NpuBench) — HUD 의 '결과가 같으면 다시 그리지 않음'(BoxLayer.LooksSame)이 그대로 된다

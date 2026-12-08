@@ -16,7 +16,7 @@ namespace DetectView
     /// <summary>
     /// Windows ML 에 들어 있는 ONNX Runtime 으로 도는 YoloDotNet 실행 공급자.
     /// 패키지 YoloDotNet.ExecutionProvider.DirectML 은 Microsoft.ML.OnnxRuntime.DirectML 1.23 에 묶여 있는데,
-    /// Windows ML 은 같은 이름·같은 서명의 Microsoft.ML.OnnxRuntime(버전 0.0.0.0)과 onnxruntime.dll(1.27)을 가져와
+    /// Windows ML 은 같은 이름·같은 서명의 Microsoft.ML.OnnxRuntime(버전 0.0.0.0)과 onnxruntime.dll(지금 1.30)을 가져와
     /// 한 프로세스에 둘 수 없다 → 같은 일을 하는 공급자를 직접 둔다.
     /// GPU 는 Windows ML 에 들어 있는 DirectML 을 쓴다 (EP 카탈로그에서 내려받을 필요 없음).
     /// YoloDotNet 의 ParseOnnx 는 세션을 리플렉션으로 읽으므로(InputMetadata 등 속성 이름만 맞으면 됨) 그대로 쓸 수 있다.

@@ -66,7 +66,7 @@
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="YoloDotNet" Version="4.2.0" />
 
-    <!-- ONNX Runtime 은 Windows ML 것 하나만 쓴다 (onnxruntime 1.27 + DirectML 포함, 나중에 NPU EP 도 같은 런타임에 붙는다).
+    <!-- ONNX Runtime 은 Windows ML 것 하나만 쓴다 (onnxruntime 1.30 + DirectML 포함 — NPU·TensorRT EP 도 같은 런타임에 붙는다).
          Microsoft.ML.OnnxRuntime.* 나 YoloDotNet.ExecutionProvider.* 패키지를 다시 넣지 말 것 — 같은 이름의
          Microsoft.ML.OnnxRuntime 어셈블리·onnxruntime.dll 이 겹친다. 실행 공급자는 WindowsMlExecutionProvider.cs -->
     <PackageReference Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />

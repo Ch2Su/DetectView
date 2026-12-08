@@ -34,7 +34,7 @@ string[] TargetClasses = ["person", "car", "motorcycle", "truck", "bus", "scoote
 // 테스트 영상은 gitignore 대상이라 워크트리에는 없다 — 원래 저장소의 배포 폴더에서 읽는다
 // 영상 폴더는 RepoPaths.VideoDir (저장소 루트의 publish — 절대 경로를 박지 않는다)
 
-// 뷰 구간(ms). test4 는 10.5~11.4초·20.5~21.2초에 카메라가 돌아간다 (CLAUDE.md "테스트 영상 내용").
+// 뷰 구간(ms). test4 는 10.5~11.4초·20.5~21.2초에 카메라가 돌아간다 (docs/testing.md '테스트 영상 내용').
 // 전환 감지는 나중 단계라, 여기선 알려진 구간에서 Reset() 하고 그동안은 추적기에 넣지 않는다 (전환 감지기가 할 일을 흉내)
 var videos = new (string Name, (double From, double To)[] Views)[]
 {

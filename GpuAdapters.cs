@@ -105,7 +105,7 @@ namespace DetectView
         // 후보 셋을 이 PC(AMD Radeon 840M 내장 + RTX 5060 Laptop, 하이브리드)에서 콘솔로 재 봤다 (2026-10-31). 답은 셋 다 AMD 내장 · NVIDIA 외장:
         //  - DXCore IsIntegrated: 장치를 만들지 않아 GPU 드라이버 DLL 이 올라오지 않고(dxcore.dll 은 dxgi.dll 이 이미 올려 둔다), 싸다 —
         //    이 판정 전체가 옛 VRAM 판정보다 첫 호출 약 8 ms(JIT 포함), 그 뒤 약 2 ms 더 든다.
-        //    Windows ML(ONNX Runtime 1.27)의 장치 탐색도 'Discrete' 메타데이터로 같은 답(AMD 0 · NVIDIA 1)을 낸다
+        //    Windows ML 의 장치 탐색도(ONNX Runtime 1.27 때 노트북에서 확인) 'Discrete' 메타데이터로 같은 답(AMD 0 · NVIDIA 1)을 낸다
         //  - D3D11 OPTIONS2 의 UnifiedMemoryArchitecture: 어댑터마다 D3D11 장치를 만들어야 해서 NVIDIA 280~480 ms · AMD 65~117 ms —
         //    시작과 NPU→GPU 되돌리기 때마다 내기엔 비싸다
         //  - D3DKMT 어댑터 종류(KMTQAITYPE_ADAPTERTYPE)의 HybridIntegrated/HybridDiscrete: 비용은 거의 0 이지만 WDDM '하이브리드 짝' 표시라

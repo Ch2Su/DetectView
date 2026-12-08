@@ -82,7 +82,7 @@ namespace DetectView
     /// VLM 에 보내는 질문·스키마·옵션과 답 읽기 (WPF·OpenCV 없음 — 실험 도구가 소스로 링크한다).
     /// **실험(experiments/VlmCheck/run_vlm.py 의 4차 — SYSTEM4 · make_schema4 · OPTIONS, 3배 크롭 D3)과 글자 하나까지 같게 둔다.**
     /// 실험 결과(단서가 쓸 만하다 — 출동 차량·경광등·차로 위 사람 / 신호·앞 줄·주차)는 이 질문에 대한 것이다.
-    /// 바꾸면 VlmCheck 로 다시 재고 `TrackerCheck vlm` + `check_app_request.py` 로 둘이 같은지 본다
+    /// 바꾸면 VlmCheck 로 다시 재고 `TrackerCheck vlm` + `check_app_parity.py` 로 둘이 같은지 본다
     /// </summary>
     internal static class VlmPrompt
     {
@@ -290,7 +290,7 @@ namespace DetectView
         private static readonly HttpClient s_http = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) })
         {
             BaseAddress = new Uri(Address),
-            Timeout = Timeout.InfiniteTimeSpan,   // 시간 제한은 부르는 쪽 토큰으로 (첫 호출은 모델 올리기까지 6~8초)
+            Timeout = Timeout.InfiniteTimeSpan,   // 시간 제한은 부르는 쪽 토큰으로 (첫 호출은 모델 올리기까지 6~8초 — 노트북 실측, 데스크탑은 올리기 4초 + 첫 호출 2.5초)
         };
 
         public string Model => VlmPrompt.Model;

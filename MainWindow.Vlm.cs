@@ -34,8 +34,8 @@ namespace DetectView
     /// </summary>
     public partial class MainWindow
     {
-        private const int VlmQueueSize = 4;                                       // 한 번에 3~4초라 후보가 한꺼번에 몰릴 때만 찬다
-        private static readonly TimeSpan VlmCallTimeout = TimeSpan.FromSeconds(60);   // 첫 호출은 모델 올리기까지 6~8초, GPU 를 나눠 쓰면 3.4~4.3초
+        private const int VlmQueueSize = 4;                                       // 한 번에 2~4초(데스크탑 약 2초 · 노트북 3~4초)라 후보가 한꺼번에 몰릴 때만 찬다
+        private static readonly TimeSpan VlmCallTimeout = TimeSpan.FromSeconds(60);   // 노트북 실측: 첫 호출은 모델 올리기까지 6~8초, GPU 를 나눠 쓰면 3.4~4.3초 (데스크탑: 올리기 4초 + 첫 호출 2.5초)
 
         private IVlmClient? _vlmClient;
         private volatile Channel<VlmJob>? _vlmQueue;   // 처음 켤 때 만든다 (루프가 읽는다)
