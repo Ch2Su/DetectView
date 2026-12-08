@@ -1,74 +1,90 @@
-# 빌드 · 배포 — 이력과 실측
+# 빌드 · 배포
 
-> CLAUDE.md 에서 옮긴 글이다(2026-11-10 — 세션마다 읽히지 않게 내용은 글자 그대로 옮기고, CLAUDE.md 에는 규칙·금지 사항과 가리키는 줄만 남겼다).
-> 본문의 '위'·'아래'·'○번'·'○○ 절'이 가리키는 곳은 이 문서나 CLAUDE.md, 또는 다른 `docs/` 문서다 — CLAUDE.md 의 '자세한 문서' 표에서 찾는다(예: '아래 3번' = CLAUDE.md '절대 건드리면 안 되는 것들' 3번). 새로 알게 된 실측·경과는 여기에 더한다.
+> 배포하거나 모델을 바꾸기 전에 읽는다. 꼭 지킬 규칙은 CLAUDE.md '빌드 · 배포'에 있고, 여기는 절차·지금 상태·근거 숫자다. 실측은 따로 적지 않으면 데스크탑(RTX 5060 Ti) 것이다.
+> 2026-12-08 최근 판 기준으로 줄였다 — 그 전 배포 이력(2026-10-24~11-29)과 모델을 바꾼 경과는 git 기록(`75780b9` 의 이 파일).
 
-## 배포 이력
+## 배포 절차
 
-- 결과: `DetectView.exe` 126.4 MB (2026-10-24, Windows ML 런타임. 이전 DirectML 1.23 은 119.4 MB. 2026-10-30·10-31·11-01 다시 배포도 같은 크기 — 11-01 은 세 번: 이슈 수정판 `53db7ed`, 화면 개편판 `c274575`, 클래스별 검출 수 범례판 `fb06cf9` · 11-02 추적기 연결·라벨/꺾쇠·상태바판 `3939f40` · 11-03 관심 구역·화면 전환 감지·구역 이벤트 로그·유고 규칙·화면 식별판 `10f7b31` · 같은 날 폴더 이전·이름 정리판 — 위 '이름' · 11-05 YOLO 쌍선형 레터박스·NPU 짝 재보정판 `f863585` · 11-06 YOLO26m 640×384 판 `a378a58` — 이때는 사용자 승인으로 배포 폴더 모델도 바꿨다, 아래 · 11-07 VLM 설명판 `4c05f5f` 132,590,495 바이트 — exe 만 옮김 · 11-08 8클래스 모델판 `79a041a` 132,590,524 바이트 — 이때도 사용자 승인으로 배포 폴더 모델을 바꿨다, 아래 · 같은 날 TensorRT 판 `b8d4ee0` 132,596,048 바이트 — 배포 폴더에 FP16 짝 `best.fp16.onnx` 를 더함 · 11-21 자세 지켜보기판 `2f62426` 132,712,868 바이트 — 데스크탑·SDK 11.0.100 으로 만든 첫 배포,
-  루트 `best.onnx`(11-08 14:51)가 배포 폴더 것(13:50 — 내용은 같음, MD5 `AB56CED7…`)보다 새로워 임시 폴더로 만들고 exe 만 옮김, `Run-All -ExeDir publish` 263 항목 통과 · 11-25 자세 지켜보기 고침판 `d52de03`(앱 코드는 `16f8d3d` 와 같음) 132,724,932 바이트 —
-  같은 까닭으로 임시 폴더로 만들고 exe 만 옮김, `Run-All -ExeDir publish` 271 항목 통과 — 11-21 보다 `Test-ScreenHud` 가 8 많은 것은 화면에 검출할 물체가 있어 [INFO] 로 건너뛴 항목이 없어서 · 11-26 Gemini 리뷰 반영판 `81e6348`(앱 코드는 `6c67588` 과 같음) 132,726,391 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김, `Run-All -ExeDir publish` 269 항목 통과(`Test-ScreenHud` 는 화면에 물체가 없어 [INFO] 로 건너뛴 항목이 있다. 첫 실행에서 `Test-Roi` 의 실제 마우스 끌기 단계가 3건 실패 — 그 파일만 다시 돌려 33 항목 모두 통과) · 11-28 ChatGPT 리뷰 반영판 `74a0810` 132,727,819 바이트 —
-  같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 279 항목 통과(+10 은 `Test-VfrPlayback` 의 새 VFR mp4 검사, `Test-FileDetectFault` 는 결함 주입이 Debug 전용이라 [INFO] 로 건너뜀) · 11-29 GPT-6.2 Astra 리뷰 반영판 `e4a1a93` 132,728,702 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 280 항목 통과(+1 은 `Test-Incident` 의 [비우기] 검사) · 12-01 셋째 리뷰 반영판 `77751ba`(코드 두 항목 + 사용자가 시안에서 고른 화면 개선 — 끝난 행 · 후보 라벨 · 후보 행 바탕 · 다시 보기 · 0건 까닭 · 0.1초)
-  132,731,402 바이트 — 같은 까닭으로 임시 폴더로 만들고 exe 만 옮김(옛 exe 는 스크래치에 보관), `Run-All -ExeDir publish` 288 항목 통과(4분 — +8 은 `Test-Incident` 의 다시 보기 4 · `Test-ZoneEvents` 의 0건 까닭 4) · 배포 폴더 `best.onnx` 는 MD5 `AB56CED7…` 그대로). 테스트 영상(`test1~4.mp4`)은 같은 폴더에 있어도 덮어쓰지 않는다
-- 2026-12-06 밤 **OpenCvSharp5 5.1 · AV1 하드웨어 디코딩판 `819b247`** — `DetectView.exe` **147,026,775 바이트**(140.2 MB. 그 전 132,731,402 — OpenCV 5 네이티브 `OpenCvSharpExtern.dll` 87.7 MB · `opencv_videoio_ffmpeg510_64.dll` 41.2 MB 로 커졌다).
-  같은 까닭(루트 `best.onnx` 가 배포 폴더 것보다 새로움)으로 임시 폴더로 만들고 exe 만 옮겼다(옛 exe 는 보관하지 않았다 — `77751ba` 를 빌드하면 같은 파일). 배포 폴더 `best.onnx` 는 MD5 `AB56CED7…` 그대로.
-  `Run-All -ExeDir publish` 287 통과 · 1 실패(`Test-Roi` 의 '앱 창이 맨 앞' — 실제 마우스를 쓰는 테스트라 실행 중 다른 창이 앞에 왔다) → `Test-Roi` 만 다시 돌려 모두 통과.
-  배포본으로 AV1 1080p60 mkv 둘: 0.92~0.97배속(63~65 FPS) · 0.75~0.79배속(53~59 FPS) — 4.13 판 배포본은 0.50~0.65 · 0.40~0.45 (docs/playback.md 'AV1')
-- 2026-12-06 늦은 밤 **10클래스 1280×736 · TensorRT 기본판 `faf0df0`**(Windows ML 2.6.93 · SkiaSharp 4.159.0 `bdbbff6` 포함) — `DetectView.exe` **148,211,469 바이트**(141.3 MB).
-  사용자 승인("배포하기")으로 배포 폴더 모델도 바꿨다 — 옛 8클래스와 짝 둘은 `best.yolo26m-1108.*` 로 이름을 바꿔 보관하고 루트의 `best.onnx`·`best.npu.onnx`·`best.fp16.onnx` 를 복사(아래 '배포 폴더의 모델').
-  exe 는 임시 폴더로 만들어 옮겼다(옛 `819b247` exe 는 스크래치에 보관). 띄우면 제목이 `… 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)` → 수 초 뒤 `(TensorRT · FP16)`,
-  프로세스 모듈 `onnxruntime.dll` 1.30.1 · `DirectML.dll` 1.15.4. 스마트 앱 컨트롤에 막히지 않았다. `Run-All -ExeDir publish` **292 항목 모두 통과**(+5 — `Test-NpuSwitch` 5) 기본 장치 등)
+```bash
+dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o <출력 폴더>
+```
+
+1. **임시 폴더로 만들어 `DetectView.exe` 만 `publish` 로 옮긴다**(11-21 부터의 배포는 모두 이렇게 했다) — publish 가 `best.onnx` 를 `PreserveNewest` 로 복사해, 루트 것이 더 새로우면(내용이 같아도 · worktree 면 거의 늘) 배포 폴더 모델을 덮어쓴다
+2. 배포 폴더 모델은 사용자가 승인했을 때만 바꾸고, 바꿨으면 짝 둘도 그 폴더에 만든다(짝은 publish 에 복사되지 않는다 — docs/npu.md '짝 모델 만들기')
+3. 띄워서 창 제목(모델·장치)을 본다 — `(DirectML)` 로 떴다가 TensorRT 를 쓸 수 있으면 수 초 뒤 `(TensorRT · FP16)`. 프로세스 모듈은 `onnxruntime.dll` 1.30.1 · `DirectML.dll` 1.15.4
+4. `pwsh tests\ui\Run-All.ps1 -ExeDir publish`. 통과 수는 Debug `Run-All` 보다 적다(결함 주입 검사는 Debug 전용이라 [INFO]). `Test-ScreenHud` 는 화면에 검출할 물체가 없으면 8항목쯤 건너뛰고,
+   `Test-Roi` 는 실제 마우스를 써서 한 단계가 실패할 수 있다(그 파일만 다시 돌린다)
+
+## 배포 이력 (최근 판만)
+
+- **2026-12-06 늦은 밤 — 지금 배포본 `faf0df0`** (10클래스 1280×736 · TensorRT 기본 장치 · Windows ML 2.6.93 · SkiaSharp 4.159.0): `DetectView.exe` **148,211,469 바이트**(141.3 MB).
+  사용자 승인("배포하기")으로 배포 폴더 모델도 바꿨다(아래). `Run-All -ExeDir publish` **292 항목 모두 통과**(+5 — `Test-NpuSwitch` 5) 기본 장치 등). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-06 밤 — `819b247` (OpenCvSharp5 5.1 · AV1 하드웨어 디코딩): 147,026,775 바이트(140.2 MB) — 앞 판 132,731,402 에서 는 것은 OpenCV 5 네이티브(`OpenCvSharpExtern.dll` 87.7 MB · `opencv_videoio_ffmpeg510_64.dll` 41.2 MB)가 커져서다.
+  287 통과 · 1 실패(`Test-Roi` 의 '앱 창이 맨 앞' — 다시 돌려 통과). 배포본으로 AV1 1080p60 mkv 둘: 0.92~0.97 · 0.75~0.79배속 — OpenCV 4.13 이던 앞 판은 0.50~0.65 · 0.40~0.45(8클래스 640×384 모델 때 — docs/playback.md 'AV1')
+- 2026-12-01 — `77751ba` (리뷰 반영 · 유고 후보 다시 보기 등): 132,731,402 바이트. 288 통과
 
 ## 배포 폴더의 모델
 
-- **`publish\best.onnx` 는 루트의 것과 다를 수 있고, 사용자가 수시로 바꾼다** (YOLO26s ↔ YOLO26x(COCO 80클래스),
-  데이터셋이 다른 7클래스 모델 등 — 2026-09-23 한 세션 안에서도 바뀌었다). 건드리지 말 것.
-  2026-11-06 엔 사용자 승인으로 루트와 같은 YOLO26m 640×384(`94A26C12…`)로 바꿨다 — 그 전 YOLO26s(09-17, `87D0E1CB…`)와 그 짝은
-  `publish\best.yolo26s-0917.onnx` · `best.yolo26s-0917.npu.onnx` 로 이름을 바꿔 옆에 두었다(앱은 `best.onnx`·`best.npu.onnx` 만 읽는다. `Test-NpuSwitch` 의 '다른 모델의 짝'이 이것을 쓴다).
-  2026-11-08 루트를 8클래스 YOLO26m(`AB56CED7…`)으로 바꾸고 같은 날 사용자 승인("배포하기")으로 배포 폴더도 같은 모델·짝(`546567CB…` — 루트 짝과 바이트까지 같다)으로 바꿨다.
-  그 전 7클래스 YOLO26m(11-05, `94A26C12…`)과 짝(`BD18D32C…`)은 `publish\best.yolo26m-1105.onnx` · `best.yolo26m-1105.npu.onnx` 로 이름을 바꿔 보관했다.
-  2026-12-06 루트를 10클래스 YOLO26m 1280×736(`A828ADCA…`)으로 바꾸고 같은 날 사용자 승인("배포하기")으로 배포 폴더도 같은 모델·짝(NPU `70E5D956…` · FP16 `CFEDE35C…` — 루트 짝과 바이트까지 같다)으로 바꿨다.
-  그 전 8클래스 YOLO26m 640×384(11-08, `AB56CED7…`)와 짝 둘(NPU `546567CB…` · FP16 `D7D760DC…`)은 `publish\best.yolo26m-1108.onnx` · `.npu.onnx` · `.fp16.onnx` 로 이름을 바꿔 보관했다
-  **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목에 보이고(아래),
-  아니면 파일 끝의 Ultralytics 메타데이터를 읽는다:
+- **`publish\best.onnx` 는 루트의 것과 다를 수 있고 사용자가 수시로 바꾼다 — 건드리지 말 것**(YOLO26s ↔ COCO 80클래스 YOLO26x 등, 한 세션 안에서도 바뀐 적이 있다).
+  사용자 승인을 받아 바꾼 것은 세 번(11-06 · 11-08 · 12-06)이고, 그때마다 앞 모델과 짝을 이름을 바꿔 옆에 보관했다
+- **지금(2026-12-06~ · 12-08 확인)**: 루트와 같은 10클래스 YOLO26m 1280×736 — `best.onnx` MD5 `A828ADCA…` · `best.npu.onnx` `70E5D956…` · `best.fp16.onnx` `CFEDE35C…`(셋 다 루트 것과 바이트까지 같다)
+- 옆에 보관한 옛 모델(앱은 `best.onnx` · `best.npu.onnx` · `best.fp16.onnx` 만 읽는다):
+
+  | 파일 | 모델 | MD5 (원본 · NPU 짝 · FP16 짝) |
+  |---|---|---|
+  | `best.yolo26m-1108.onnx` · `.npu.onnx` · `.fp16.onnx` | 8클래스 YOLO26m 640×384 (11-08 ~ 12-06 배포) | `AB56CED7…` · `546567CB…` · `D7D760DC…` |
+  | `best.yolo26m-1105.onnx` · `.npu.onnx` | 7클래스 YOLO26m 640×384 (11-06 ~ 11-08) | `94A26C12…` · `BD18D32C…` |
+  | `best.yolo26s-0917.onnx` · `.npu.onnx` | YOLO26s 640×640 (09-17 학습 — 11-06 까지) | `87D0E1CB…` · `D889EA23…` |
+
+  `Test-NpuSwitch` 의 '다른 모델의 짝' 검사가 이 가운데 짝이 아닌 `*.onnx` 를 '다른 모델'로 쓴다 — 루트와 배포 폴더가 같은 모델이라 이것들밖에 없다(지우면 그 검사는 건너뛴다)
+- **성능을 재거나 비교하기 전엔 그 순간 어떤 모델인지 확인한다** — 앱이 떠 있으면 창 제목, 아니면 파일 끝의 Ultralytics 메타데이터:
   `uv run --no-project --python 3.12 python -c "import re,sys;f=open(sys.argv[1],'rb');f.seek(-65536,2);t=f.read().decode('utf-8','ignore');[print(k,'=',v.strip()[:80]) for k,v in re.findall(r'(description|names|date|imgsz)\x12.?([^\x00-\x08\x0e-\x1f]+)',t)]" publish/best.onnx`
-  (`imgsz` 가 `[384, 640]` 이면 16:9 영상용 640×384 판 — 같은 가중치의 640×640 판과 이름·날짜가 같을 수 있다. 지금(12-06~) 루트·배포 모델은 `[736, 1280]`)
+  지금 모델은 `imgsz = [736, 1280]` · `date = 2026-12-06T22:15…`. 같은 가중치를 다른 입력 크기로 내보낸 판은 이름·날짜가 같을 수 있으니 `imgsz` 로 가린다
 
 ## 앱용 ONNX 내보내기
 
-- **앱용 ONNX 를 새로 내보낼 땐 end-to-end(`[1,300,6]`)인지 본다** — Ultralytics 8.4.142(11-08 모델을 내보낸 판 — 라벨링 도구는 12-06 엔 8.4.228)의 `export(format="onnx")` 기본값은 NMS 전 원출력 `[1,84,8400]`(메타데이터 `end2end False`)이다.
-  `nms=False`(또는 `end2end=True`)를 줄 것. 11-08 의 루트 `best.onnx`(8클래스 YOLO26m 640×384 — 그 전 7클래스 판도)는 8.4.142 에서 `nms=False` 로 내보낸 end-to-end 였다(지금 12-06 10클래스 1280×736 은 8.4.228 에서 `nms=False, max_det=300` — 아래 '10클래스')
-  (`experiments/RfDetrBench/step2/export_trained.py yolo <best.pt> <이름> --imgsz 384 640` — 그 README 끝 '8클래스'). 그 전 YOLO26s 는 8.4.31 기본값으로 end-to-end 였다 (2026-11-04 실측 — `experiments/RfDetrBench` README. 원출력 꼴을 앱이 어떻게 처리하는지는 확인 안 함 — 아래 3번의 전제가 깨진다).
-  같은 판의 **val 도 `nms` 를 안 주면 one-to-many 출력 + NMS 로 잰다**(학습 중 검증·`best.pt` 고르기도) — 학습 로그의 mAP 는 앱이 쓰는 end-to-end 출력보다 0.007~0.010 높게 나온다(2026-11-05 실측). 앱과 같은 걸 재려면 val 에 `nms=False`.
-  그 몫은 val 의 NMS 가 **multi-label**(한 박스가 여러 클래스로 남음)이라서다 — `nms=True` 로 내보낸 ONNX(박스마다 최고 클래스 하나)는 앱 경로에서 end-to-end 보다 AP 가 0.003~0.005 **낮다**(같은 날 — 아래 3번·"RF-DETR 검토")
-- **10클래스 YOLO26m 1280×736 (2026-12-06 — 사용자 "새로 학습한 클래스 10개의 모델을 적용", 입력 크기·기본 장치도 사용자가 골랐다)**:
-  라벨링 도구(`C:\local_auto_labeling` — 데스크탑으로 옮겨 왔다)의 운영 가중치 `models/best_y26m_10cls_split1.pt`(sha256 `678edce4…` — 12-06 실제 DB 첫 분할 train 334 · val 72 · test 72 로
-  COCO 출발 · **imgsz 1280** · batch 5 · 100 epoch, 그 저장소 docs/experiments.md '새 데이터 첫 분할·첫 학습'). 클래스 = 8클래스 + `responder`(8, 출동 차량) · `cone`(9, 라바콘).
-  - 내보내기: 가중치를 스크래치로 복사해 Ultralytics **8.4.228**(그 도구의 지금 판 — 그 `.venv` 는 건드리지 않고 `uv run --no-project --python 3.12 --with "ultralytics==8.4.228" --with onnx --with onnxslim --with onnxruntime`)로
-    `YOLO(pt).export(format="onnx", imgsz=[736, 1280], nms=False, max_det=300)` → 82.0 MB(81,964,953 바이트), MD5 `A828ADCA…`, 입력 `[1,3,736,1280]` · 출력 `[1,300,6]` · opset 18 · 노드 418개 · `end2end True`.
-    **`max_det=300` 이 없으면 출력이 `[1,1000,6]`** — 그 도구가 12-03 `predict.max_det` 을 올리며 가중치 인자에 1000 이 남았다. 메타데이터 `date` 는 내보낸 때(12-06 22:15)라 창 제목의 학습일도 그 날짜다
-  - **입력 크기를 고른 근거**(test 72장, 앱처럼 end-to-end — `val(split="test", rect=True, nms=False, batch=1)`, CPU. mAP50-95, 8클래스가 다 가진 8클래스의 평균):
+앱은 end-to-end 출력 `[1,300,6]` 을 전제로 한다(CLAUDE.md '절대 건드리면 안 되는 것들' 3번). 지금 모델을 내보낸 명령(Ultralytics **8.4.228**):
 
-    | 모델 @ 입력 | 공통 8클래스 | responder | cone |
-    |---|---|---|---|
-    | 8클래스(그때까지 앱) @ 640 | 0.454 | – | – |
-    | 10클래스 @ 640 | 0.366 | 0.176 | 0.039 |
-    | **10클래스 @ 1280** | **0.508** | 0.231 | 0.207 |
-    | (참고) 8클래스 @ 1280 | 0.557 | – | – |
+`YOLO(pt).export(format="onnx", imgsz=[736, 1280], nms=False, max_det=300)`
+— `uv run --no-project --python 3.12 --with "ultralytics==8.4.228" --with onnx --with onnxslim --with onnxruntime` 안에서. 가중치는 스크래치로 복사해 쓰고 라벨링 도구의 `.venv` 는 건드리지 않는다
 
-    1280 으로 학습한 모델이라 640 에서 크게 떨어진다. 그 도구의 `test_baseline`(가릴 영역 빼고 채점, 1280)으로는 공통 8클래스 0.621 대 8클래스 0.663 — 숫자는 채점 방식이 달라 위 표와 견주지 않는다.
-    라벨이 옛 8클래스 모델의 자동 라벨을 고친 것이라 그 모델에 유리하게 잰다(그 문서의 '치우침'). test 72장 · responder 7 · cone 13 박스라 흔들림이 크다
-  - 속도(NpuBench `--gpu-only --trt`, `session.Run`): 640×384 DirectML 6.6 ms · TensorRT FP32 3.9 ms, **1280×736 DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · FP16 6.1 ms**
-    (FP16 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8%). 앱 재생(Debug): DirectML 로는 처리 약 36 FPS 라 30fps test4 는 1.00배속이지만 60fps 는 test5 0.56 · test6 0.51 · AV1 녹화 0.48 · 0.41배속,
-    TensorRT 로는 test5 1.00 · test6 0.96 · AV1 0.89 · 0.70 → **사용자 결정으로 켤 때 TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(docs/npu.md 'TensorRT')
-  - 짝: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). 데스크탑엔 NPU 가 없어 NPU 짝은 만들기만 했다(정확도 미확인 → 2026-12-08 노트북에서 확인: NPU 76.5 ms · GPU 대비 90.7% / 97.7% — docs/npu.md)
-  - 두 도구 스크립트엔 Zone.Identifier(내려받은 파일 표시)가 붙어 있어 `pwsh -File` 은 RemoteSigned 에 막힌다 — 표시는 사용자 몫이라 그대로 두고 PowerShell 도구 안에서 돌렸다
+- **`nms=False`**(또는 `end2end=True`) — Ultralytics 8.4.142(11-08 모델을 내보낸 판)의 `export(format="onnx")` 기본값은 NMS 전 원출력 `[1,84,8400]`(메타데이터 `end2end False`)이다(8.4.31 때는 기본값이 end-to-end 였다).
+  원출력 꼴을 앱이 어떻게 처리하는지는 확인하지 않았다
+- **val 도 `nms=False`** — 안 주면 one-to-many 출력 + NMS 로 재서(학습 중 검증·`best.pt` 고르기도) mAP 가 앱이 쓰는 end-to-end 출력보다 0.007~0.010 높게 나온다(2026-11-05 실측).
+  val 의 NMS 가 multi-label(한 박스가 여러 클래스로 남음)이라서다 — `nms=True` 로 내보낸 ONNX(박스마다 최고 클래스 하나)는 앱 경로에서 end-to-end 보다 AP 가 0.003~0.005 **낮다**(같은 날 — docs/rf-detr.md)
+- **`max_det=300`** — 라벨링 도구의 12-06 가중치엔 그 도구의 `predict.max_det` 1000 이 인자로 남아 있어 그냥 내보내면 출력이 `[1,1000,6]` 이다.
+  11-08 모델을 내보낸 `experiments/RfDetrBench/step2/export_trained.py` 는 `max_det` 을 주지 않으니 이런 가중치엔 그대로 쓰지 말 것
+- **입력 크기는 학습 크기를 따른다**(아래 표). 메타데이터 `date` 는 **내보낸 때**라 창 제목의 '학습일'이 그 날짜가 된다. 루트 모델을 바꿨으면 짝 둘을 다시 만든다(docs/npu.md '짝 모델 만들기')
 
-## 창 제목 만드는 법
+### 10클래스 YOLO26m 1280×736 (2026-12-06 — 지금 모델)
 
-실행 시 창 제목 `DetectView — <모델> <입력 가로×세로> (<학습일> 학습) — <GPU 이름> (DirectML)` 의 각 부분:
+사용자 요청("새로 학습한 클래스 10개의 모델을 적용")으로 바꿨고, 입력 크기와 기본 장치도 사용자가 골랐다.
 
-  모델 이름은 ONNX 메타데이터 `description`("Ultralytics YOLO26m model …")에서, 입력 크기는 ONNX 입력 꼴에서, 학습일은 `date` 에서 뽑는다(`DescribeModel`).
-  입력 크기는 2026-11-06 더했다 — 같은 가중치의 640×640 판과 640×384 판은 이름·학습일이 같은데 속도가 31% 다르다.
-  `date` 는 Ultralytics 가 **내보낸 때**를 쓴다(지금 모델은 12-06 학습 · 같은 날 22:15 내보냄 · 그 전 8클래스 판은 11-08 학습을 마치고 같은 날 내보냄 · 7클래스 판은 11-05 — 배포 YOLO26s 도 학습한 날 내보냈다)
-  YoloDotNet 의 `ModelInfo` 에는 s/x 크기가 없어서 쓰지 않는다. 메타데이터가 없는 모델이면 `ModelInfo` 로 대신한다
+- **가중치**: 라벨링 도구(위치는 `CLAUDE.local.md`)의 운영 가중치 `models/best_y26m_10cls_split1.pt`(sha256 `678edce4…`) — 12-06 실제 DB 첫 분할(train 334 · val 72 · test 72)로 COCO 출발 · **imgsz 1280** · batch 5 · 100 epoch
+  (그 저장소 docs/experiments.md '새 데이터 첫 분할·첫 학습'). 클래스 = 8클래스 + `responder`(8, 출동 차량) · `cone`(9, 라바콘)
+- **내보낸 결과**: 82.0 MB(81,964,953 바이트) · MD5 `A828ADCA…` · 입력 `[1,3,736,1280]` · 출력 `[1,300,6]` · opset 18 · 노드 418개 · `end2end True` · `date` 12-06 22:15
+- **입력 크기를 고른 근거** (test 72장, 앱처럼 end-to-end — `val(split="test", rect=True, nms=False, batch=1)`, CPU. mAP50-95, '공통 8클래스'는 두 모델이 다 가진 8클래스의 평균):
+
+  | 모델 @ 입력 | 공통 8클래스 | responder | cone |
+  |---|---|---|---|
+  | 8클래스(그때까지 앱) @ 640 | 0.454 | – | – |
+  | 10클래스 @ 640 | 0.366 | 0.176 | 0.039 |
+  | **10클래스 @ 1280** | **0.508** | 0.231 | 0.207 |
+  | (참고) 8클래스 @ 1280 | 0.557 | – | – |
+
+  1280 으로 학습한 모델이라 640 에서 크게 떨어진다. 그 도구의 `test_baseline`(가릴 영역 빼고 채점, 1280)으로는 공통 8클래스 0.621 대 8클래스 모델 0.663 — 채점 방식이 달라 위 표와 견주지 않는다.
+  라벨이 옛 8클래스 모델의 자동 라벨을 고친 것이라 그 모델에 유리하게 잰다(그 문서의 '치우침'). test 72장 · responder 7 · cone 13 박스라 흔들림이 크다
+- **속도** (`session.Run` — NpuBench `--gpu-only --trt`, README 결과 6b): **DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · FP16 6.1 ms**(FP16 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8%). 같은 날 앞 모델(640×384)은 DirectML 6.6 · TensorRT FP32 3.9 ms
+- **앱 재생 (Debug)**: DirectML 로는 처리 약 36 FPS 라 30fps test4 는 1.00배속이지만 60fps 는 test5 0.56 · test6 0.51 · AV1 녹화 0.48 · 0.41배속. TensorRT 로는 test5 1.00 · test6 0.96 · AV1 0.89 · 0.70
+  → **사용자 결정으로 켤 때 TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(docs/npu.md '기본 장치')
+- **짝**: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). NPU 짝은 2026-12-08 노트북에서 확인했다 — NPU 76.5 ms · GPU 대비 90.7% / 97.7%, 원본 속도는 못 낸다(docs/npu.md).
+  두 도구 스크립트에 Zone.Identifier(내려받은 파일 표시)가 붙어 있으면 `pwsh -File` 이 RemoteSigned 에 막힌다 — 표시는 사용자 몫이라 그대로 두고 PowerShell 도구 안에서 돌렸다
+
+## 창 제목 만드는 법 (`DescribeModel` — `MainWindow.Inference.cs`)
+
+`DetectView — <모델> <입력 가로×세로> (<학습일> 학습) — <장치>`. 예: `DetectView — YOLO26m 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (DirectML)`
+
+- **모델 이름**: ONNX 메타데이터 `description`("Ultralytics YOLO26m model …")에서 뽑는다. YoloDotNet 의 `ModelInfo` 에는 s/x 같은 크기가 없어 쓰지 않고, 메타데이터가 없는 모델일 때만 `ModelInfo` 로 대신한다
+- **입력 크기**: ONNX 입력 꼴에서 읽는다 — 같은 가중치를 다른 입력 크기로 내보낸 판은 이름·학습일이 같은데 속도가 다르다(640×640 판과 640×384 판이 31% — 2026-11-06)
+- **학습일**: 메타데이터 `date` — Ultralytics 가 **내보낸 때**다(지금 모델은 12-06 학습 · 같은 날 22:15 내보냄)
+- **장치**: GPU `<GPU 이름> (DirectML)` · TensorRT `<GPU 이름> (TensorRT · FP16)` · NPU `AMD NPU (VitisAI · a16w8-pc)`(docs/npu.md). UI 테스트가 제목 형식에 기댄다 — 바꾸면 테스트도
