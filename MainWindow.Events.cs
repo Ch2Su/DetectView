@@ -108,7 +108,7 @@ namespace DetectView
             VlmChips = [];
             VlmText = "분석 중…";
             VlmTextBrush = Res("SubTextBrush", Brushes.LightGray);
-            VlmToolTip = $"VLM 분석 중 ({model}) — 보통 3~4초. 끝나면 이 줄에 단서와 한 줄 설명이 붙습니다 (참고용 — 유고 판정은 그대로)";
+            VlmToolTip = $"VLM 분석 중 ({model}) — 보통 2~4초. 끝나면 이 줄에 단서와 한 줄 설명이 붙습니다 (참고용 — 유고 판정은 그대로)";
             VlmStatus = "분석 중";
             Changed();
         }

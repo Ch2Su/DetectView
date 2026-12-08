@@ -80,7 +80,7 @@ namespace DetectView
 
         /// <summary>
         /// 모델 입력 크기 (가로, 세로) — ONNX 입력 [1,3,H,W]. 사용자가 모델을 바꿔 쓰므로 고정하지 않는다.
-        /// 정사각형이 아닐 수 있다 — 지금 루트 모델은 16:9 영상용 640×384 (2026-11-06, YOLO26m. YoloDotNet 이 직사각형 입력을 그대로 받는 것은 TrackerCheck testsplit 으로 확인)
+        /// 정사각형이 아닐 수 있다 — 지금 루트 모델은 16:9 영상용 1280×736 (2026-12-06~ — 그 전 2026-11-06~ 은 640×384. YoloDotNet 이 직사각형 입력을 그대로 받는 것은 TrackerCheck testsplit 으로 확인)
         /// </summary>
         public static (int W, int H) InputSize(Yolo yolo)
         {

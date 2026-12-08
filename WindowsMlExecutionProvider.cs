@@ -76,7 +76,8 @@ namespace DetectView
 
         /// <summary>
         /// DXGI 어댑터의 PCI 벤더·장치 ID 로 DirectML EP 장치를 찾는다.
-        /// 하이브리드 노트북이라 DirectML 장치가 AMD 내장·NVIDIA 둘이다 — 어댑터 순번이 아니라 ID 로 맞춘다.
+        /// DirectML 장치가 여럿일 수 있다(하이브리드 노트북은 AMD 내장·NVIDIA 둘) — 어댑터 순번이 아니라 ID 로 맞춘다.
+        /// 같은 GPU 가 두 장이면(데스크탑) ID 도 같아 그중 먼저 열거된 장치가 잡힌다
         /// 못 찾으면 null (호출 측이 대체 장치를 고른다)
         /// </summary>
         public static OrtEpDevice? FindDmlDevice(uint vendorId, uint deviceId)

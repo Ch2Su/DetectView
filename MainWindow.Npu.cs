@@ -112,7 +112,7 @@ namespace DetectView
             {
                 _npuAvailable = true;
                 _npuInfo = $"AMD NPU (VitisAI · {r.npu.Quant}) — GPU 보다 느리지만 외장 GPU 를 비워 둔다.\n" +
-                           "처음 고르면 약 1분 컴파일한다 (다음부터는 수 초). 그동안은 GPU 가 그대로 돈다" +
+                           "처음 고르면 약 1분 반 컴파일한다 (다음부터는 수 초). 그동안은 GPU 가 그대로 돈다" +
                            (r.npuState == ExecutionProviderReadyState.NotPresent
                                ? ".\n실행 공급자를 먼저 내려받는다 (처음 한 번, 수 분)" : "");
             }
@@ -211,7 +211,7 @@ namespace DetectView
                 Debug.WriteLine($"NPU 캐시 키 {prep.CacheKey}: {prep.KeyWarning}");
                 if (!_npuInfo.Contains(prep.KeyWarning)) _npuInfo += $"\n※ {prep.KeyWarning}";   // NPU 항목 툴팁 (아래 SetPrepStage 가 갱신)
             }
-            SetPrepStage(prep.Cached ? "NPU 준비 중" : "NPU 컴파일 중 (첫 실행 약 1분)");
+            SetPrepStage(prep.Cached ? "NPU 준비 중" : "NPU 컴파일 중 (첫 실행 약 1분 반)");
 
             var sw = Stopwatch.StartNew();
             // 입력은 GPU 와 같은 YoloLetterbox(OpenCV 쌍선형 레터박스 — DetectBgra)로 들어간다. 짝 모델의 양자화 보정도 같은 규칙·같은 보간이다 (tools/npu_quantize.py)
@@ -413,7 +413,7 @@ namespace DetectView
         /// <summary>
         /// ② VitisAI EP 만 준비·등록해 NPU 장치를 찾고 컴파일 캐시 옵션을 정한다. 스레드 풀에서 부른다 — UI 상태는 건드리지 않고
         /// 진행은 progress(0~100)로만 알린다 (내려받을 게 있을 때만 온다).
-        /// EnsureAndRegisterCertifiedAsync(전부)는 쓰지 않는다 — TensorRT-RTX·MIGraphX 까지 내려받느라 이 PC 에서 8분 걸렸다
+        /// EnsureAndRegisterCertifiedAsync(전부)는 쓰지 않는다 — TensorRT-RTX·MIGraphX 까지 내려받느라 노트북에서 8분 걸렸다
         /// </summary>
         private static async Task<NpuPrep> PrepareVitisAiAsync(string npuModelMd5, IProgress<double> progress)
         {
@@ -433,7 +433,7 @@ namespace DetectView
             // 키를 직접 주는 건 기본 키가 가중치·스케일이 달라도 같아서 옛 컴파일 결과를 재사용했기 때문이다(틀린 결과·크래시 실측).
             // ORT 를 넣은 건 패키지를 올리면 EP 에 넘기는 그래프(최적화·분할)가 달라질 수 있는데 예전 키엔 없어 옛 컴파일 결과를 그대로 쓸 수
             // 있었기 때문이다 (이슈 #5 — 실제로 결과가 달라지는지는 확인 안 함. 런타임을 올려 돌려 본 적이 없다).
-            // 그래서 이 판으로 처음 NPU 를 고르면 키가 바뀌어 한 번 다시 컴파일한다 (이 PC 약 1분, 옛 키 폴더는 남는다)
+            // 그래서 이 판으로 처음 NPU 를 고르면 키가 바뀌어 한 번 다시 컴파일한다 (노트북 · 1280×736 짝은 약 1분 반, 옛 키 폴더는 남는다)
             var (cacheDir, cacheKey, keyWarning) = CacheKeyFor("npu_cache", npuModelMd5, ep, "NPU 컴파일 캐시");
             var epOptions = new Dictionary<string, string>
             {
@@ -490,7 +490,7 @@ namespace DetectView
 
         // 캐시 키의 EP 버전: 보통은 EP 패키지 버전(예: 1.8.80.0). 패키지 ID 를 못 읽으면 EP 라이브러리 파일의 버전·수정 시각으로 대신한다 —
         // 'unknown' 으로 굳으면 EP 가 바뀌어도 키가 그대로라 옛 컴파일 결과를 쓴다(이슈 #5). 패키지 ID·LibraryPath 는 준비 전엔
-        // 이 PC 에서도 비어 있다(2026-10-31 콘솔 실측: 새 프로세스의 NotReady EP 6개 모두) → 준비·등록 뒤에 부른다. 둘 다 없으면 null
+        // 노트북에서도 비어 있다(2026-10-31 콘솔 실측: 새 프로세스의 NotReady EP 6개 모두) → 준비·등록 뒤에 부른다. 둘 다 없으면 null
         private static string? EpVersionForKey(ExecutionProvider ep)
         {
             try
@@ -501,7 +501,7 @@ namespace DetectView
             try
             {
                 // EP 폴더는 C:\Program Files\WindowsApps\…NPU.EP… 지만 앱이 그 DLL 을 올리므로(읽기 권한이 있다) 버전·시각도 읽힌다
-                // (2026-10-31 이 PC 에서 그 폴더 DLL 들의 파일 버전·수정 시각을 읽어 봄 — 시각은 EP 가 설치된 때였다).
+                // (2026-10-31 노트북에서 그 폴더 DLL 들의 파일 버전·수정 시각을 읽어 봄 — 시각은 EP 가 설치된 때였다).
                 // 시각을 앞에 둔다: KeyPart 가 길이를 자를 때 업데이트마다 바뀌는 쪽이 남게
                 string lib = ep.LibraryPath;
                 if (!string.IsNullOrEmpty(lib) && System.IO.File.Exists(lib))

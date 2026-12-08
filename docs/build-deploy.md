@@ -62,7 +62,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 - **가중치**: 라벨링 도구(위치는 `CLAUDE.local.md`)의 운영 가중치 `models/best_y26m_10cls_split1.pt`(sha256 `678edce4…`) — 12-06 실제 DB 첫 분할(train 334 · val 72 · test 72)로 COCO 출발 · **imgsz 1280** · batch 5 · 100 epoch
   (그 저장소 docs/experiments.md '새 데이터 첫 분할·첫 학습'). 클래스 = 8클래스 + `responder`(8, 출동 차량) · `cone`(9, 라바콘)
-- **내보낸 결과**: 82.0 MB(81,964,953 바이트) · MD5 `A828ADCA…` · 입력 `[1,3,736,1280]` · 출력 `[1,300,6]` · opset 18 · 노드 418개 · `end2end True` · `date` 12-06 22:15
+- **내보낸 결과**: 78.2 MB(81,964,953 바이트 — 문서의 파일 크기는 탐색기처럼 1 MB = 1,048,576 바이트로 적는다) · MD5 `A828ADCA…` · 입력 `[1,3,736,1280]` · 출력 `[1,300,6]` · opset 18 · 노드 418개 · `end2end True` · `date` 12-06 22:15
 - **입력 크기를 고른 근거** (test 72장, 앱처럼 end-to-end — `val(split="test", rect=True, nms=False, batch=1)`, CPU. mAP50-95, '공통 8클래스'는 두 모델이 다 가진 8클래스의 평균):
 
   | 모델 @ 입력 | 공통 8클래스 | responder | cone |
@@ -77,7 +77,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 - **속도** (`session.Run` — NpuBench `--gpu-only --trt`, README 결과 6b): **DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · FP16 6.1 ms**(FP16 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8%). 같은 날 앞 모델(640×384)은 DirectML 6.6 · TensorRT FP32 3.9 ms
 - **앱 재생 (Debug)**: DirectML 로는 처리 약 36 FPS 라 30fps test4 는 1.00배속이지만 60fps 는 test5 0.56 · test6 0.51 · AV1 녹화 0.48 · 0.41배속. TensorRT 로는 test5 1.00 · test6 0.96 · AV1 0.89 · 0.70
   → **사용자 결정으로 켤 때 TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(docs/npu.md '기본 장치')
-- **짝**: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). NPU 짝은 2026-12-08 노트북에서 확인했다 — NPU 76.5 ms · GPU 대비 90.7% / 97.7%, 원본 속도는 못 낸다(docs/npu.md).
+- **짝**: `tools\Make-NpuModel.ps1`(90초, 20.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(39.2 MB). NPU 짝은 2026-12-08 노트북에서 확인했다 — NPU 76.5 ms · GPU 대비 90.7% / 97.7%, 원본 속도는 못 낸다(docs/npu.md).
   두 도구 스크립트에 Zone.Identifier(내려받은 파일 표시)가 붙어 있으면 `pwsh -File` 이 RemoteSigned 에 막힌다 — 표시는 사용자 몫이라 그대로 두고 PowerShell 도구 안에서 돌렸다
 
 ## 창 제목 만드는 법 (`DescribeModel` — `MainWindow.Inference.cs`)

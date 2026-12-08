@@ -85,7 +85,7 @@
 | `Directory.Build.props` | OpenCvSharp 판(`OpenCvSharpVersion`)을 두는 한 곳 — 본 앱·실험 프로젝트 다섯이 같이 읽는다 (같은 곳 1번) |
 | `TestFaults.cs` | Debug 빌드 전용 결함 주입 — 환경 변수 `DETECTVIEW_TEST_FAULTS`(쉼표 구분: `hud-*`·`file-detect-*`·`trt-prep-fail`·`event-rows-2`·`vlm-*` — 이름마다의 뜻은 파일 머리 주석). 훅은 `[Conditional("DEBUG")]`(값을 돌려주는 것은 `#if DEBUG`)라 Release 엔 호출 자체가 없다 |
 | `best.onnx` | 루트 모델 — 빌드·publish 가 exe 옆으로 복사한다 (docs/build-deploy.md) |
-| `best.npu.onnx` · `best.fp16.onnx` | 루트 `best.onnx` 의 짝 — NPU 용(A16W8·가중치 채널별 QDQ, 21.7 MB) · TensorRT 용(FP16 — 입출력은 FP32, 41.1 MB, DirectML 로는 못 연다). 원본을 바꾸면 다시 만든다 |
+| `best.npu.onnx` · `best.fp16.onnx` | 루트 `best.onnx` 의 짝 — NPU 용(A16W8·가중치 채널별 QDQ, 20.7 MB) · TensorRT 용(FP16 — 입출력은 FP32, 39.2 MB, DirectML 로는 못 연다). 원본을 바꾸면 다시 만든다 |
 | `tools/` | `Make-NpuModel.ps1`(+ `npu_quantize.py`)·`Make-Fp16Model.ps1`(+ `fp16_convert.py`): 위 짝 `<이름>.npu.onnx`·`<이름>.fp16.onnx` 만들기. 결과가 원본과 같은 파일(같은 경로·하드 링크)이면 멈추고, 임시 파일에 다 쓴 뒤 옮긴다 |
 | `tests/ui/` | UI 자동화 회귀 테스트(PowerShell + UI Automation) — `Run-All.ps1`·`Common.ps1`·`Test-*.ps1` 13개·계측 `Measure-Fps.ps1` (docs/testing.md). `media/` 에 합성 VFR 표본 셋과 그중 둘을 만든 스크립트(`make_*.py`, 판 고정) |
 | `experiments/` | 따로 빌드하는 실험 프로젝트(`NpuBench`·`RfDetrBench`·`RuntimeParity`·`TrackerCheck`·파이썬 `VlmCheck`) — 설명은 `experiments/CLAUDE.md` |

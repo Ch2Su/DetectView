@@ -159,7 +159,7 @@ def iou(a, b) -> float:
     return inter / u if u > 0 else 0.0
 
 
-VEHICLE_LABELS = {"car", "truck", "bus", "motorcycle", "scooter", "bicycle", "pickup", "responder"}   # Detection.cs DuplicateBoxes 의 묶음 — 차량 7종은 한 묶음 (pickup 은 8클래스 모델부터, 7클래스 데이터엔 없다)
+VEHICLE_LABELS = {"car", "truck", "bus", "motorcycle", "scooter", "bicycle", "pickup", "responder"}   # Detection.cs DuplicateBoxes 의 묶음 — 차량 8종은 한 묶음 (pickup 은 8클래스, responder 는 10클래스 모델부터 — 7클래스 데이터엔 없다)
 
 
 def app_dedup(dets: list, names: list[str]) -> list:

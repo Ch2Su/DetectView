@@ -137,7 +137,7 @@ namespace DetectView
             Btn_EventVlm.ToolTip = _vlmChecking ? $"Ollama 와 모델 {model} 을 확인하는 중…"
                 : _vlmOn ? $"VLM 설명 켜짐 ({model}) — 누르면 끄고 모델을 내립니다 (GPU 메모리를 돌려줌)"
                 : $"유고 후보마다 이 PC 의 로컬 VLM(Ollama {model})이 그 차 주변 그림을 보고 단서와 한 줄 설명을 붙입니다 — " +
-                  "참고용이고 유고 판정은 바꾸지 않습니다.\n켜면 GPU 메모리를 약 4 GB 쓰고, 한 번에 3~4초 걸리는 동안 재생이 조금 느려질 수 있습니다. " +
+                  "참고용이고 유고 판정은 바꾸지 않습니다.\n켜면 GPU 메모리를 약 4 GB 쓰고, 한 번에 2~4초 걸리는 동안 재생이 조금 느려질 수 있습니다. " +
                   "Ollama 가 떠 있어야 합니다 (그림은 이 PC 밖으로 나가지 않음)";
         }
 
@@ -199,7 +199,7 @@ namespace DetectView
                 job.Dispose();
                 var ev = job.Event;
                 int epoch = job.Epoch;
-                _ = Dispatcher.InvokeAsync(() => ApplyVlmResult(ev, epoch, VlmResult.Skip($"대기열 가득 ({VlmQueueSize}건 — 한 번에 3~4초씩 차례로)")));
+                _ = Dispatcher.InvokeAsync(() => ApplyVlmResult(ev, epoch, VlmResult.Skip($"대기열 가득 ({VlmQueueSize}건 — 한 번에 2~4초씩 차례로)")));
             }
         }
 
