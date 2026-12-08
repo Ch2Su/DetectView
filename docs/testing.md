@@ -285,7 +285,7 @@ pwsh tests/ui/Run-All.ps1
   배포본 실행은 Debug 실행이 남긴 새 키의 캐시로 '확인 중 → 준비 중'만 거쳤는데도 7.2초(11-17 의 캐시 전환은 2.3초 — 왜 느렸는지는 재지 않았다), 둘 다 재생 중 다시 고르면 2.3~2.4초.
   검토로 도우미를 한 번 더 고친 뒤(`Format-Error` 가 부른 곳까지 · BOM 검사를 파일마다 · `Test-ViewIdentity` 의 `catch`) 같은 날 다시 돌린 Debug 286(4.3분) · 배포본 251(3.7분)도 모두 통과,
   이때 TensorRT 캐시 전환은 둘 다 2.3초 — 위 7.2초는 한 번만 느렸다. 참고용 재생 처리 TensorRT 141.8(Debug) · 140.3(배포본) FPS, HUD 103.7 · 115.0 FPS
-- 그보다 전 전체 통과: 2026-11-17 낮, **데스크탑으로 옮긴 뒤**(`C:\DetectView` — i5-14400F · RTX 5060 Ti 하나 · NPU 없음 · 모니터 2560×1440, CLAUDE.md "개발 PC") — 노트북에서 통째로 복사해 온 **배포본 `publish`**(11-08 의 `b8d4ee0` 그대로,
+- 그보다 전 전체 통과: 2026-11-17 낮, **데스크탑으로 옮긴 뒤**(`C:\DetectView` — i5-14400F · RTX 5060 Ti 하나 · NPU 없음 · 모니터 2560×1440, CLAUDE.local.md "개발 PC" — 2026-12-08 git 밖으로 옮김) — 노트북에서 통째로 복사해 온 **배포본 `publish`**(11-08 의 `b8d4ee0` 그대로,
   132,596,048 바이트 · 모델·짝·영상도 그대로)로 `Run-All -ExeDir publish` 한 번에 **251 항목 모두 통과**: `Test-FilePlayback` 34 · `Test-Tracking` 9 · `Test-Roi` 30 · `Test-SceneChange` 21 ·
   `Test-ZoneEvents` 21 · `Test-Incident` 16 · `Test-VlmAnnotation` 6(Release) · `Test-ViewIdentity` 27 · `Test-VfrPlayback` 26 · `Test-ScreenHud` 25(DXGI 2560×1440, Release) · `Test-NpuSwitch` 36
   (노트북의 55 에서 NPU 쪽 19 항목이 빠진 수 — `NPU 전환 건너뜀 — 이 PC 에서 쓸 수 있는 AMD NPU 실행 공급자(VitisAI)가 없음`. 실패 경로 여섯은 NPU 것까지 다 돈다 — 짝 파일 확인이 EP 확인보다 먼저라

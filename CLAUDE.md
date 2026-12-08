@@ -7,31 +7,21 @@ WPF(.NET 10) 실시간 객체 검출 애플리케이션. YOLO ONNX 모델을 **D
 
 | 항목 | 값 | 비고 |
 |---|---|---|
-| 폴더 | `C:\DetectView` | 2026-11-17 데스크탑으로 옮김(아래 "개발 PC"). 그 전 노트북에선 `E:\DetectView` — 그 앞은 `E:\VS_E\YOLO11_Test`(2026-11-03 옮김, 옛 폴더는 사용자가 백업한 뒤 지웠다 — 2026-11-04 무렵) |
+| 폴더 | 저장소 루트 | 이 PC 의 위치와 옛 폴더 경과는 `CLAUDE.local.md`(git 에 안 올리는 파일 — 아래 "개발 PC") |
 | 프로젝트·솔루션 / 네임스페이스 / `AssemblyName` / 제품명 / 창 제목 | `DetectView` (`DetectView.csproj`·`DetectView.slnx`·`namespace DetectView`) | 예전엔 `YOLO11_Test` 였다 — 옛 이름은 git 기록(`old-history` 태그)과 클라우드에 백업한 옛 `old/` 안에만 남는다 |
 | 배포 폴더 | `publish` | 예전 `publish_gpu_ver` |
-| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **1280×736**(16:9 영상용) (`best.onnx`, 78 MB, **10클래스** — 8클래스에 `responder`(출동 차량)·`cone`(라바콘)) | 2026-12-06 교체 — 라벨링 도구(지금 `C:\local_auto_labeling`)가 12-06 첫 분할로 **1280 에서 학습**한 10클래스 YOLO26m(`best_y26m_10cls_split1.pt` — 사용자 결정: 입력도 1280×736, 기본 장치 TensorRT — 아래 "추론 장치"). 그 전: YOLO26m 640×384 8클래스(11-08~, 배포 폴더엔 12-06 같은 날 넣고 이것은 `publish\best.yolo26m-1108.onnx` 로 보관) · 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
+| 모델 | YOLO**26m** 파인튜닝 ONNX, 입력 **1280×736**(16:9 영상용) (`best.onnx`, 78 MB, **10클래스** — 8클래스에 `responder`(출동 차량)·`cone`(라바콘)) | 2026-12-06 교체 — 라벨링 도구(위치는 `CLAUDE.local.md`)가 12-06 첫 분할로 **1280 에서 학습**한 10클래스 YOLO26m(`best_y26m_10cls_split1.pt` — 사용자 결정: 입력도 1280×736, 기본 장치 TensorRT — 아래 "추론 장치"). 그 전: YOLO26m 640×384 8클래스(11-08~, 배포 폴더엔 12-06 같은 날 넣고 이것은 `publish\best.yolo26m-1108.onnx` 로 보관) · 같은 YOLO26m 640×384 7클래스(11-06~, "RF-DETR 검토" 3단계) · YOLO26s 640×640(36 MB, 2026-09-11~ · 그 전엔 9.5 MB 모델). YOLO11 아님 |
 
 원래 학교 과제로 시작해(제출 완료) 지금은 개인 취미 프로젝트다. CPU 추론 → GPU(DirectML) 전환이 끝난 상태.
-**이 문서·`docs/`·메모의 옛 서술(날짜가 붙은 기록)에는 `YOLO11_Test`·`publish_gpu_ver` 대신 새 이름이 들어가 있다** — 이름만 일괄로 바꿨고 그때 폴더가 달랐다는 건 위 표가 말해 준다.
-Windows 그래픽 설정(`HKCU\…\UserGpuPreferences`)은 exe 경로별이라 옛 `publish_gpu_ver\DetectView.exe` 의 `GpuPreference=0` 은 폴더를 옮긴 새 exe 에 없다 —
-없으면 'Windows에서 결정'(0 과 같은 동작)이다. 필요하면 설정 → 디스플레이 → 그래픽에서 새 exe 를 다시 지정한다 (이 도구로는 건드리지 않는다). 하이브리드 GPU 인 노트북 얘기다 — 데스크탑은 하이브리드가 아니다(같은 RTX 5060 Ti 두 장 — 2026-12-05 확인).
+**이 문서·`docs/`·메모의 옛 서술(날짜가 붙은 기록)에는 `YOLO11_Test`·`publish_gpu_ver` 대신 새 이름이 들어가 있다** — 이름만 일괄로 바꿨고 그때 폴더가 달랐다는 건 `CLAUDE.local.md` 가 말해 준다.
 
-## 개발 PC (2026-11-17 노트북 → 데스크탑)
+## 개발 PC
 
-- **지금: 데스크탑** `C:\DetectView` — Intel i5-14400F · **NVIDIA RTX 5060 Ti 두 장**(2026-12-05 확인 — GPU 0 PCIe x8 — 놀 때 1.5 GB 를 써 바탕화면이 여기로 보인다, GPU 1 x4. 그 전 기록·실측은 한 장 때다. 내장 그래픽 없음 → 하이브리드 GPU 아님) · **NPU 없음** · 배터리 없음 · 모니터 1대 2560×1440
-- 그 전: 노트북 `E:\DetectView` — Ryzen AI 5 340 · Radeon 840M + RTX 5060 Laptop(하이브리드) · AMD NPU · 배터리.
-  2026-12-08 노트북에 `C:\DetectView\repo` 로 새로 clone 해 NPU 를 확인했다(docs/npu.md) — 지금 노트북엔 E: 드라이브도 테스트 영상도 없다. 거기서 고친 테스트·문서는 올리지 않았다(사용자 결정 — 실측만 이 저장소 문서로 옮겼다)
-  **이 문서·`docs/`·메모에서 2026-11-17 전의 '이 PC'·성능 실측·GPU 이름·`E:\` 경로는 모두 노트북 것이다** — 데스크탑에서 잰 값과 섞어 견주지 말 것(날짜가 붙은 옛 기록은 그때 사실이라 고치지 않는다)
-- 데스크탑에선 확인할 수 없는 것: 하이브리드 GPU·DXGI 어댑터 함정("화면 HUD"), NPU(장치 목록에서 막히고 `Test-NpuSwitch` 의 NPU 쪽은 [INFO] 로 건너뛴다 — NPU 실패 경로 셋은
-  툴팁 사유만 본다. 항목은 VitisAI 가 없어 어차피 막혀 있다). 그 코드·규칙은 그대로 둔다 — 그 영역을 고치면 검증이 비는 걸 알린다
-- 데스크탑에 옮기지 않은 것: 옛 worktree(라벨링 도구는 2026-12-06 무렵 `C:\local_auto_labeling` 으로 옮겨 왔다 — 데스크탑 WSL 에 그 학습 환경·데이터셋도 있다. Ollama 모델은 이 PC 에서 새로 받았다 — 사용자 환경 변수 `OLLAMA_MODELS` = `E:\ollama\models`, 12-05 확인). `old-history` 태그 · `pre-push` 훅 · 로컬 브랜치는 같이 왔다
-- 전역 Claude 설정(`~/.claude/settings.json` — graft 훅·자동 모드)은 아직 켜지 않았다(`settings.json.from-laptop` 으로만 있다 — 켜는 건 사용자). 그동안 `graft/` 의 `.md` 카드는
-  갱신되지 않는다(아래 '코드 인덱스' — 데스크탑에선 2026-11-11 노트북 빌드 그대로). graft 도구(ask·grep·callers·skeleton)는 쿼리마다 그래프를 새로 읽으니 그것만 믿는다
-- .NET SDK 가 10.0.404 · 11.0.100 둘이고 `global.json` 이 없어 빌드는 SDK 11 로 돈다(TFM 은 그대로 net10.0). 이전 경과·그날 검증은 docs/testing.md 의 2026-11-17 기록
-- **스마트 앱 컨트롤이 켜졌다**(2026-11-22 08:06 부터 — 평가 모드에서 바뀐 것으로 보인다): 새로 빌드한 서명 없는 exe·dll 이 '응용 프로그램 제어 정책에서 이 파일을 차단했습니다'(0x800711C7)로 막힐 수 있다
-  (파일마다 판정이 달라 같은 코드도 어떤 빌드는 통과). 그날 UI 테스트는 못 돌렸고(`DetectView.exe` 가 막힘) TrackerCheck 는 통과한 빌드로만 돌렸다(docs/testing.md 2026-11-22). 보안 설정은 사용자 몫 — 도구로 끄거나 우회하지 않는다.
-  켜져 있는 동안 TrackerCheck 는 빌드마다 새 폴더에(`-o experiments\TrackerCheck\bin\<이름>` — 저장소 안이어야 `FindRepoRoot` 가 찾는다) 둔다 — 통과한 빌드를 덮어쓰면 잃는다(빌드는 결정적이라 같은 소스로 다시 만들면 같은 파일)
+이 PC 의 하드웨어·폴더 경로·보안 설정·로컬 도구 상태와 이 PC 에만 있는 git 상태(옛 기록 태그·push 보호 훅)는 **`CLAUDE.local.md`** 에 둔다 —
+git 에 올리지 않는 파일(`.gitignore`)이라 PC 마다 따로다(2026-12-08 사용자 결정 — 공개 저장소에 개인 환경 정보를 더 올리지 않으려고. 그 전 내용은 git 기록에 남아 있다).
+새로 clone 한 PC 엔 이 파일이 없다 — 그땐 하드웨어·도구를 직접 확인하고, 그 PC 의 `CLAUDE.local.md` 를 만들지 사용자에게 묻는다.
+**이 문서·`docs/` 의 날짜가 붙은 실측은 그때 PC 의 것이다** — 2026-11-17 전은 노트북(Ryzen AI 5 340 · RTX 5060 Laptop · AMD NPU · 하이브리드 GPU),
+그 뒤는 데스크탑(RTX 5060 Ti — 12-05 부터 두 장 · NPU 없음). 다른 PC 에서 잰 값과 섞어 견주지 말 것(날짜가 붙은 옛 기록은 그때 사실이라 고치지 않는다)
 
 ## 빌드 · 배포
 
@@ -53,7 +43,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
   test 공통 8클래스 mAP50-95 가 0.508 → 0.366 으로 떨어지고 라바콘은 0.21 → 0.04 였다(그때 8클래스@640 0.454 — docs/build-deploy.md)
 - publish 는 `best.onnx` 를 `PreserveNewest` 로 복사한다 → **루트 `best.onnx` 가 배포 폴더의 것보다 새로우면 덮어쓴다**.
   **worktree 에서 배포하면 거의 늘 그렇다**(루트 `best.onnx` 의 시각이 체크아웃한 때다) — 그땐 임시 폴더로 `-o` 를 주고 `DetectView.exe` 만 배포 폴더로 옮긴다(2026-11-05).
-  worktree 에서 UI 테스트를 돌릴 때도 테스트가 `<저장소>\publish\test*.mp4` 를 찾으니 worktree 에 `publish` → 본 checkout 의 `publish`(지금 `C:\DetectView\publish`) 연결(junction)을 두고, 끝나면 링크만 지운다
+  worktree 에서 UI 테스트를 돌릴 때도 테스트가 `<저장소>\publish\test*.mp4` 를 찾으니 worktree 에 `publish` → 본 checkout 의 `publish` 연결(junction)을 두고, 끝나면 링크만 지운다
 - `best.onnx` 는 단일 파일 exe에 포함되지 않는다. **exe 옆에 같이 놓아야** 실행된다.
   경로는 작업 디렉터리가 아니라 `AppContext.BaseDirectory`(exe 폴더) 기준이다. 예전엔 상대 경로라 바로가기의 "시작 위치"나
   다른 폴더에서 실행하면 모델을 못 찾고 엉뚱하게 "GPU 드라이버 확인" 오류를 냈다 (2026-09-23 수정, 실측 확인)
@@ -318,7 +308,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — RF-DETR 검토 (2026-11-04~06 — 3단계: 사용자가 YOLO26m 640×384 를 골라 루트 모델을 바꿨다)
 
 수치·경과(단계별 AP · 16:9 비교 · 2026-11-08 8클래스 교체)는 [docs/rf-detr.md](docs/rf-detr.md)와 `experiments/RfDetrBench/README.md` — **모델을 바꾸거나 AP 를 견주기 전에 읽는다**(이 절에 있던 요약은 2026-11-21 그 문서 끝으로 글자 그대로 옮겼다). 꼭 알 것:
-- 학습·평가 데이터는 WSL 백업 `/home/chisu/datasets_backup/visible_2026-11-04` 를 쓴다(원본은 라벨링 도구의 'WSL 학습' 버튼이 덮어쓴다) — **노트북의 WSL 에만 있다**(2026-12-08 확인: 데스크탑 WSL 엔 라벨링 도구의 데이터셋은 있어도 이 백업은 없다 — 데스크탑에서 평가하려면 먼저 옮긴다)
+- 학습·평가 데이터는 WSL 의 백업본을 쓴다(원본은 라벨링 도구의 'WSL 학습' 버튼이 덮어쓴다) — 경로와 어느 PC 에 있는지는 `CLAUDE.local.md`
 
 ## 도메인 지식 — 추론 장치: NPU · TensorRT (왼쪽 패널 "추론 장치"에서 GPU / TensorRT / NPU 선택)
 
@@ -441,7 +431,7 @@ pwsh tests/ui/Run-All.ps1
 소스를 통째로 읽는 대신 여기서 `file:line` 을 받아 그 지점만 열면 된다.
 
 쿼리마다 그래프를 자동 갱신하므로 **코드를 고친 뒤 `graft build` 를 다시 돌릴 필요는 없다.**
-`graft/` 안의 `.md` 카드만 턴 끝에 갱신되므로, 방금 고친 파일은 카드보다 위 도구를 믿을 것(턴 끝 갱신은 전역 훅이 한다 — 데스크탑은 아직 꺼져 있어 카드가 멈춰 있다, '개발 PC').
+`graft/` 안의 `.md` 카드만 턴 끝에 갱신되므로, 방금 고친 파일은 카드보다 위 도구를 믿을 것(턴 끝 갱신은 전역 훅이 한다 — 훅이 꺼진 PC 에선 카드가 멈춰 있다, `CLAUDE.local.md`).
 또 git 이 추적하는 `.ignore` 의 `!graft/` 때문에 Grep(ripgrep) 결과에 `graft/*.md` 카드(줄 범위 포함)가 섞여 나온다 — 소스 줄로 착각하지 말 것.
 
 ### 함정 1 — `old/` 를 커밋하면 인덱스가 망가진다
@@ -476,20 +466,13 @@ LLM 개념 맵(`graft build --deep`)은 API 키가 필요해서 돌리지 않았
   2026-11-25 에도 heredoc 으로 넘긴 `'\\n'` 이 `'\n'` 으로 줄어 파이썬이 줄바꿈으로 풀었다 — 백슬래시가 든 글(정규식·경로)은 자리표시 글자로 쓰고 스크립트 안에서 `chr(92)` 로 바꾼다.
   같은 날: **Bash 도구의 명령이 약 8천 자를 넘으면 뒤가 잘린 채 실행된다**(heredoc 이 중간에 끊겨 `unexpected EOF while looking for matching` 으로 통째로 실패) — 긴 편집은 여러 명령으로 나눈다.
   MSYS `grep` 에 CR 한 글자 패턴을 주면 빈 패턴이 돼 모든 줄이 맞는다(작업 트리가 CRLF 로 보였다 — 실제론 LF) — 줄 끝은 바이트로 센다
-- **git 저장소다** (2026-09-21 `git init`, 브랜치 `main`). 되돌리기 안전망이 생겼으니 백업 폴더를 따로 쌓지 않는다. git 이전 기록이 든 옛 `old/`(공개 전 기록 bundle 포함 — 아래 원격 항목)는
-  2026-11-06 사용자가 클라우드에 백업하고 이 PC 에서 지웠다
+- **git 저장소다** (2026-09-21 `git init`, 브랜치 `main`). 되돌리기 안전망이 있으니 백업 폴더를 따로 쌓지 않는다
 - **원격은 `origin` 하나 = 공개 저장소 GitHub `Ch2Su/DetectView`** (2026-11-02 공개 — 사용자 결정: 옛 기록은 공개하지 않는다).
   올리는 건 `main` 하나다. 경과(첫 커밋·GitHub 사용자 이름 변경·옛 비공개 저장소)는 docs/repo-history.md
-  - **옛 개발 기록(2026-09-21~11-02, 커밋 75개)은 공개하지 않았다** — 이 PC 의 로컬 태그 `old-history`(`f8d66f4`)와 사용자가 클라우드에 백업한 bundle 에만 있다.
-    **이 문서·메모의 커밋 해시(`6d1f61a` 등)와 이슈 번호 #1~#11 은 모두 그 옛 기록의 것**이다 — 해시는 `git show <해시>`·`git log old-history` 로 이 PC 에서 본다.
-    태그를 지우면 이 PC 에선 옛 기록이 사라진다(클라우드의 bundle 로 되살린다)
-  - **옛 기록을 `origin` 에 올리지 말 것** — `old-history` 태그·`claude/*`·`spike/*` 브랜치·옛 worktree 가 다 그렇다. 올리면 옛 커밋 75개(실제 이메일이 작성자인 72개와 뺀 CCTV 스크린샷 포함)가 공개된다.
-    로컬 `.git/hooks/pre-push`(git 이 추적하지 않음 — 지우면 보호가 사라진다)가 옛 기록의 뿌리 커밋 둘을 조상으로 가진 커밋·태그를 공개 저장소로 올리면 push 전체를 거부한다(그래서 `git push --tags` 도 막힌다).
-    공개 저장소는 **주소로** 알아본다 — 새·옛 주인 이름(`ch2su`·`chisu0208`) 둘 다, 대소문자 무시(11-06). 주인 이름이 또 바뀌면 훅의 목록에도 더할 것 — 안 그러면 origin 을 새 주소로 바꾸는 순간 보호가 소리 없이 꺼진다.
-    옛 기록의 커밋을 `main` 에 merge·cherry-pick 하지도 말 것 — merge 는 옛 기록 전체를, cherry-pick 은 옛 작성자(실제 이메일)를 끌고 온다. 필요한 건 파일 내용만 옮긴다.
+  - **옛 개발 기록(2026-09-21~11-02)은 공개하지 않았다** — **이 문서·`docs/` 의 그 무렵 커밋 해시(`6d1f61a` 등)와 이슈 번호 #1~#11 은 그 옛 기록의 것**이라 공개 저장소에선 찾을 수 없다.
+    옛 기록의 커밋·태그·브랜치(`claude/*`·`spike/*`)를 `origin` 에 올리거나 `main` 에 merge·cherry-pick 하지 말 것 — 옛 기록이 있는 PC 의 태그·push 보호 훅은 `CLAUDE.local.md`
   - **rebase·amend·force push 로 올린 기록을 고쳐 쓰지 말 것** (옛 기록 때도 웹에서 생긴 첫 커밋을 force push 로 지우지 않고 합쳤다 — `f7646a6`).
   - 커밋 작성자 이메일은 이 저장소 설정·전역 `~/.gitconfig` 모두 GitHub noreply 다 — 실제 주소가 작성자인 커밋을 push 하면 GitHub 가 막는다(GH007). 공개 정리의 나머지 경과는 docs/repo-history.md
-- GitHub CLI `gh` 는 winget 으로 설치한 `C:\Program Files\GitHub CLI\gh.exe` 다. 설치 전에 뜬 앱·셸에선 PATH 에 없으니 전체 경로로 부른다
 - **남은 버그·개선 거리는 GitHub 이슈로 관리한다** — 2026-10-30 분석에서 남은 낮은 버그 11건을 #1~#11 로 등록했고, 2026-10-31~11-01 모두 고쳤다
   (이 문서의 해당 서술 옆에 그 번호가 남아 있다 — **그 이슈들은 옛 비공개 저장소와 함께 지워졌다**. 공개 저장소의 이슈는 #1 부터 다시 매겨지니
   옛 번호는 '옛 이슈 #7' 처럼 구분해 가리킨다). 고칠 땐 커밋 메시지에 `Fixes #N` 을 넣는다(`main` 에 push 되면 공개 저장소의 그 이슈가 닫힌다). 이 문서의 서술도 같이 고친다.
