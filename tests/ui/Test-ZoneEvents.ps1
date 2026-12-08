@@ -23,9 +23,10 @@ param(
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
 $ExeDir = Resolve-ExeDir $ExeDir
+$given = @($Video, $PlainVideo)
 if (-not $Video) { $Video = Join-Path $RepoRoot 'publish\test4.mp4' }
 if (-not $PlainVideo) { $PlainVideo = Join-Path $RepoRoot 'publish\test1.mp4' }
-foreach ($v in $Video, $PlainVideo) { if (-not (Test-Path $v)) { throw "테스트 영상이 없습니다: $v" } }
+Confirm-TestVideos '구역 진입·나감 이벤트' @($Video, $PlainVideo) $given   # 기본 영상이 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
 $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 구역 파일·CSV 를 원본 영상 옆이 아니라 거기에 쓰고 지운다 (Common.ps1 New-TestVideo)
 $PlainVideo = New-TestVideo $PlainVideo   # 새 폴더라 구역 파일이 없다 — 이 테스트의 전제
 $roiFile = "$Video.roi.json"

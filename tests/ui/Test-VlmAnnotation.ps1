@@ -21,8 +21,9 @@ param(
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
 $ExeDir = Resolve-ExeDir $ExeDir
+$given = @($Video)
 if (-not $Video) { $Video = Join-Path $RepoRoot 'publish\test4.mp4' }
-if (-not (Test-Path $Video)) { throw "테스트 영상이 없습니다: $Video" }
+Confirm-TestVideos 'VLM 설명' $Video $given   # 기본 영상이 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
 $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 구역 파일·CSV 를 원본 영상 옆이 아니라 거기에 쓰고 지운다 (Common.ps1 New-TestVideo)
 $roiFile = "$Video.roi.json"
 $csvFile = "$Video.events.csv"

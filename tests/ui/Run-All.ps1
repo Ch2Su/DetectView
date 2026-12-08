@@ -1,10 +1,12 @@
 ﻿# UI 테스트 전체 실행. 하나라도 실패하면 종료 코드 1
 #   pwsh tests\ui\Run-All.ps1                            # bin\Debug 빌드 (먼저 dotnet build)
 #   pwsh tests\ui\Run-All.ps1 -ExeDir publish    # 배포본 스모크 테스트
-# 필요: GPU(DirectML), publish\test1.mp4. 테스트 중 DetectView 창이 떴다 닫히며 바탕화면을 캡처한다
+# 필요: GPU(DirectML). 테스트 영상(publish\test1·4·5·6.mp4 — 저장소에 없음)이 없으면 그 테스트(또는 그 단계)는 [INFO] 로 건너뛰고 끝에 모아 보인다.
+#   테스트 중 DetectView 창이 떴다 닫히며 바탕화면을 캡처한다
 param([string]$ExeDir)
 
 $failed = 0
+$global:SkippedForVideo = [System.Collections.Generic.List[string]]::new()   # Common.ps1 의 Add-VideoSkip 이 채운다
 
 # 스크립트는 UTF-8 BOM 으로 저장한다 — Windows PowerShell 5.1 은 BOM 없는 UTF-8 을 ANSI(이 PC 는 949)로 읽어 한국어 문자열이 깨진다.
 # 도구가 다시 쓰며 BOM 을 빼먹어도 pwsh 에선 멀쩡히 돌아 모르고 지나간다(Common.ps1 이 2026-11-03~17 그랬다) → 돌릴 때마다 본다
@@ -34,6 +36,11 @@ foreach ($test in 'Test-FilePlayback.ps1', 'Test-Tracking.ps1', 'Test-Roi.ps1', 
         "$($_.ScriptStackTrace)" -split "`r?`n" | Where-Object { $_ -match '\.ps1: ' } | Select-Object -First 3 | ForEach-Object { "    $_" }
         $failed++
     }
+    ''
+}
+if ($global:SkippedForVideo.Count) {
+    "=== 테스트 영상이 없어 건너뛴 곳 $($global:SkippedForVideo.Count) 개 (README '테스트') ==="
+    $global:SkippedForVideo | ForEach-Object { "  $_" }
     ''
 }
 if ($failed) { "=== 실패한 테스트 파일 $failed 개 ==="; exit 1 }

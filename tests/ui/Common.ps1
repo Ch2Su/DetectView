@@ -192,6 +192,28 @@ function Remove-TestVideos {
     $TestVideoDirs.Clear()
 }
 
+# 기본 테스트 영상(publish\test*.mp4)은 사용 권리를 확인하지 못해 저장소에 없다(README '테스트'). 없으면 그 테스트 파일을 [INFO] 로 건너뛰고 끝낸다(실패 0) —
+# GitHub 에서 받은 사람도 Run-All 로 돌릴 수 있는 것만 돌리게 (2026-12-08 — 예전엔 영상이 없으면 13개 파일 중 11개가 '테스트 영상이 없습니다' 로 실패했다).
+# 인자로 직접 준 영상(-Video 등)이 없으면 경로를 잘못 준 것이라 예전처럼 던진다 — 호출부는 기본값을 채우기 전의 인자를 -Given 으로 넘긴다.
+#   $given = @($Video); if (-not $Video) { $Video = <기본> }; Confirm-TestVideos '파일 재생' $Video $given
+function Confirm-TestVideos([string]$What, [string[]]$Paths, [string[]]$Given = @()) {
+    foreach ($g in $Given) { if ($g -and -not (Test-Path -LiteralPath $g)) { throw "테스트 영상이 없습니다: $g" } }
+    $missing = @($Paths | Where-Object { -not (Test-Path -LiteralPath $_) })
+    if (-not $missing.Count) { return }
+    Add-VideoSkip $What $missing
+    Complete-Test
+}
+# 영상이 없어 건너뛴 곳을 [INFO] 로 남기고 $global:SkippedForVideo 에도 적는다 — Run-All 이 끝에 모아 보인다
+# (이 PC 처럼 영상이 있어야 할 곳에서 빠져도 '모두 통과' 한 줄로만 지나가지 않게). 테스트의 한 단계만 건너뛸 때도 이것을 부른다
+function Add-VideoSkip([string]$What, [string[]]$Missing) {
+    $names = ($Missing | ForEach-Object { Split-Path $_ -Leaf }) -join ' · '
+    Note "$What 건너뜀" "테스트 영상이 없음: $names (저장소에 없는 영상 — README '테스트')"
+    if ($null -eq $global:SkippedForVideo) { $global:SkippedForVideo = [System.Collections.Generic.List[string]]::new() }
+    # 부른 테스트 파일 — Confirm-TestVideos 를 거쳐 오면 바로 위가 이 파일이라 공용 파일이 아닌 첫 단계를 찾는다
+    $test = Get-PSCallStack | Where-Object { $_.ScriptName -and (Split-Path $_.ScriptName -Leaf) -ne 'Common.ps1' } | Select-Object -First 1
+    $global:SkippedForVideo.Add("$(if ($test) { Split-Path $test.ScriptName -Leaf } else { '?' }) — $What ($names)")
+}
+
 # 앱을 끄고 실제로 끝날 때까지(최대 10초) 기다린다 — Stop-Process 는 기다리지 않아서, 곧바로 다음 테스트를 띄우거나 exe 폴더를 지우면
 # 내려가는 중인 앱이 GPU·파일을 쥐고 있을 수 있다. 예전엔 호출부마다 WaitForExit 을 붙이거나(Test-NpuSwitch) 빠뜨렸고,
 # Start-DetectView 가 실패하며 죽인 앱은 호출부가 프로세스를 받지 못해 기다릴 수도 없었다

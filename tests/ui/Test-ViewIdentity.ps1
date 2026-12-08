@@ -34,7 +34,7 @@ $ExeDir = Resolve-ExeDir $ExeDir
 if (-not $Video) {
     $Video = Join-Path $RepoRoot 'experiments\TrackerCheck\out\test4_revisit.mp4'
     if (-not (Test-Path $Video)) {
-        if (-not (Test-Path (Join-Path $RepoRoot 'publish\test4.mp4'))) { throw "테스트 영상이 없습니다: publish\test4.mp4 (합성 영상의 원본)" }
+        Confirm-TestVideos '화면 식별' (Join-Path $RepoRoot 'publish\test4.mp4')   # 합성 영상의 원본 — 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
         & dotnet run --project (Join-Path $RepoRoot 'experiments\TrackerCheck') -- mkrevisit $Video | Out-Host
     }
 }

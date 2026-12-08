@@ -23,9 +23,10 @@ param(
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
 $ExeDir = Resolve-ExeDir $ExeDir
+$given = @($Video4, $Video5)
 if (-not $Video4) { $Video4 = Join-Path $RepoRoot 'publish\test4.mp4' }
 if (-not $Video5) { $Video5 = Join-Path $RepoRoot 'publish\test5.mp4' }
-foreach ($v in $Video4, $Video5) { if (-not (Test-Path $v)) { throw "테스트 영상이 없습니다: $v" } }
+Confirm-TestVideos '화면 전환 감지' @($Video4, $Video5) $given   # 기본 영상이 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
 $Video4 = New-TestVideo $Video4   # 임시 폴더의 하드 링크 — 원본 영상 옆의 파일을 읽거나 건드리지 않는다 (Common.ps1)
 $Video5 = New-TestVideo $Video5
 

@@ -41,9 +41,11 @@ param(
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
 $ExeDir = Resolve-ExeDir $ExeDir
+if ($Video -and -not (Test-Path -LiteralPath $Video)) { throw "테스트 영상이 없습니다: $Video" }
 if (-not $Video) { $Video = Join-Path $RepoRoot 'publish\test1.mp4' }
-if (-not (Test-Path $Video)) { throw "테스트 영상이 없습니다: $Video" }
-$Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 원본 영상 옆의 파일을 읽거나 건드리지 않는다 (Common.ps1)
+# 영상은 5) HUD → 파일 전환에만 쓴다 — 기본 영상이 없으면 그 단계만 건너뛰고 HUD·결함 주입은 그대로 본다 (2026-12-08)
+if (Test-Path -LiteralPath $Video) { $Video = New-TestVideo $Video }   # 임시 폴더의 하드 링크 — 원본 영상 옆의 파일을 읽거나 건드리지 않는다 (Common.ps1)
+else { Add-VideoSkip '5) HUD → 파일 전환' $Video; $Video = $null }
 
 # 오버레이 창 찾기: 이 프로세스의 보이는 최상위 창 중 클릭 통과(WS_EX_TRANSPARENT)이고 제목이 오버레이(OverlayWindow.xaml 의 Title)인 것.
 # UIA 는 클릭 통과·레이어드 창을 믿을 만하게 보여 주지 않아 Win32 로 직접 센다.
@@ -276,19 +278,21 @@ try {
     }
     else { Note '정지 → 추적 번호 지움' "정지 전에 번호가 비어 있어 확인 못 함 (HUD 대상 모니터에 검출할 물체 없음) — 번호='$($count.Current.ItemType)'" }
 
-    # 5) HUD 에서 정지 없이 곧바로 파일 열기 → 오버레이가 닫히고 파일이 재생된다
-    Click (ById $root 'Btn_Screen')
-    $ok = WaitFor { (NameOf $status) -like '*캡처 *' -and (OverlayCount $proc) -eq 1 } 10000
-    Check 'HUD 다시 시작' $ok "상태='$(NameOf $status)'"
-    Open-VideoFile $root $Video
-    $ok = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
-    Check 'HUD → 파일 전환' $ok "상태='$(NameOf $status)' 버튼='$(NameOf $play)'"
-    Check 'HUD → 파일: 오버레이 닫힘' ((OverlayCount $proc) -eq 0) "클릭 통과 창 $(OverlayCount $proc)개"
-    Check 'HUD → 파일: SAHI 활성' $sahi.Current.IsEnabled ''
+    if ($Video) {
+        # 5) HUD 에서 정지 없이 곧바로 파일 열기 → 오버레이가 닫히고 파일이 재생된다
+        Click (ById $root 'Btn_Screen')
+        $ok = WaitFor { (NameOf $status) -like '*캡처 *' -and (OverlayCount $proc) -eq 1 } 10000
+        Check 'HUD 다시 시작' $ok "상태='$(NameOf $status)'"
+        Open-VideoFile $root $Video
+        $ok = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
+        Check 'HUD → 파일 전환' $ok "상태='$(NameOf $status)' 버튼='$(NameOf $play)'"
+        Check 'HUD → 파일: 오버레이 닫힘' ((OverlayCount $proc) -eq 0) "클릭 통과 창 $(OverlayCount $proc)개"
+        Check 'HUD → 파일: SAHI 활성' $sahi.Current.IsEnabled ''
 
-    Click (ById $root 'Btn_Stop')
-    $ok = WaitFor { (NameOf $status) -eq '정지됨' } 5000
-    Check '파일 정지' $ok "상태='$(NameOf $status)'"
+        Click (ById $root 'Btn_Stop')
+        $ok = WaitFor { (NameOf $status) -eq '정지됨' } 5000
+        Check '파일 정지' $ok "상태='$(NameOf $status)'"
+    }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc }

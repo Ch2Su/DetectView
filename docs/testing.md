@@ -7,6 +7,10 @@
 
 `tests/ui/` — 실제 앱을 띄워 UI Automation 으로 조작하는 회귀 테스트. 단위 테스트는 아직 없다.
 
+기본 테스트 영상(`publish\test1·4·5·6.mp4`)이 없으면 그 영상을 쓰는 테스트 파일(또는 `Test-ScreenHud`·`Test-FileDetectFault` 의 마지막 단계)은 `[INFO]` 로 건너뛰고,
+`Run-All` 이 끝에 '테스트 영상이 없어 건너뛴 곳' 으로 모은다(2026-12-08 — `Common.ps1` `Confirm-TestVideos` · `Add-VideoSkip`. 영상은 공개 저장소에 없어 GitHub 에서 받은 사람은 13개 파일 중 11개가 '테스트 영상이 없습니다' 로 실패했다).
+건너뛴 파일은 항목 수가 0 이라 지난 통과 수와 견줄 수 없다. `-Video` 로 직접 준 영상이 없으면 예전처럼 실패(던짐)다. 영상별로 쓰는 테스트는 README '테스트' 의 표
+
 ```bash
 pwsh tests/ui/Run-All.ps1
 ```

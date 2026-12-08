@@ -399,7 +399,9 @@ pwsh tests/ui/Run-All.ps1
 ```
 
 - 기본 대상은 `bin\Debug` 아래 **가장 최근에 빌드된** `DetectView.exe`(먼저 `dotnet build`). `-ExeDir publish` 로 배포본도 본다(상대 경로는 저장소 루트 기준).
-  필요: GPU(DirectML), `publish\test1~5.mp4`(gitignore — worktree 에선 `publish` 연결을 둔다, '빌드 · 배포'), 있으면 `test6.mp4`(`Test-CameraPose` — 없으면 [INFO] 로 건너뜀). 실행 중 창이 떴다 닫히고 바탕화면을 캡처한다.
+  필요: GPU(DirectML), `publish\test1·4·5.mp4`(gitignore — worktree 에선 `publish` 연결을 둔다, '빌드 · 배포'), 있으면 `test6.mp4`(`Test-CameraPose`). 실행 중 창이 떴다 닫히고 바탕화면을 캡처한다.
+  **기본 영상이 없으면 그 테스트(또는 그 단계)는 실패가 아니라 [INFO] 로 건너뛰고 `Run-All` 이 끝에 '테스트 영상이 없어 건너뛴 곳' 으로 모은다**(2026-12-08 — 영상은 공개 저장소에 없어 GitHub 에서 받은 사람은 11개 파일이 실패했다. 영상별 목록은 README '테스트').
+  이 PC 에선 영상이 다 있으니 **그 목록이 나오면 영상이 빠진 것** — 통과 수를 지난 기록과 견주기 전에 본다. `-Video` 로 직접 준 영상이 없으면 예전처럼 실패다(`Common.ps1` `Confirm-TestVideos` · `Add-VideoSkip`)
   NPU 전환 검사는 AMD NPU 와 exe 옆 짝 모델이 있을 때만 돈다(데스크탑에선 [INFO] 로 건너뛴다)
 - **영상은 `New-TestVideo` 로 연다**(`Common.ps1` — 임시 폴더에 하드 링크, finally 에서 `Remove-TestVideos`). 앱이 영상 옆에 구역 파일·CSV 를 쓰고 테스트도 그 자리에 쓰고 지우므로
   원본 영상을 곧바로 열면 사용자의 구역 파일·복구본을 지울 수 있었다(2026-11-28 — `Test-Roi` 가 그랬다). 새 테스트도 원본 경로를 앱에 넘기지 말 것

@@ -119,7 +119,18 @@ pwsh tests/ui/Run-All.ps1
 ```
 
 - 실제 앱을 띄워 UI Automation 으로 조작하는 회귀 테스트입니다. 몇 분 동안 창이 여러 번 떴다 닫히고, 마우스를 움직이고, 바탕화면을 캡처합니다. 종료 코드 0 이면 모두 통과입니다.
-- 테스트 영상(`publish\test1.mp4` · `test4.mp4` · `test5.mp4`)은 저장소에 들어 있지 않습니다. 가변 프레임레이트 표본만 `tests/ui/media` 에 있습니다.
+- 테스트 영상(`publish\test1.mp4` · `test4.mp4` · `test5.mp4` · `test6.mp4`)은 사용 권리를 확인하지 못해 저장소에 들어 있지 않습니다. 가변 프레임레이트 표본만 `tests/ui/media` 에 있습니다.
+  영상이 없으면 그 영상을 쓰는 테스트(또는 그 단계)는 `[INFO]` 로 건너뛰고, `Run-All` 이 끝에 건너뛴 곳을 모아 보여 줍니다. 건너뛰기만 있으면 종료 코드는 0 입니다.
+  기대값이 영상 내용(멈춘 차의 위치·시각 등)에 맞춰져 있어 다른 영상을 `-Video` 로 넣으면 앱이 멀쩡해도 실패합니다.
+
+  | 필요한 영상 | 테스트 |
+  |---|---|
+  | 없음 | `Test-VfrPlayback`(`tests/ui/media` 의 표본) · `Test-ScreenHud`(마지막 'HUD → 파일 전환' 단계만 `test1`) |
+  | `test1.mp4` | `Test-FilePlayback` · `Test-NpuSwitch` · `Test-FileDetectFault`(마지막 단계만 `test4`) |
+  | `test4.mp4` | `Test-Tracking` · `Test-Roi` · `Test-Incident` · `Test-VlmAnnotation` · `Test-ViewIdentity`(`test4` 조각을 이어 붙인 합성 영상) |
+  | `test1` + `test4` | `Test-ZoneEvents` |
+  | `test4` + `test5` | `Test-SceneChange` |
+  | `test6.mp4` | `Test-CameraPose` |
 - 배포본 검사: `pwsh tests/ui/Run-All.ps1 -ExeDir publish`
 - 영상·GPU 없이 도는 추적기·유고 규칙 검증: `dotnet run --project experiments/TrackerCheck/TrackerCheck.csproj -c Release -- selftest`
 
