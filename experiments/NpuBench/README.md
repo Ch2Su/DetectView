@@ -156,6 +156,23 @@ uv run --no-project --python 3.12 --with onnxruntime --with onnx --with sympy py
 experiments\NpuBench\bin\Release\net10.0-windows10.0.26100.0\win-x64\NpuBench.exe --trt --trt-fp16 experiments\NpuBench\out\best.fp16.onnx --gpu-only
 ```
 
+## 결과 7 — 10클래스 YOLO26m 1280×736 짝 (2026-12-08, 노트북 · VitisAI EP 1.8.80 → 2.1000.81)
+
+12-06 데스크탑(NPU 없음)에서 만든 짝(`tools\Make-NpuModel.ps1` — 보정 입력 1280×736, 90초, 21.7 MB, MD5 `70E5D956…`)을 노트북에서 처음 NPU 로 돌렸다.
+노트북에 새로 clone 한 저장소의 Debug 빌드, 앱 소스는 고치지 않음. 60장 · 전원 연결. 노트북에 테스트 영상(test1~5)이 없어 1080p60 화면 녹화 셋(1920×1080 · 60fps)으로 쟀다 — 일치도를 test1~5 로 잰 지난 기록과 바로 견주지 말 것.
+
+| 백엔드 | 추론 평균 / 중앙 / p95 | 첫 세션 (컴파일) | GPU 대비 재현율 / 정밀도 |
+|---|---|---|---|
+| GPU (DirectML, FP32 — RTX 5060 Laptop) | 29.5 / 29.3 / 32.1 ms | 0.9 s | (기준 검출 648개) |
+| **NPU (VitisAI, 짝 A16W8)** | **76.5 / 76.4 / 77.6 ms** | 92 s (1.8.80) · 102 s (2.1000.81) | **90.7% / 97.7%** |
+| (참고) CPU 로 돌린 같은 짝 | 799 ms | 0.4 s | 93.2% / 95.4% |
+
+- NPU 는 GPU 보다 2.6배 느리다. 640×384 짝(결과 5 — 20.4 ms)의 3.7배 — 입력 화소가 3.8배라 거의 비례
+- 같은 짝의 NPU vs CPU: 94.2% / 99.0%. 놓친 박스 60개 모두 신뢰도 0.3 바로 아래(결과 4·5 와 같은 꼴)
+- 노드 배치: VitisAI 그래프 하나(76 ms) + CPU 28개(end-to-end 꼬리, 약 2 ms) — 640×384 때와 같은 꼴
+- 첫 측정 뒤 Windows ML 카탈로그가 EP 를 새로 깔았다(VitisAI 2.1000.81 · TensorRT for RTX 2.50.53 · AMD GPU 2.2611.67). 새 EP 로 다시 재도 검출은 개수까지 같고 시간도 같다(첫 컴파일만 92 → 102초)
+- 앱에선 재생 처리 약 12 FPS — 이 모델은 NPU 로 원본 속도를 못 낸다(docs/npu.md · docs/testing.md 'Test-NpuSwitch')
+
 ## 알게 된 것 (함정)
 
 1. **FP32 모델을 그대로 넣으면 실패한다.** EP 가 BF16 으로 바꿔(VAIML) 분할 분석까지는 하지만, NPU 커널 빌드(aiecompiler 의 Peano)가

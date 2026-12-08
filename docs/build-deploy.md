@@ -61,7 +61,7 @@
   - 속도(NpuBench `--gpu-only --trt`, `session.Run`): 640×384 DirectML 6.6 ms · TensorRT FP32 3.9 ms, **1280×736 DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · FP16 6.1 ms**
     (FP16 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8%). 앱 재생(Debug): DirectML 로는 처리 약 36 FPS 라 30fps test4 는 1.00배속이지만 60fps 는 test5 0.56 · test6 0.51 · AV1 녹화 0.48 · 0.41배속,
     TensorRT 로는 test5 1.00 · test6 0.96 · AV1 0.89 · 0.70 → **사용자 결정으로 켤 때 TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(docs/npu.md 'TensorRT')
-  - 짝: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). 데스크탑엔 NPU 가 없어 NPU 짝은 만들기만 했다(정확도 미확인)
+  - 짝: `tools\Make-NpuModel.ps1`(90초, 21.7 MB — 보정 입력도 1280×736) · `tools\Make-Fp16Model.ps1`(41.1 MB). 데스크탑엔 NPU 가 없어 NPU 짝은 만들기만 했다(정확도 미확인 → 2026-12-08 노트북에서 확인: NPU 76.5 ms · GPU 대비 90.7% / 97.7% — docs/npu.md)
   - 두 도구 스크립트엔 Zone.Identifier(내려받은 파일 표시)가 붙어 있어 `pwsh -File` 은 RemoteSigned 에 막힌다 — 표시는 사용자 몫이라 그대로 두고 PowerShell 도구 안에서 돌렸다
 
 ## 창 제목 만드는 법

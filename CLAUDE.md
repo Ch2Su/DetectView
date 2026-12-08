@@ -21,6 +21,7 @@ Windows 그래픽 설정(`HKCU\…\UserGpuPreferences`)은 exe 경로별이라 �
 
 - **지금: 데스크탑** `C:\DetectView` — Intel i5-14400F · **NVIDIA RTX 5060 Ti 두 장**(2026-12-05 확인 — GPU 0 PCIe x8 — 놀 때 1.5 GB 를 써 바탕화면이 여기로 보인다, GPU 1 x4. 그 전 기록·실측은 한 장 때다. 내장 그래픽 없음 → 하이브리드 GPU 아님) · **NPU 없음** · 배터리 없음 · 모니터 1대 2560×1440
 - 그 전: 노트북 `E:\DetectView` — Ryzen AI 5 340 · Radeon 840M + RTX 5060 Laptop(하이브리드) · AMD NPU · 배터리.
+  2026-12-08 노트북에 `C:\DetectView\repo` 로 새로 clone 해 NPU 를 확인했다(docs/npu.md) — 지금 노트북엔 E: 드라이브도 테스트 영상도 없다. 거기서 고친 테스트·문서는 올리지 않았다(사용자 결정 — 실측만 이 저장소 문서로 옮겼다)
   **이 문서·`docs/`·메모에서 2026-11-17 전의 '이 PC'·성능 실측·GPU 이름·`E:\` 경로는 모두 노트북 것이다** — 데스크탑에서 잰 값과 섞어 견주지 말 것(날짜가 붙은 옛 기록은 그때 사실이라 고치지 않는다)
 - 데스크탑에선 확인할 수 없는 것: 하이브리드 GPU·DXGI 어댑터 함정("화면 HUD"), NPU(장치 목록에서 막히고 `Test-NpuSwitch` 의 NPU 쪽은 [INFO] 로 건너뛴다 — NPU 실패 경로 셋은
   툴팁 사유만 본다. 항목은 VitisAI 가 없어 어차피 막혀 있다). 그 코드·규칙은 그대로 둔다 — 그 영역을 고치면 검증이 비는 걸 알린다
@@ -337,7 +338,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - TensorRT(NVIDIA TensorRT for RTX — Windows ML 카탈로그의 `NvTensorRTRTXExecutionProvider`, 새 NuGet 없음): FP16 짝으로 `session.Run` 약 2.8 ms(DirectML FP32 10.0 · 검출 99.6% / 99.9% 같음 · 같은 입력이면 비트까지 같다 — 노트북·640×384 때).
   데스크탑 · 1280×736 10클래스(12-06): DirectML 20.6 ms · TensorRT FP32 12.9 · **FP16 6.1 ms**, FP16 검출은 DirectML 대비 99.8% / 99.8%(NpuBench).
   대가는 추론 동안 그 스레드가 GPU 를 기다리며 돈다(1회당 CPU ≈ 추론 시간) · 첫 엔진 만들기 약 10초(캐시 뒤 수 초) · NVIDIA RTX(Ampere 이후)에서만 EP 가 나온다. CUDA 그래프 켬(EP 기본값)
-- `_yolo` 교체는 `SwapYolo`(락 안에서 바꾸고 옛 것은 백그라운드 해제). NPU 는 GPU 보다 2.3~2.5배 느리다(YOLO26m 640×384 `session.Run` 8.8 vs 20.4 ms — 11-06) — NPU 의 이점은 GPU 를 비워 두는 것과 전력
+- `_yolo` 교체는 `SwapYolo`(락 안에서 바꾸고 옛 것은 백그라운드 해제). NPU 는 GPU 보다 2.3~2.5배 느리다(YOLO26m 640×384 `session.Run` 8.8 vs 20.4 ms — 11-06). **10클래스 1280×736 짝은 노트북에서 GPU 29.5 vs NPU 76.5 ms**(2.6배 — 12-08):
+  앱 재생 처리 약 12 FPS 라 30fps 영상도 약 0.4배속 — 이 모델은 NPU 로 원본 속도를 못 낸다(검출 일치 90.7% / 97.7%, docs/npu.md) — NPU 의 이점은 GPU 를 비워 두는 것과 전력
 
 ## 화면 디자인 (2026-11-01 개편 — 시안 B '관제 콘솔' · 색 조합 B2 '스틸 블루')
 
@@ -405,7 +407,7 @@ pwsh tests/ui/Run-All.ps1
 - **테스트 영상이 없다고 사용자의 녹화·영상 등 개인 파일을 찾아 대신 쓰지 않는다**(UI 테스트 · NpuBench 등 실험도) — 건너뛰거나, 어떤 파일을 왜 쓸지 **먼저 묻는다**.
   2026-12-08 새로 clone 한 노트북의 세션이 영상이 없자 PC 의 화면 녹화를 묻지 않고 `publish\test1~3.mp4` 로 하드 링크해 NPU 테스트에 썼다(사용자 지적 — 그 변경은 올리지 않았다).
   사용자가 경로를 직접 준 파일은 그 일에만 쓰고, 개인 영상의 내용은 저장소·공개 문서에 넣지 않는다
-  NPU 전환 검사는 AMD NPU 와 exe 옆 짝 모델이 있을 때만 돈다(데스크탑에선 [INFO] 로 건너뛴다)
+  NPU 전환 검사는 AMD NPU 와 exe 옆 짝 모델이 있을 때만 돈다(데스크탑에선 [INFO] 로 건너뛴다). **1280×736 모델에선 NPU PC 에서 NPU 배속 검사 셋이 실패한다**(NPU 가 원본 속도를 못 내서 — 앱 잘못이 아니다, docs/testing.md 'Test-NpuSwitch')
 - **영상은 `New-TestVideo` 로 연다**(`Common.ps1` — 임시 폴더에 하드 링크, finally 에서 `Remove-TestVideos`). 앱이 영상 옆에 구역 파일·CSV 를 쓰고 테스트도 그 자리에 쓰고 지우므로
   원본 영상을 곧바로 열면 사용자의 구역 파일·복구본을 지울 수 있었다(2026-11-28 — `Test-Roi` 가 그랬다). 새 테스트도 원본 경로를 앱에 넘기지 말 것
 - 요소는 **`x:Name`(UIA AutomationId)** 으로 찾고 [파일 열기]만 버튼 글자로 찾는다. 버튼 아이콘은 `Ui.Glyph` 로 그린다 — `Content` 를 문자열이 아닌 것으로 바꾸면 UIA 이름이 비어 버튼을 못 찾는다.

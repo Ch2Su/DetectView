@@ -63,6 +63,17 @@
   CPU 로 돌린 같은 짝은 98.8% / 97.5% 라 어긋남의 대부분은 NPU 실행 몫이다. 어긋난 박스는 모두 신뢰도 0.3 경계 근처
 - **8클래스 YOLO26m 640×384 짝 (2026-11-08 — 루트 모델을 바꾸며, NpuBench README 결과 5)**: 29초, 21.4 MB, MD5 `546567CB…`. `session.Run` GPU 8.9 ms vs NPU 20.4 ms(7클래스 판과 같다),
   GPU 검출 대비 **96.5% / 98.6%**, 작은 물체 95.8%. 새 짝이라 NPU 첫 전환은 다시 컴파일한다(약 1분 — 캐시 키가 NPU 모델 MD5 로 바뀐다)
+- **10클래스 YOLO26m 1280×736 짝 (2026-12-06 데스크탑에서 만들고 2026-12-08 노트북에서 처음 NPU 로 — NpuBench README 결과 7)**: 90초, 21.7 MB, MD5 `70E5D956…`(`npu_source_md5` = 루트 `A828ADCA…`).
+  노트북(Ryzen AI 5 340 · RTX 5060 Laptop · NPU 드라이버 32.0.20102.4480) · 전원 연결 · `session.Run` 60장: GPU(DirectML FP32) 29.5 ms vs **NPU 76.5 ms(2.6배 느림)** · CPU 로 돌린 같은 짝 799 ms.
+  NPU 시간은 640×384 짝(20.4 ms)의 3.7배 — 입력 화소가 3.8배라 거의 비례한다. 첫 컴파일 92초(VitisAI 1.8.80) · 102초(2.1000.81). 노드 배치는 VitisAI 그래프 하나(76 ms) + CPU 28개(end-to-end 꼬리, 약 2 ms) — 640×384 때와 같은 꼴.
+  GPU 검출 대비 **90.7% / 97.7%**(기준 648개), 같은 짝의 NPU vs CPU 94.2% / 99.0% — 놓친 박스 60개 모두 신뢰도 0.3 바로 아래. 노트북에 테스트 영상(test1~5)이 없어 1080p60 화면 녹화 셋(1920×1080 · 60fps)으로 쟀다 — 일치도를 test1~5 로 잰 지난 기록과 바로 견주지 말 것.
+  **이 모델은 NPU 로 원본 속도를 못 낸다**: 앱 재생 처리 약 12 FPS — 60fps 녹화 0.19배속, 30fps 영상도 약 0.4배속(셈). NPU 의 이점(GPU 를 비워 둠 · 전력)만 남는다.
+  `Test-NpuSwitch` 의 NPU 배속 검사 셋은 그래서 NPU PC 에서 실패한다(docs/testing.md 'Test-NpuSwitch')
+- **EP 가 바뀌었다 (2026-12-08, 노트북)**: 테스트 도중(16:37) Windows ML 카탈로그가 EP 를 새로 받아 깔았다 — VitisAI 1.8.80 → **2.1000.81** · TensorRT for RTX 2.30.51 → 2.50.53 · AMD GPU 1.8.65 → 2.2611.67.
+  새 VitisAI 로 다시 재도 검출은 개수까지 같고 시간도 같다(첫 컴파일만 92 → 102초 — 캐시 키에 EP 버전이 들어가 다시 컴파일한다). 그날 캐시 키:
+  `70E5D9562D2EF1EA4A1A42EA0554B5C5_2.1000.81.0_1.30.1.20261030.2.1ef9e54`. 데스크탑의 TensorRT EP 는 이미 2.50.53 이었다(11-25 부터 — `trt_cache` 키 폴더 이름, 12-08 확인)
+- **배터리 (2026-12-08, 노트북 · 같은 60fps 녹화, 앱 재생 처리 FPS)**: TensorRT 65.5 → 53.9 · DirectML 28.4 → 20.8 · NPU 12.0 → 11.7 — 배터리에선 GPU 쪽만 느려진다.
+  그래서 `Test-NpuSwitch` 의 'TensorRT 재생 속도'가 배터리에서 0.78배속으로 실패했다(전원 연결이던 앞 실행에선 0.92배속 통과)
 - **짝 모델 `best.npu.onnx`**: `pwsh tools\Make-NpuModel.ps1 [-Model <경로>] [-Bench]` 로 원본 옆에 만든다(약 30~40초, uv 로 `tools/npu_quantize.py` 실행).
   메타데이터 `npu_source_md5`(원본 파일 MD5)·`npu_quant`·`npu_calib`·`npu_resize`(보정 입력의 축소 방식 — 2026-11-05 부터 `linear`, 없으면 Nearest 로 보정한 옛 짝)가 들어간다 — 앱은 앞의 둘로 원본과 짝인지 확인한다(`CheckNpuModel` — `npu_resize` 는 보지 않는다).
   **루트 `best.npu.onnx` 는 git 으로 추적한다**(루트 `best.onnx` 의 짝). `publish\best.onnx` 를 바꾸면 **그 짝도 다시 만든다**.
