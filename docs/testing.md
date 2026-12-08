@@ -316,9 +316,9 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
-- **2026-12-09, 데스크탑 — 배포본 `03e4a37`**(화면 문구만 바뀐 판 — docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **292 항목 모두 통과**(다시 돌린 것 없음).
-  Debug 는 문구가 바뀐 쪽 `Test-VlmAnnotation` · `Test-NpuSwitch` 만 돌렸다(실패 0) — **Debug 전체 `Run-All` 은 아래 12-06 이 마지막**이고,
-  12-08 에 테스트 영상이 없으면 건너뛰게 고친 스크립트들(`a513974`)은 배포본 실행으로만 전체를 지나갔다(Debug 전용 `Test-FileDetectFault` 는 그날 따로 통과)
+- **2026-12-09, 데스크탑 — `03e4a37`**(10클래스 1280×736 + TensorRT 기본 판에서 화면 문구만 바뀐 판 — docs/build-deploy.md '배포 이력'):
+  Debug `Run-All` **357 항목 모두 통과**(6.6분) · 배포본 `Run-All -ExeDir publish` **292 항목 모두 통과**. 둘 다 다시 돌린 파일 없이 한 번에 통과했고 건너뛴 영상도 없다.
+  12-08 에 테스트 영상이 없으면 건너뛰게 고친 스크립트들(`a513974`)도 이 두 실행으로 전체를 지나갔다. `TrackerCheck selftest` 는 다시 돌리지 않았다(아래 12-06 뒤로 바뀐 것은 주석·화면 문구뿐)
 - **2026-12-06 늦은 밤, 데스크탑 — 10클래스 YOLO26m 1280×736 루트 모델 + TensorRT 기본 장치 판**(`faf0df0` — docs/build-deploy.md '10클래스 YOLO26m 1280×736' · docs/npu.md '기본 장치').
   Debug `Run-All` **356 통과 · 1 실패**: 실패 하나는 `Test-ViewIdentity` 의 표본 수(`A 로 돌아옴` 27개 < 30 — 값은 27/27 맞음). 그 파일만 다시 돌려도 표본 수가 모자라(19·19·27, 다음엔 1.1초 구간 4개 < 5)
   구간 문턱을 초당 3개쯤으로 내리고 다시 돌려 **27 모두 통과**(위 '함정' 3). `TrackerCheck selftest` 모두 통과(141).
@@ -328,7 +328,7 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
   `TrackerCheck selftest` 는 4.13 으로 빌드한 같은 소스의 출력과 ⑬ 25 한 줄의 수치(둘째 움직임을 2초 늦게 잡음 — `FindHomography` 의 미세한 차이)와 시간 재는 [INFO] 한 줄만 다르다(docs/runtime.md 'OpenCvSharp 판').
   Windows ML 2.6.93 · SkiaSharp 4.159.0 판(`bdbbff6`)도 Debug `Run-All` 353 모두 통과 · RuntimeParity(WinML) 검출 CSV 가 올리기 전과 바이트까지 같다
 - **2026-12-08, 데스크탑 실측**(배포본 `faf0df0`): `Measure-Fps` `--gpu` 37.8 · 33.3 / TensorRT 81.6 FPS(위 '실행') · '재생 중 시크 직후 SAHI' 의 35 ms 판별력 9/10(위 `Test-FilePlayback`)
-- **파일별 항목 수**(데스크탑 — Debug 열은 2026-12-01 밤 353 모두 통과한 실행, 배포본 열은 2026-12-09 292 모두 통과한 실행):
+- **파일별 항목 수**(2026-12-09, 데스크탑 — Debug 357 · 배포본 292 모두 통과한 실행):
 
   | 테스트 | Debug | 배포본(Release) |
   |---|---|---|
@@ -344,9 +344,7 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
   | `Test-VfrPlayback` | 36 | 36 |
   | `Test-FileDetectFault` | 22 | [INFO] |
   | `Test-ScreenHud` | 39(화면에 물체 없음) | 25 |
-  | `Test-NpuSwitch` | 39(NPU 쪽은 건너뜀) | 40 |
-
-  12-06 에 `Test-NpuSwitch` 에 기본 장치 검사가 더해져 데스크탑 · Debug 42 가 됐다(그날의 파일별 수는 적어 두지 않았다 — 합계만 위)
+  | `Test-NpuSwitch` | 43(NPU 쪽은 건너뜀) | 40 |
 - **노트북에서의 마지막 전체 통과**: 2026-11-08 저녁(8클래스 YOLO26m 640×384 · TensorRT 를 넣은 판) — 배포본 `Run-All -ExeDir publish` 270 항목 모두 통과, Debug 는 305 항목 중 304
   (남은 1건은 `Test-Incident` 표본 수 — 그 파일만 다시 돌려 통과). `Test-NpuSwitch` 는 NPU 쪽 19 항목을 더해 55 였다. 그 뒤 노트북 기록은 12-08 의 `Test-NpuSwitch` 뿐이다(위 — 55 통과 · 3 실패)
 - **데스크탑으로 옮긴 날**(2026-11-17): 노트북에서 통째로 복사해 온 배포본으로 `Run-All -ExeDir publish` 251, 그날 빌드한 Debug 로 286 항목 모두 통과 — 노트북의 270 · 305 에서 NPU 쪽 19 항목만 빠진 수다.
