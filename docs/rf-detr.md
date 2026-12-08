@@ -10,7 +10,7 @@
 - ① 결과(전원 연결 — 배터리면 모두 25% 안팎 느리다): **모든 노드가 DirectML** 에 올라간다(GridSample 도 — 다만 융합 그래프 밖이라 디코더 층마다 그래프가 쪼개진다).
   C# 전처리·후처리로 낸 검출이 PyTorch `predict()` 와 100% 같다. `session.Run` 중앙 FP32: 앱 YOLO26s 6.4 · RF-DETR N 9.7 · S 16.8 · M 21.7 · YOLO26m(COCO) 14.0 ms —
   **같은 COCO 정확도의 YOLO26 보다 20~50% 느리다**(N ≈ YOLO26s 1.5배, S ≈ YOLO26m 1.2배 — T4·TensorRT 발표값과 순서가 뒤집힘). FP16 이면 RF-DETR N 5.2 · S 9.1 · M 12.2 ms(검출 98~99.5% 일치). YOLO FP16 은 DirectML 그래프 융합 실패로 못 쟀다
-- **오래 도는 벤치·학습은 전원을 연결하고** — 이 노트북은 배터리일 때 20분 동안 입력이 없으면 유휴 절전(Modern Standby)에 들어가 GPU 작업도 멈춘다(11-04 실제로 벤치 한 회차가 멈춤, Kernel-Power 506 'Idle Timeout').
+- **오래 도는 벤치·학습은 전원을 연결하고** — 그때 쓰던 노트북은 배터리일 때 20분 동안 입력이 없으면 유휴 절전(Modern Standby)에 들어가 GPU 작업도 멈춘다(11-04 실제로 벤치 한 회차가 멈춤, Kernel-Power 506 'Idle Timeout').
   덮개 닫힘 동작은 사용자가 꺼 두었다. 멈춘 원인은 506(진입 이유)으로 볼 것 — 507(종료 이유 'Lid')을 보고 덮개 탓으로 짐작했다가 틀렸다
 - 앱에 넣을 때: YoloDotNet 으로는 못 돌린다. 전처리는 **정사각형으로 늘이기**(레터박스 아님) + ImageNet 정규화이고 **float 에서 리사이즈해야 공식과 같다**(uint8 에서 줄이면 임계값 근처 검출 1~2% 바뀜 — 대신 float 경로는 720p 한 장 5~7 ms CPU).
   출력은 이름(`dets`·`labels`)으로 고르고, 시그모이드 → 쿼리×클래스 상위 300 → 임계값. 모델 파일 108~121 MB(FP16 54~61 MB — YOLO26s 36 MB)
@@ -19,7 +19,7 @@
   전처리를 ONNX 앞에 붙여 GPU 에서 돌리는 길(D, `prep_graph.py` — 입력 uint8 [1,H,W,C] BGR·BGRA)도 검출 100% 같고 CPU 비용 0 이지만, 세션을 프레임 크기마다 고정해야 하고 HUD 크기에선 올리는 데이터가 커서 C2 보다 2 ms 느리다.
   **DirectML 출력은 결정적이다** — S FP32·FP16, N FP16, D 모두 같은 입력 30회·새 세션까지 비트 단위로 같았다(HUD '새 화면 고리'가 기대는 성질).
   프레임당 합계(C2 + session.Run + 후처리, 720p): S FP16 9.2 ms · N FP16(COCO) 5.5 ms · S FP32 15.7 ms
-- **데이터셋은 백업을 쓴다**: `/home/chisu/datasets_backup/visible_2026-11-04`(WSL — 원본 `~/datasets/visible` 의 09-18 동기화본 4,708 · 854 · 973장, SHA-256 으로 확인, 옆에 README).
+- **데이터셋은 백업을 쓴다**: `/home/chisu/datasets_backup/visible_2026-11-04`(노트북 WSL 에만 있다 — 데스크탑 WSL 엔 없다. 원본 `~/datasets/visible` 의 09-18 동기화본 4,708 · 854 · 973장, SHA-256 으로 확인, 옆에 README).
   라벨링 도구의 'WSL 학습' 버튼이 원본을 DB 로 새로 만들어 `rsync --delete` 로 덮어써서 사용자가 백업해 쓰라고 했다. 백업 안 `data.yaml` 의 `path:` 는 원본 경로라 학습엔 path 를 바꾼 사본을 백업 밖에 만들어 쓴다
 - ② 끝(11-05, `experiments/RfDetrBench/step2/`): RF-DETR-S·YOLO26s·YOLO26m 을 같은 백업의 작업 사본으로 각자 기본 조리법 100 epoch 학습했다(WSL — 5.8 · 1.6 · 3.3시간).
   앱과 같은 전처리의 ONNX 로 시험 분할 973장을 pycocotools 로 견줬다. AP 는 **RF-DETR-S 0.742**(FP16 도 0.742) · YOLO26m 0.708 · YOLO26s 0.660 이다.
@@ -49,9 +49,9 @@
   모델 파일·NPU 짝이 둘이 되고, 사용자가 `best.onnx` 를 바꿔 쓸 때 두 판이 어긋날 위험도 생긴다. 손해 보는 곳은 16:9 가 아닌 소스 — test5(1280×854)는 0.45배(640×640 이면 0.5배), 4:3 웹캠 640×480 은 0.8배(1배).
   NPU 짝: GPU 대비 96.1% / 97.8%, `session.Run` 20.4 ms(GPU 8.8 ms — docs/npu.md)
 - **8클래스 YOLO26m 으로 (2026-11-08 — 사용자 결정)**: 라벨링 도구가 11-08 데이터(8클래스 — pickup 추가·van→car, train 3,725 / val 729 / test 749)로
-  DetectView 의 2단계 YOLO26m 과 같은 설정(640 · batch 10 · 100 epoch · seed 0)으로 학습한 `E:\local_auto_labeling\models\best.pt`(= `best_y26m_8cls.pt`)를
+  DetectView 의 2단계 YOLO26m 과 같은 설정(640 · batch 10 · 100 epoch · seed 0)으로 학습한 라벨링 도구 폴더의 `models\best.pt`(= `best_y26m_8cls.pt` — 그때 노트북의 `E:\local_auto_labeling`)를
   같은 명령(`export_trained.py … --imgsz 384 640`)으로 내보내 루트 `best.onnx`(MD5 `AB56CED7…`)로, NPU 짝을 다시 만들었다(`546567CB…`). 같은 날 사용자 승인으로 배포 폴더도(옛 7클래스는 `best.yolo26m-1105.*` 로 보관). 앱엔 pickup 을 관심 클래스·차량 묶음·범례·박스 색에 더했다.
-  라벨링 도구 쪽 test 비교(`E:\local_auto_labeling\docs\experiments.md` '8클래스 첫 학습' — Ultralytics val 기본값이라 앱 경로보다 0.007~0.010 높게 나온다, 위 숫자와 섞지 말 것):
+  라벨링 도구 쪽 test 비교(그 도구 저장소의 `docs\experiments.md` '8클래스 첫 학습' — Ultralytics val 기본값이라 앱 경로보다 0.007~0.010 높게 나온다, 위 숫자와 섞지 말 것):
   pickup 뺀 7클래스 0.6957 → **0.7398**(CCTV 0.6986 → 0.7367), pickup 과 상관없는 5클래스 0.6958 → 0.7084(CCTV +0.004) — 큰 차이는 truck 0.563 → 0.804(옛 모델은 pickup 을 truck 으로 잡아 truck 정밀도가 낮았다)와 pickup 0.606.
   앱 경로 AP 는 다시 재지 않았다 — 11-08 데이터셋(라벨링 도구의 'WSL 학습'이 덮어쓰는 `~/datasets/visible`)을 먼저 백업해야 하고, 옛 7클래스 모델과는 pickup 처리를 맞춰야 견줄 수 있다
 

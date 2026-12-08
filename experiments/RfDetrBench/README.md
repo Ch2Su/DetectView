@@ -16,6 +16,7 @@ YOLO 쪽 남은 여지(NMS 를 넣어 내보내기 · 16:9 영상에 640×384 �
 
 ```powershell
 # 1) 내보내기 + 파이썬 기준값 (저장소 루트에서. 약 1분 — 처음엔 PyTorch(CPU)·rfdetr 를 uv 캐시에, 가중치를 %USERPROFILE%\.roboflow\models 에 받는다)
+#    --dataset 의 백업은 노트북 WSL 에만 있다(데스크탑 WSL 엔 없다 — 거기서 돌리려면 먼저 옮긴다. 아래 '데이터셋 백업')
 uv run --no-project --python 3.12 --with "rfdetr[onnx]==1.11.2" --with opencv-python `
     experiments/RfDetrBench/export_rfdetr.py --dataset "\\wsl.localhost\Ubuntu\home\chisu\datasets_backup\visible_2026-11-04"
 
@@ -32,7 +33,7 @@ dotnet run --project experiments\RfDetrBench -c Release -- 2
 
 ## 데이터셋 백업 (2026-11-04)
 
-라벨링 도구(`E:\local_auto_labeling`)의 'WSL 학습' 버튼은 DB 로 데이터셋을 새로 만들어 WSL `~/datasets/visible` 의 `images/`·`labels/` 를 `rsync --delete` 로 덮어쓴다.
+라벨링 도구(그때 노트북의 `E:\local_auto_labeling`)의 'WSL 학습' 버튼은 DB 로 데이터셋을 새로 만들어 WSL `~/datasets/visible` 의 `images/`·`labels/` 를 `rsync --delete` 로 덮어쓴다.
 그 전 상태(2026-09-18 동기화본, 학습 4,708 · 검증 854 · 시험 973장, 7클래스)를 **`/home/chisu/datasets_backup/visible_2026-11-04`** 에 그대로 복사해 두었다
 (파일 13,074개 · 4.2 GB, 원본에서 만든 SHA-256 `../visible_2026-11-04.SHA256SUMS` 와 전부 일치, 옆에 `README.txt`). 이 실험과 다음 단계(파인튜닝)는 이 백업을 쓴다.
 **함정**: 백업 안의 `data.yaml` 은 `path: /home/chisu/datasets/visible`(원본 경로) 그대로라, 그대로 학습에 넘기면 원본 경로의 — 덮어써졌을 수 있는 — 이미지를 읽는다.
@@ -105,6 +106,7 @@ dotnet run --project experiments\RfDetrBench -c Release -- pre 60
 # export_rfdetr.py 뒤에. RF-DETR FP16 · 앱 YOLO26s FP16 · YOLO26 COCO n/s/m 을 out/models 에 만들고 out/ref/variants.json 에 적는다 — 벤치가 읽어 더한다
 uv run --no-project --python 3.12 --with "ultralytics==8.4.31" --with onnx --with onnxslim --with onnxruntime `
     experiments/RfDetrBench/variants.py --yolo-weights E:\local_auto_labeling\weights
+# (--yolo-weights 는 라벨링 도구 폴더의 weights — 위 경로는 그때 노트북의 것)
 ```
 
 COCO 정확도가 비슷한 것끼리 같은 GPU 에서 맞대려고 넣었다 — Roboflow 표에서 RF-DETR-S(53.0)가 YOLO26m 과 같은 급이다. `.pt` 는 `out/` 으로 복사해서 내보낸다(Ultralytics 는 `.pt` 옆에 ONNX 를 쓴다).
@@ -172,6 +174,7 @@ RF-DETR 는 세 크기 모두 **CPU 로 떨어진 노드가 없다**(전부 DmlE
 
 RF-DETR-S · YOLO26s · YOLO26m 을 데이터셋 백업(위)으로 **각자의 기본 조리법대로 100 epoch** 학습하고, 앱과 같은 전처리의 ONNX 로 시험 분할 973장을
 같은 평가기(pycocotools)로 견준다. 배포 YOLO26s(09-17 학습 — 조금 다른 판의 데이터)도 기준으로 같이 잰다. 학습은 WSL(Ubuntu · RTX 5060 Laptop 8 GB), 내보내기·평가는 Windows 에서 한다.
+이 문서의 `~/rfdetr_work`(학습 환경·데이터 사본·결과 — 아래 `\\wsl.localhost\…\rfdetr_work` 경로도)는 모두 그 노트북 WSL 의 것이다.
 
 | 모델 | 학습 환경 | 조리법 |
 |---|---|---|
@@ -513,16 +516,16 @@ dotnet run --project experiments\RfDetrBench -c Release -- yolo experiments\RfDe
 Copy-Item <out\step2_models\y26m-384.onnx> best.onnx
 pwsh tools\Make-NpuModel.ps1
 # 앱 경로 검출 (GPU, 약 3분) → 채점 (16:9 만이면 --subset wide)
-experiments\TrackerCheck\bin\Release\net10.0-windows10.0.19041.0\TrackerCheck.exe testsplit '\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' `
+experiments\TrackerCheck\bin\Release\net10.0-windows10.0.19041.0\TrackerCheck.exe testsplit '\\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' `
     experiments\TrackerCheck\out\testsplit_y26m 'y26m=<y26m.onnx>' 'y26m384=<y26m-384.onnx>'
 uv run --no-project --python 3.12 --with onnxruntime --with pycocotools --with opencv-python --with numpy experiments/RfDetrBench/step2/eval_test.py `
-    --data '\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' --out experiments\RfDetrBench\out\eval_app_y26m `
+    --data '\\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' --out experiments\RfDetrBench\out\eval_app_y26m `
     --app-json 'app_y26m:experiments\TrackerCheck\out\testsplit_y26m\app_y26m_prelb.json' --app-json 'app_y26m384:experiments\TrackerCheck\out\testsplit_y26m\app_y26m384_prelb.json'
 ```
 
 ## 8클래스 YOLO26m 으로 (2026-11-08 — 사용자 결정)
 
-라벨링 도구(`E:\local_auto_labeling`)가 11-08 데이터(8클래스 — 09-20 pickup 추가 · 11-02 van 을 car 로 합침, 승인 5,203장 · train 3,725 / val 729 / test 749)로
+라벨링 도구(그때 노트북의 `E:\local_auto_labeling`)가 11-08 데이터(8클래스 — 09-20 pickup 추가 · 11-02 van 을 car 로 합침, 승인 5,203장 · train 3,725 / val 729 / test 749)로
 2단계 YOLO26m 과 같은 설정(640 · batch 10 · 100 epoch · optimizer auto · cos_lr · close_mosaic 10 · seed 0)으로 학습한 운영 가중치 `models/best.pt`
 (= `best_y26m_8cls.pt`, 42.0 MB, best = epoch 84 · val mAP50-95 0.6934)를 사용자가 앱 모델로 골랐다.
 

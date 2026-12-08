@@ -7,7 +7,7 @@
 
 ## 도메인 지식 — NPU (AMD Ryzen AI — 왼쪽 패널 "추론 장치"에서 GPU/NPU 선택)
 
-이 PC 의 CPU 는 Ryzen AI 5 340 이라 **내장 XDNA 2 NPU** 가 있다. DEEPX(`.dxnn`)는 DEEPX 칩 전용이라 여기선 못 쓴다.
+노트북(2026-11-17 전 개발 PC — 12-08 NPU 실측도 그 PC)의 CPU 는 Ryzen AI 5 340 이라 **내장 XDNA 2 NPU** 가 있다(데스크탑엔 NPU 가 없다). DEEPX(`.dxnn`)는 DEEPX 칩 전용이라 여기선 못 쓴다.
 통합 진행: 0·1단계(런타임 Windows ML 통일) · 2단계(짝 모델 도구) · 3단계(NPU 준비·전환) · 4단계(UI) · 5단계(자동 UI 테스트 `Test-NpuSwitch.ps1`) 끝.
 
 ### 앱의 장치 전환 (`MainWindow.Npu.cs`)
@@ -31,10 +31,10 @@
      WinRT 작업을 스레드 풀에서 기다리면 그 작업을 끝낸, CLR 풀이 아닌 스레드에서 이어질 수 있다(11-01 콘솔 실측: WinRT 파일 작업 10번 중 7번).
      새 프로세스에선 이미 받은 EP 도 NotReady·PackageId 없음이라 첫 전환은 `EnsureReadyAsync` 를 지난다
   ③ 세션 생성 = 컴파일. `cache_dir` = `%LOCALAPPDATA%\DetectView\npu_cache`, **`cache_key` = NPU 모델 MD5 `_` EP 패키지 버전 `_` ONNX Runtime 파일 버전**
-     (셋 중 하나가 바뀌면 한 번 다시 컴파일 — 이슈 #5, 2026-10-31~11-01). ORT 조각은 이 프로세스에 올라온 `onnxruntime.dll` 의 FileVersion(`1.27.20260711.1.7b7c0e2` —
+     (셋 중 하나가 바뀌면 한 번 다시 컴파일 — 이슈 #5, 2026-10-31~11-01). ORT 조각은 이 프로세스에 올라온 `onnxruntime.dll` 의 FileVersion(그때 `1.27.20260711.1.7b7c0e2` · 12-06 부터 `1.30.1.20261030.2.1ef9e54` —
      빌드 날짜·커밋. `GetVersionString()` 의 "1.27.1" 만으로는 같은 번호로 다시 빌드한 ORT 를 못 가린다)이고, 의미 버전과 앞 두 자리가 맞는 모듈만 본다
-     (이 PC 엔 앱에 안 올라오는 `System32\onnxruntime.dll` 1.17 이 있다. 단일 파일 배포본은 `%TEMP%\.net\…` 에 풀린 것을 찾는다).
-     이 PC 의 키: `0B58A84E6F01450D32A72C1B887C4222_1.8.80.0_1.27.20260711.1.7b7c0e2`(65자 — 2026-11-05 짝을 쌍선형으로 다시 보정해 MD5 가 `46098AE1…` 에서 바뀌었다). 쓴 키는 NPU 툴팁 끝 `컴파일 캐시 키: …` 에 보인다(테스트가 읽는다)
+     (노트북엔 앱에 안 올라오는 `System32\onnxruntime.dll` 1.17 이 있었다. 단일 파일 배포본은 `%TEMP%\.net\…` 에 풀린 것을 찾는다).
+     그때(11-05) 노트북의 키: `0B58A84E6F01450D32A72C1B887C4222_1.8.80.0_1.27.20260711.1.7b7c0e2`(65자 — 2026-11-05 짝을 쌍선형으로 다시 보정해 MD5 가 `46098AE1…` 에서 바뀌었다. 지금 10클래스 짝의 키는 아래 'EP 가 바뀌었다'). 쓴 키는 NPU 툴팁 끝 `컴파일 캐시 키: …` 에 보인다(테스트가 읽는다)
      상태 문구 '준비 중'/'컴파일 중' 은 키 폴더에 **파일이 있는지**로 고른다 — 컴파일이 중단·실패하면 빈 키 폴더가 남는다
      (2026-10-30 실측: 그날 VitisAI EP 가 1.8.75 → 1.8.80 으로 바뀌었고, 새 키 폴더가 빈 채 남아 있었다. 폴더만 보던 때는 컴파일 중에도 '준비 중'이 떴다)
      빈 키 폴더가 있어도 VitisAI 는 그 폴더에 다시 컴파일한다(10-30 실측: 빈 폴더를 두고 골라 55초에 전환, 문구 '컴파일 중')
@@ -54,7 +54,7 @@
 - Claude 의 도구에서 띄운 실행은 `%LOCALAPPDATA%` 가 Claude 앱 패키지 폴더로 돌려질 수 있어(uv 캐시가 그랬음), 직접 처음 실행할 때 컴파일을 한 번 더 할 수 있다 (2026-10-25 사용자 터미널에서 돌린 배포본 테스트의 첫 전환이 87.8초 — 이 가설과 맞는다).
   **확인됨(2026-10-30)**: `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Local\DetectView\npu_cache` 에 10-24 에 도구로 컴파일한 캐시(xmodel 16 MB + context.json)가 있다
 `experiments/NpuBench/` 에서 Windows ML + VitisAI EP 로 잰 결과(2026-10-24, 자세한 건 그 README):
-- **GPU 가 2.5배 빠르다**: `session.Run` 기준 GPU(DirectML, FP32) 6.1~6.5 ms vs NPU 15.5~16.3 ms. NPU 이점은 속도가 아니라 GPU 를 비워 두는 것과 전력
+- **GPU 가 2.5배 빠르다**(노트북 · 그때 YOLO26s 640×640 — 10클래스 1280×736 짝은 2.6배, 12-08 아래): `session.Run` 기준 GPU(DirectML, FP32) 6.1~6.5 ms vs NPU 15.5~16.3 ms. NPU 이점은 속도가 아니라 GPU 를 비워 두는 것과 전력
 - 정확도(기본 방식 A16W8·가중치 채널별): GPU 검출 대비 루트 모델 **96.0% / 99.1%**, 배포 모델(09-17 visible) **95.8% / 98.7%**(재현율 / 정밀도 — 10-24, Nearest 입력).
   어긋난 박스는 거의 전부 신뢰도 0.3 경계 근처. 가중치 텐서별이면 92.0% / 96.5%, A8W8 은 보정 방법에 따라 14~80%.
   쌍선형 입력(11-05, 루트 모델 · 짝을 쌍선형으로 다시 보정): **97.5% / 98.5%**, 작은 물체 97.3% — 옛 짝(Nearest 보정)을 같은 입력에 넣으면 97.1% / 98.5% · 96.8% (NpuBench README 결과 3)
@@ -74,7 +74,7 @@
   `70E5D9562D2EF1EA4A1A42EA0554B5C5_2.1000.81.0_1.30.1.20261030.2.1ef9e54`. 데스크탑의 TensorRT EP 는 이미 2.50.53 이었다(11-25 부터 — `trt_cache` 키 폴더 이름, 12-08 확인)
 - **배터리 (2026-12-08, 노트북 · 같은 60fps 녹화, 앱 재생 처리 FPS)**: TensorRT 65.5 → 53.9 · DirectML 28.4 → 20.8 · NPU 12.0 → 11.7 — 배터리에선 GPU 쪽만 느려진다.
   그래서 `Test-NpuSwitch` 의 'TensorRT 재생 속도'가 배터리에서 0.78배속으로 실패했다(전원 연결이던 앞 실행에선 0.92배속 통과)
-- **짝 모델 `best.npu.onnx`**: `pwsh tools\Make-NpuModel.ps1 [-Model <경로>] [-Bench]` 로 원본 옆에 만든다(약 30~40초, uv 로 `tools/npu_quantize.py` 실행).
+- **짝 모델 `best.npu.onnx`**: `pwsh tools\Make-NpuModel.ps1 [-Model <경로>] [-Bench]` 로 원본 옆에 만든다(약 30~40초 — 1280×736 짝은 90초, uv 로 `tools/npu_quantize.py` 실행).
   메타데이터 `npu_source_md5`(원본 파일 MD5)·`npu_quant`·`npu_calib`·`npu_resize`(보정 입력의 축소 방식 — 2026-11-05 부터 `linear`, 없으면 Nearest 로 보정한 옛 짝)가 들어간다 — 앱은 앞의 둘로 원본과 짝인지 확인한다(`CheckNpuModel` — `npu_resize` 는 보지 않는다).
   **루트 `best.npu.onnx` 는 git 으로 추적한다**(루트 `best.onnx` 의 짝). `publish\best.onnx` 를 바꾸면 **그 짝도 다시 만든다**.
   두 짝 도구(이것과 아래 FP16)는 **결과가 원본과 같은 파일이면 시작하지 않는다**(같은 경로 · 대소문자·`..` 만 다른 경로 · 하드 링크 — `os.path.samefile`)
@@ -91,13 +91,13 @@
   다른 현장 영상을 쓸 모델이면 `-Calib` 로 그 영상·이미지 폴더를 준다
 - **FP32 를 그대로 넣으면 안 된다** — EP 의 BF16 자동 변환이 NPU 커널 빌드에서 잘린 경로(`C:\PROGRA~1\WindowsApps\`)로 실패하고 1.5시간 뒤 프로세스를 끝낸다
 - **VitisAI `cache_key` 는 모델 파일 해시로 직접 줄 것.** 기본 키는 가중치·스케일이 달라도 같아서 옛 컴파일 결과를 재사용한다(틀린 결과·크래시 실측). 앱·NpuBench 는 여기에 EP·ORT 버전도 붙인다(위)
-- Windows ML 은 자체 `onnxruntime.dll`(1.27)을 가져와 옛 DirectML 1.23 조합과 한 프로세스에 못 섞는다 → 본 앱 런타임을 Windows ML 로 바꿨다("절대 건드리면 안 되는 것들" 1번).
+- Windows ML 은 자체 `onnxruntime.dll`(그때 1.27 — 12-06 부터 1.30.1)을 가져와 옛 DirectML 1.23 조합과 한 프로세스에 못 섞는다 → 본 앱 런타임을 Windows ML 로 바꿨다("절대 건드리면 안 되는 것들" 1번).
   NPU 도 같은 `WindowsMlExecutionProvider` 에 VitisAI 장치를 넘겨 돌린다 (레터박스는 GPU 와 같은 `YoloLetterbox` — 2026-11-05, 정규화·`[1,300,6]` 해석은 YoloDotNet 그대로)
 
 ## TensorRT — NVIDIA TensorRT for RTX (2026-11-08 — 왼쪽 패널 "추론 장치"의 'TensorRT')
 
 사용자 요청으로 실험(`experiments/NpuBench` README 결과 6) 뒤 같은 날 앱에 넣었다. **Windows ML EP 카탈로그에 NPU 의 VitisAI 처럼 들어오는**
-`NvTensorRTRTXExecutionProvider`(이 PC `Microsoft.WinML.NVIDIA.TRT-RTX.EP.Framework.2` 2.30.51 — NVIDIA RTX 30 이후에서만 장치가 나온다)라 새 NuGet 이 없다.
+`NvTensorRTRTXExecutionProvider`(그때 노트북 `Microsoft.WinML.NVIDIA.TRT-RTX.EP.Framework.2` 2.30.51 · 데스크탑은 11-25 부터 2.50.53 — NVIDIA RTX 30 이후에서만 장치가 나온다)라 새 NuGet 이 없다.
 같은 NVIDIA GPU 를 DirectML 대신 TensorRT 로 쓴다.
 
 - **장치 전환은 NPU 와 같은 상태 기계**(`MainWindow.Npu.cs`): 장치가 셋이 되며 `_onNpu`·`_wantNpu`·`_npuBusy` 를 `_onDevice`(지금)·`_wantDevice`(고른 것)·`_prepDevice`(준비 중인 가속 장치)로 일반화했다.
@@ -110,20 +110,23 @@
 - TensorRT 쪽 코드는 `MainWindow.Trt.cs`: ① **FP16 짝 확인**(`CheckTrtModel` — `best.fp16.onnx` 있음 · 메타데이터 `fp16_source_md5` 있음(없으면 'FP16 짝 모델이 아님') ·
   그 값 = 지금 `best.onnx` MD5. 메타데이터는 CPU·최적화 끔 세션으로만 읽는다 — FP16 그래프도 CPU 로 열린다)
   ② 카탈로그에서 그 EP 만 `EnsureReadyAsync` → `TryRegister` → GPU 장치(NPU 와 같은 `EnsureProviderReadyAsync` — `Task.Yield` 까지)
-  ③ 세션 생성 = **엔진 만들기**: EP 옵션 `enable_cuda_graph=1`(EP 기본값 — 이 모델에선 켜는 편이 조금 빨랐다) · `nv_runtime_cache_path` = `%LOCALAPPDATA%\DetectView\trt_cache\<키>`
+  ③ 세션 생성 = **엔진 만들기**: EP 옵션 `enable_cuda_graph=1`(EP 기본값 — 11-08 노트북 · 8클래스 640×384 모델에선 켜는 편이 조금 빨랐다) · `nv_runtime_cache_path` = `%LOCALAPPDATA%\DetectView\trt_cache\<키>`
   (JIT 로 만든 커널 — 엔진마다 파일 하나, 6~7 MB). 키 = FP16 짝 MD5 `_` EP 패키지 버전 `_` ONNX Runtime 파일 버전(`CacheKeyFor` — NPU 컴파일 캐시와 같은 함수).
   EP 가 캐시를 엔진(그래프 해시)마다 나누긴 하지만 옛 결과를 다른 모델·판에 쓴 VitisAI 의 일이 있어 폴더로도 가른다. 쓴 키는 TensorRT 툴팁 끝 `엔진 캐시 키: …`
   ④ `SwapYolo`. 창 제목 `… — <GPU 이름> (TensorRT · FP16)` (GPU 이름은 EP 장치의 PCI ID 로 DXGI 어댑터에서 찾는다 — EP 장치 정보엔 제조사뿐)
 - 단계 문구: `TensorRT 확인 중` → (내려받을 때 `TensorRT 실행 공급자 내려받는 중 N%`) → `TensorRT 엔진 만드는 중 (첫 실행 약 10초)` / 캐시가 있으면 `TensorRT 준비 중`.
   쓸 수 없으면 항목이 막히고 사유가 툴팁에: `best.fp16.onnx 없음` · `FP16 짝 모델이 아님` · `best.onnx 가 바뀌어 best.fp16.onnx 와 짝이 안 맞음` · `TensorRT 실행 공급자가 없음 (NVIDIA RTX 30 이후 GPU 에서만)`
-- **왜 FP16 짝인가**: TensorRT for RTX 는 모델에 적힌 정밀도대로 돈다(FP32 를 알아서 낮추지 않는다). 같은 8클래스 YOLO26m 640×384 의 `session.Run`(NpuBench, 100장 × 네 번의 중앙):
+- **왜 FP16 짝인가**: TensorRT for RTX 는 모델에 적힌 정밀도대로 돈다(FP32 를 알아서 낮추지 않는다). 같은 8클래스 YOLO26m 640×384 의 `session.Run`(11-08 노트북, NpuBench, 100장 × 네 번의 중앙):
   DirectML FP32 **10.0 ms** · TensorRT FP32 6.6 ms · **TensorRT FP16 2.8 ms**, FP16 의 검출은 DirectML 대비 재현율 99.6% · 정밀도 99.9%(평균 IoU 0.989), 같은 입력이면 출력이 비트까지 같다(세션 안).
+  데스크탑 · 지금 10클래스 1280×736(12-06): DirectML 20.4~20.6 ms · TensorRT FP32 12.9~13.2 · **FP16 6.1 ms**, FP16 검출은 DirectML 대비 99.8% / 99.8%(docs/build-deploy.md '10클래스').
   짝은 `pwsh tools\Make-Fp16Model.ps1 [-Model <경로>] [-Bench]`(uv 로 `tools/fp16_convert.py` — `onnxruntime.transformers` 의 `convert_float_to_float16(keep_io_types=True)`,
   onnxruntime 1.31.1 고정, 4초, 결정적 — 같은 원본이면 바이트까지 같은 파일). 메타데이터는 원본 것을 그대로 두고 `fp16_source_md5`·`fp16_converter` 를 더한다.
   **FP16 짝은 DirectML 로 못 연다**(그래프 융합 `80070057` — RfDetrBench README '1단계') — `best.onnx` 자리에 두면 앱이 뜨지 않는다(Test-NpuSwitch 의 '다른 모델' 후보에서도 뺀다).
-  루트 짝은 git 으로 추적한다(40.9 MB, MD5 `D7D760DC…`). publish 에는 복사되지 않는다 — 배포 폴더의 짝은 `-Model publish\best.onnx` 로 만든다
+  루트 짝은 git 으로 추적한다(지금 10클래스 짝 41.1 MB, MD5 `CFEDE35C…` — 12-06. 그 전 8클래스 짝은 40.9 MB `D7D760DC…`). publish 에는 복사되지 않는다 — 배포 폴더의 짝은 `-Model publish\best.onnx` 로 만든다
 - **대가**: `session.Run` 동안 그 스레드가 GPU 를 기다리며 돈다(1회당 CPU 시간 ≈ 추론 시간 — DirectML 은 1 ms 안팎. EP 옵션엔 기다리는 방식을 바꾸는 것이 없다) ·
-  첫 엔진 만들기(앱에서 고른 뒤 전환까지 16.9초, 캐시 뒤 6.7초 — 대부분 ①② 확인 단계로 NPU 의 캐시 뒤 5~6초와 같다) · NVIDIA RTX 전용
+  첫 엔진 만들기(앱에서 고른 뒤 전환까지 16.9초, 캐시 뒤 6.7초 — 대부분 ①② 확인 단계로 NPU 의 캐시 뒤 5~6초와 같다. 11-08 노트북 · 640×384) · NVIDIA RTX 전용.
+  데스크탑 · 10클래스 1280×736 FP16 짝(2026-12-08, 배포본 — 인자 없이 띄워 창 제목이 `(TensorRT · FP16)` 로 바뀌는 때): 지금 키의 `trt_cache` 폴더를 잠시 옆 이름으로 옮겨 둔 첫 실행은
+  켜고 9.1초(DirectML 제목 뒤 7.2초), 캐시가 있으면 5.3~5.4초(3.5~3.6초) — 캐시 파일은 엔진 하나에 7.3 MB. 잰 뒤 원래 폴더로 되돌렸다
 - **확인 (2026-11-08, Debug, `Test-NpuSwitch` 2b)**: NPU 에서 곧바로 TensorRT 16.9초(엔진 처음), ①② 창 응답 WM_NULL 최대 3 ms · UIA 최대 40 ms. test1.mp4 재생 0.99배속,
   참고용 재생 처리 GPU 74.6 · **TensorRT 113.4** · NPU 36.9 FPS. 멈춘 프레임 두 곳(3.0·6.5초)의 검출이 GPU 와 클래스까지 같았다(11 · 13개 — 두 곳을 보는 건 엔진이 옛 입력을 다시 쓰는 잘못을 가리려고).
   SAHI(작업 스레드에서 같은 세션 — 19개)도 된다. 재생 중 다시 고르면 캐시로 6.7초(`TensorRT 확인 중 → TensorRT 준비 중`), 재생은 끊기지 않는다

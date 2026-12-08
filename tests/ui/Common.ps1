@@ -136,7 +136,7 @@ function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir, 
     catch { Stop-DetectView $proc; throw }
     Add-Member -InputObject $proc -NotePropertyName Root -NotePropertyValue $root -Force
     if ($Device -eq 'Default') {
-        # 확인(콤보 툴팁의 '확인 중')이 끝나고 상태바 진행 표시가 사라질 때까지 — TensorRT 첫 엔진은 약 10초, 캐시 뒤 수 초
+        # 확인(콤보 툴팁의 '확인 중')이 끝나고 상태바 진행 표시가 사라질 때까지 — TensorRT 첫 엔진은 켜고 약 9초(데스크탑 · 1280×736, 12-08), 캐시 뒤 약 5초
         $combo = Need $root 'InferenceSelector'
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $null = WaitFor {
@@ -204,7 +204,7 @@ function Confirm-TestVideos([string]$What, [string[]]$Paths, [string[]]$Given = 
     Complete-Test
 }
 # 영상이 없어 건너뛴 곳을 [INFO] 로 남기고 $global:SkippedForVideo 에도 적는다 — Run-All 이 끝에 모아 보인다
-# (이 PC 처럼 영상이 있어야 할 곳에서 빠져도 '모두 통과' 한 줄로만 지나가지 않게). 테스트의 한 단계만 건너뛸 때도 이것을 부른다
+# (테스트 영상을 다 갖춘 개발 PC(데스크탑)처럼 영상이 있어야 할 곳에서 빠져도 '모두 통과' 한 줄로만 지나가지 않게). 테스트의 한 단계만 건너뛸 때도 이것을 부른다
 function Add-VideoSkip([string]$What, [string[]]$Missing) {
     $names = ($Missing | ForEach-Object { Split-Path $_ -Leaf }) -join ' · '
     Note "$What 건너뜀" "테스트 영상이 없음: $names (저장소에 없는 영상 — README '테스트')"

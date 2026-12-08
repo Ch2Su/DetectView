@@ -5,7 +5,9 @@ Windows ML(자체 `onnxruntime.dll` 1.27)과 한 프로세스에 섞을 수 없�
 (CLAUDE.md "절대 건드리면 안 되는 것들" 1번). NPU 용 짝 모델은 `tools\Make-NpuModel.ps1` 로 만든다 (아래 "결과 2", "재현").
 2026-11-08 부터 `--trt` 로 같은 카탈로그의 **NVIDIA TensorRT for RTX** EP 도 잰다 (아래 "결과 6").
 
-## 환경
+## 환경 (결과 1·2 때 — 노트북, 2026-11-17 전 개발 PC)
+
+모델·EP 판은 결과마다 다르다(각 절). 데스크탑(RTX 5060 Ti · NPU 없음 — 11-17 부터 개발 PC)에서 잰 것은 '결과 6b', 결과 7 은 다시 노트북이다.
 
 | 항목 | 값 |
 |---|---|
@@ -45,7 +47,7 @@ Windows ML(자체 `onnxruntime.dll` 1.27)과 한 프로세스에 섞을 수 없�
 
 ### 해석
 - 속도는 **GPU 가 약 2.5배 빠르다** (6.0 vs 15.4 ms). NPU 의 이점은 속도가 아니라 GPU 를 비워 두는 것과 배터리다.
-  그래도 15.4 ms ≈ 65 FPS 라서 실시간 HUD 에는 충분하다
+  그래도 15.4 ms ≈ 65 FPS 라서 실시간 HUD 에는 충분하다(그때 YOLO26s 640×640 · 노트북 — 10클래스 1280×736 짝은 76.5 ms 라 모자란다, 결과 7)
 - 여기 GPU 6.0 ms 는 `session.Run` 만 잰 값이다. docs/screen-hud.md 성능 표의 "추론 ~11 ms"는 YoloDotNet(ORT 1.23) 경로 전체라 직접 비교할 수 없다
 - 정확도는 A16W8 이 실용 수준이다. A8W8 은 이 모델에서 신뢰도가 체계적으로 떨어진다
 
@@ -144,7 +146,7 @@ VitisAI 와 같은 `EnsureAndRegisterCertifiedAsync` 로 들어온다). 그래�
 - **대가 2 — 처음 한 번 엔진을 만든다**: 새 모델의 첫 세션 약 10초, 그 뒤엔 커널 캐시로 1.5~3초(DirectML 1초). EP 문맥 모델(`_ctx.onnx` — 미리 컴파일)로 더 줄일 수 있다고 한다(재 보지 않음)
 - **대가 3** — FP16 은 파일이 하나 더 든다(NPU 짝처럼 41 MB, DirectML 로는 못 돈다). NVIDIA RTX(Ampere 이후) 전용 — 다른 GPU 는 DirectML 그대로
 - CUDA 그래프는 이 모델에선 켜는 편이 조금 빠르다(6.6 vs 7.1 ms — 실행마다 흔들림이 차이만큼 크다)
-- **판단**: 앱 런타임 그대로 TensorRT 를 쓸 수 있고 FP16 이면 추론이 10 → 3 ms 로 준다. 지금 앱은 속도에 쫓기지 않지만(파일 재생 처리 약 77 FPS, 영상은 30·60fps),
+- **판단**: 앱 런타임 그대로 TensorRT 를 쓸 수 있고 FP16 이면 추론이 10 → 3 ms 로 준다. 그때 앱(노트북 · 8클래스 640×384)은 속도에 쫓기지 않지만(파일 재생 처리 약 77 FPS, 영상은 30·60fps),
   GPU 를 VLM 과 나눠 쓸 때의 여유와 HUD 박스 지연(약 1/FPS)이 준다. 넣는다면 NPU 처럼 '추론 장치'에 'GPU (TensorRT)'를 더하는 길이다 —
   `WindowsMlExecutionProvider` 가 TensorRT 장치로 세션을 만들고, FP16 짝 모델 확인·첫 세션 준비(백그라운드)·`SwapYolo` 는 NPU 경로를 따른다
   → **같은 날 사용자 요청으로 그렇게 앱에 넣었다**(`MainWindow.Trt.cs` · FP16 짝 도구 `tools\Make-Fp16Model.ps1` — docs/npu.md 'TensorRT')
@@ -155,6 +157,16 @@ uv run --no-project --python 3.12 --with onnxruntime --with onnx --with sympy py
 # DirectML · TensorRT(CUDA 그래프 켬·끔) · TensorRT FP16 (worktree 면 publish 연결을 먼저 — CLAUDE.md '빌드 · 배포')
 experiments\NpuBench\bin\Release\net10.0-windows10.0.26100.0\win-x64\NpuBench.exe --trt --trt-fp16 experiments\NpuBench\out\best.fp16.onnx --gpu-only
 ```
+
+## 결과 6b — 데스크탑 · 10클래스 YOLO26m 1280×736 (2026-12-06, `--gpu-only --trt`)
+
+루트 모델을 1280×736 10클래스로 바꾸며 데스크탑(RTX 5060 Ti — NPU 없음)에서 잰 `session.Run`. 자세한 건 docs/build-deploy.md '10클래스 YOLO26m 1280×736':
+
+| 백엔드 | `session.Run` |
+|---|---|
+| DirectML FP32 | 20.4~20.6 ms (같은 날 640×384 는 6.6 ms) |
+| TensorRT RTX FP32 | 12.9~13.2 ms (640×384 는 3.9 ms) |
+| **TensorRT RTX FP16** | **6.1 ms** — 검출은 DirectML 대비 재현율 99.8% · 정밀도 99.8% |
 
 ## 결과 7 — 10클래스 YOLO26m 1280×736 짝 (2026-12-08, 노트북 · VitisAI EP 1.8.80 → 2.1000.81)
 
@@ -177,7 +189,7 @@ experiments\NpuBench\bin\Release\net10.0-windows10.0.26100.0\win-x64\NpuBench.ex
 
 1. **FP32 모델을 그대로 넣으면 실패한다.** EP 가 BF16 으로 바꿔(VAIML) 분할 분석까지는 하지만, NPU 커널 빌드(aiecompiler 의 Peano)가
    `-load-vfs C:\PROGRA~1\WindowsApps\` 처럼 **잘린 경로**로 DLL 을 찾다가 실패한다. 그 뒤 EP 가 프로세스를 끝낸다(종료 코드 255, 약 1.5시간 뒤).
-   Windows ML 이 MSIX 로 설치한 EP 경로 문제로 보이며 코드로는 우회하지 못했다. 그래서 양자화(QDQ) 모델을 쓴다 — 이쪽은 다른 컴파일러(X2, `AMD_AIE2P_4x8`)를 쓰고 1분 안에 끝난다.
+   Windows ML 이 MSIX 로 설치한 EP 경로 문제로 보이며 코드로는 우회하지 못했다. 그래서 양자화(QDQ) 모델을 쓴다 — 이쪽은 다른 컴파일러(X2, `AMD_AIE2P_4x8`)를 쓰고 1분 안에 끝난다(640×640 때 — 1280×736 짝은 92~102초, 결과 7).
    NpuBench 는 NPU 모델 메타데이터에 `npu_quant` 가 없으면 NPU 단계를 건너뛴다 — 이 경로를 일부러 볼 때만 `--allow-fp32-npu` (이슈 #6, 아래 "재현")
 2. **`cache_key` 를 꼭 모델 파일 해시로 줘야 한다.** 기본 키는 그래프 구조만 보는 듯하다. 그래서 가중치·스케일만 다른 양자화 변형끼리 같은 키가 나오고,
    **처음 컴파일한 모델을 그대로 재사용**한다. 실측: a8w8-pct 를 넣어도 a8w8 결과가 나왔고, a16w8 은 INT8 로 컴파일된 옛 모델에 16비트가 들어가
@@ -204,10 +216,10 @@ experiments\NpuBench\bin\Release\net10.0-windows10.0.26100.0\win-x64\NpuBench.ex
 ## 재현
 
 ```powershell
-# 1) 짝 모델 만들기 (python 은 PATH 에 없다 → uv 가 격리 환경을 만든다. 약 30~40초)
+# 1) 짝 모델 만들기 (python 은 PATH 에 없다 → uv 가 격리 환경을 만든다. 약 30~40초 — 1280×736 짝은 90초)
 pwsh tools\Make-NpuModel.ps1                                    # 루트 best.onnx → best.npu.onnx
 pwsh tools\Make-NpuModel.ps1 -Model publish\best.onnx   # 배포 폴더 모델 → 그 옆 best.npu.onnx
-# 2) 측정까지 한 번에 (GPU → CPU → NPU 순. NPU 첫 컴파일 약 1분)
+# 2) 측정까지 한 번에 (GPU → CPU → NPU 순. NPU 첫 컴파일 약 1분 — 1280×736 짝은 92~102초, 결과 7)
 pwsh tools\Make-NpuModel.ps1 -Model publish\best.onnx -Bench
 # (선택) 방식 변형을 CPU 에서 먼저 걸러 보기 — 기준 FP32(CPU) 대비. 기준은 --ref (기본: 루트 best.onnx)
 uv run --no-project --python 3.12 --with onnxruntime==1.23.2 --with onnx --with numpy --with opencv-python-headless tools\npu_quantize.py --model best.onnx --out experiments\NpuBench\out\best.a8w8.onnx --mode a8w8
@@ -237,5 +249,5 @@ NPU 노드 배치 보고서가 필요하면 그 전에 `$env:XLNX_ONNX_EP_REPORT
 - ~~짝 모델 도구~~ — 끝(2026-10-24). `tools\Make-NpuModel.ps1` → `best.npu.onnx`(메타데이터 `npu_source_md5` 로 원본과 짝 확인). 루트 것은 git 으로 추적한다
 - ~~본 앱 전환~~ — 끝(2026-10-24, NPU 3~5단계). 툴바 "추론"에서 고르면 짝 확인 → VitisAI 만 준비 → 백그라운드 컴파일(그동안 GPU) → 교체.
   앱도 `cache_key` 를 NPU 모델 MD5 와 버전으로 직접 준다 (`MainWindow.Npu.cs`. NpuBench 의 키는 위 함정 2)
-- 모델을 바꿀 때마다 짝을 다시 만들어야 한다 (도구 30~40초 + NPU 첫 컴파일 1분)
+- 모델을 바꿀 때마다 짝을 다시 만들어야 한다 (도구 30~40초 + NPU 첫 컴파일 1분 — 1280×736 짝은 90초 + 92~102초, 결과 7)
 - 정확도를 더 올릴 후보: Quark A16W8 + AdaRound, 보정 프레임 늘리기·다양화

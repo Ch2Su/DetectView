@@ -96,7 +96,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 | 장치 | 모델 | 참고 |
 |---|---|---|
 | GPU (DirectML) | `best.onnx` | 모델을 처음 여는 장치. TensorRT 를 못 쓰면 이것으로 돕니다 |
-| TensorRT | `best.fp16.onnx` (FP16, 입출력은 FP32) | 쓸 수 있으면 켤 때 자동으로 바꿉니다(기본). DirectML 보다 약 3배 빠릅니다 — 1280×736 모델은 DirectML 로는 60fps 영상이 제 속도를 못 냅니다. 처음 한 번 엔진을 만드느라 약 10초 걸리고, 추론하는 동안 CPU 코어 하나를 더 씁니다 |
+| TensorRT | `best.fp16.onnx` (FP16, 입출력은 FP32) | 쓸 수 있으면 켤 때 자동으로 바꿉니다(기본). DirectML 보다 약 3배 빠릅니다 — 1280×736 모델은 DirectML 로는 60fps 영상이 제 속도를 못 냅니다. 켤 때 DirectML 로 먼저 뜬 뒤 몇 초 안에 바뀝니다(처음 한 번은 엔진을 만드느라 켜고 약 9초, 다음부터 약 5초). 추론하는 동안 CPU 코어 하나를 더 씁니다 |
 | NPU | `best.npu.onnx` (A16W8 양자화) | 처음 한 번 1분 반쯤 컴파일합니다. GPU 를 비워 두지만, 1280×736 모델은 GPU 보다 2.6배 느려 원본 속도로 재생하지 못합니다 |
 
 - 앱은 짝 모델에 적힌 원본 MD5 로 짝이 맞는지 확인하고, 맞지 않으면 그 장치를 막습니다.
@@ -104,12 +104,14 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 성능 (참고)
 
-RTX 5060 Ti 데스크탑에서 지금 `best.onnx`(YOLO26m 1280×736, 10클래스)로 잰 값입니다(2026-12-06).
+RTX 5060 Ti 데스크탑에서 지금 `best.onnx`(YOLO26m 1280×736, 10클래스)로 잰 값입니다(2026-12-06 · 처리 FPS 와 HUD 는 2026-12-08 배포본).
 
 | 항목 | 값 |
 |---|---|
 | 추론 한 번 (`session.Run`) | DirectML 약 20.5 ms · TensorRT FP32 약 13 ms · TensorRT FP16(`best.fp16.onnx`) 6.1 ms |
-| 파일 재생 (재생 속도 = 원본 대비) | 30fps 영상: DirectML 1.00배 · 60fps 영상: DirectML 0.5배 안팎 · TensorRT 0.9~1.0배 |
+| 파일 재생 (재생 속도 = 원본 대비) | 30fps 영상: DirectML 1.00배 · 60fps 영상: DirectML 0.5배 안팎 · TensorRT 0.7~1.0배(1080p60 AV1 녹화가 0.70 · 0.89, 나머지 0.96~1.00) |
+| 파일 재생 처리 FPS (720p `test1.mp4`, 프레임 읽기 + 검출) | DirectML 33~38 FPS · TensorRT 약 82 FPS |
+| 화면 HUD (1920×1080 모니터, 화면이 계속 바뀔 때) | DirectML 약 40 FPS · TensorRT 약 104 FPS (박스 지연 약 25 ms · 10 ms) |
 
 - TensorRT FP16 의 검출은 DirectML 과 99.8% 같습니다.
 - NPU 는 Ryzen AI 5 340 · RTX 5060 Laptop GPU 노트북에서 쟀습니다(2026-12-08): 추론 한 번 NPU 76.5 ms(같은 노트북의 DirectML 29.5 ms), 검출은 GPU 와 재현율 90.7% · 정밀도 97.7% 같습니다.

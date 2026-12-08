@@ -2,14 +2,16 @@
 #   상태바 Txt_InferenceFps 는 "프레임 읽기 + ProcessFrame" 시간의 역수를 지수 평활한 값이다 (재생 시계로 기다린 시간은 빠짐).
 #   워밍업을 버리고 일정 간격으로 읽어 중앙값을 낸다. 실행마다 앱을 새로 띄운다.
 #
-#   pwsh tests\ui\Measure-Fps.ps1 -ExeDir <배포 폴더> [-Runs 3] [-Seconds 15]
+#   pwsh tests\ui\Measure-Fps.ps1 -ExeDir <배포 폴더> [-Runs 3] [-Seconds 15] [-Device Default]
+#   -Device: GPU(기본 — `--gpu` 로 DirectML, 지난 기록과 같은 장치) · Default(인자 없이 — TensorRT 를 쓸 수 있으면 TensorRT, 바뀐 뒤부터 잰다)
 # 주의: UI 테스트가 보고하는 HUD FPS 는 벤치마크로 쓰지 말 것 (CLAUDE.md). 이 스크립트는 파일 재생만 잰다
 param(
     [string]$ExeDir,
     [string]$Video,
     [int]$Runs = 5,
     [int]$Seconds = 15,
-    [int]$WarmupSeconds = 3
+    [int]$WarmupSeconds = 3,
+    [ValidateSet('GPU', 'Default')][string]$Device = 'GPU'
 )
 . (Join-Path $PSScriptRoot 'Common.ps1')
 
@@ -22,7 +24,7 @@ $medians = @()
 for ($run = 1; $run -le $Runs; $run++) {
     $proc = $null
     try {
-        $proc = Start-DetectView $ExeDir
+        $proc = Start-DetectView $ExeDir -Device $Device
         $root = $proc.Root
         $fps = ById $root 'Txt_InferenceFps'
         $status = ById $root 'Txt_Status'

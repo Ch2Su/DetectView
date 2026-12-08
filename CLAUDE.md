@@ -37,7 +37,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 - 배포 폴더 모델을 바꾸면 짝 둘도 다시 만든다: NPU `pwsh tools\Make-NpuModel.ps1 -Model publish\best.onnx` (→ 그 옆 `best.npu.onnx`) ·
   TensorRT `pwsh tools\Make-Fp16Model.ps1 -Model publish\best.onnx` (→ 그 옆 `best.fp16.onnx`, 2026-11-08 — 아래 "추론 장치").
   두 도구는 결과가 원본과 같은 파일(같은 경로·하드 링크)이면 멈추고 임시 파일에 다 쓴 뒤 옮긴다(2026-11-28 — 예전 FP16 도구는 `-Out` 이 원본이면 덮어쓰고 '차이 0'으로 통과했다)
-- **앱용 ONNX 를 새로 내보낼 땐 end-to-end(`[1,300,6]`)인지 본다** — Ultralytics 8.4.142(라벨링 도구가 쓰는 판)의 `export(format="onnx")` 기본값은 NMS 전 원출력 `[1,84,8400]` 이다.
+- **앱용 ONNX 를 새로 내보낼 땐 end-to-end(`[1,300,6]`)인지 본다** — Ultralytics 8.4.142(11-08 모델을 내보낸 판 — 12-06 10클래스는 라벨링 도구의 지금 판 8.4.228 로 내보냈다)의 `export(format="onnx")` 기본값은 NMS 전 원출력 `[1,84,8400]` 이다.
   `nms=False`(또는 `end2end=True`)를 줄 것. val 도 `nms=False` 를 줘야 앱과 같은 걸 잰다(안 주면 mAP 가 0.007~0.010 높게 나온다). 내보내기 명령·실측은 docs/build-deploy.md.
   **`max_det=300` 도 준다**(2026-12-06 — 라벨링 도구의 12-06 가중치엔 그 도구의 `max_det` 1000 이 박혀 있어 그냥 내보내면 `[1,1000,6]`). **입력 크기는 학습 크기를 따른다** — 1280 으로 학습한 10클래스를 640×384 로 내보내면
   test 공통 8클래스 mAP50-95 가 0.508 → 0.366 으로 떨어지고 라바콘은 0.21 → 0.04 였다(그때 8클래스@640 0.454 — docs/build-deploy.md)
@@ -98,8 +98,8 @@ CLAUDE.md 가 매 세션 컨텍스트를 너무 많이 차지해서(13만 자) 2
   원본과 다른 점 두 가지(2026-10-25): FP16 출력 버퍼를 **모든 차원의 곱**으로 잡는다(원본은 앞 두 차원만 곱해 분할 마스크 같은 4차원 출력에서 범위를 넘음 — 지금 모델은 FP32 라 해당 없음),
   생성자에서 세션을 만든 뒤 실패하면 세션을 해제하고 넘긴다
 - **TensorRT 도 이 런타임으로 쓴다** — Windows ML EP 카탈로그에 NVIDIA TensorRT for RTX EP(`NvTensorRTRTXExecutionProvider`)가 VitisAI 처럼 들어온다.
-  TensorRT 를 쓰겠다고 `Microsoft.ML.OnnxRuntime.Gpu` 류 패키지를 넣지 말 것(위 이름 겹침). 2026-11-08 실측: 같은 모델 FP32 6.6 ms · FP16 2.8 ms(DirectML 10.0 ms), 검출은 사실상 같고
-  같은 입력이면 비트까지 같다. 대가는 추론 동안 CPU 코어 하나가 돌고, 첫 엔진 만들기 약 10초(`experiments/NpuBench` README 결과 6).
+  TensorRT 를 쓰겠다고 `Microsoft.ML.OnnxRuntime.Gpu` 류 패키지를 넣지 말 것(위 이름 겹침). 지금 모델(데스크탑 · 1280×736, 12-06): DirectML 20.6 ms · FP32 12.9 · FP16 6.1 ms(그 전 2026-11-08 노트북 · 640×384: FP32 6.6 · FP16 2.8 · DirectML 10.0), 검출은 사실상 같고
+  같은 입력이면 비트까지 같다. 대가는 추론 동안 CPU 코어 하나가 돌고, 첫 엔진 만들기(데스크탑 · 1280×736 — 켜서 TensorRT 로 바뀌기까지 약 9초, 캐시 뒤 약 5초, 12-08. 노트북 11-08 은 약 10초 — `experiments/NpuBench` README 결과 6).
   같은 날 앱의 '추론 장치'에 TensorRT 로 넣었다 — 아래 "추론 장치"
 - DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 하이브리드인 노트북은 DirectML 장치가 AMD·NVIDIA 둘이다(데스크탑은 12-05 부터 같은 NVIDIA 두 장 — 벤더·장치 ID 가 같은데 앱은 GPU 0(바탕화면이 있는 장)에서 돈다: 그날 GPU 별 사용률로 확인, VlmCheck 결과 16 ②). 못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
 - 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **23.1 MB · 파일 버전 1.30.1**, `DirectML.dll` 17.8 MB(1.15.4 — 2.6.93 에서도 그대로). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
@@ -136,7 +136,7 @@ responder 도 차량 묶음이라 차로에 5초 멈추면 유고 후보가 된�
 
 ### 3. 모델은 end-to-end NMS 내장
 출력 `[1,300,6]`, 입력 고정(`dynamic:False`) — 지금 루트 모델은 `[1,3,736,1280]`(16:9 영상용 1280×736, 2026-12-06 — 그 전 640×384(11-06~) · YOLO26s 는 `[1,3,640,640]`). 추론 해상도는 **모델이 결정**하며 코드로 바꿀 수 없다 —
-레터박스(`YoloLetterbox`)·SAHI 타일·NPU 짝 보정은 모델 입력 크기를 읽어 따른다. 16:9 가 아닌 소스(test5 1280×854 · 4:3 웹캠)는 640×640 판보다 작게 들어간다(소스 비율로 세션을 고르지 않는다 — "RF-DETR 검토").
+레터박스(`YoloLetterbox`)·SAHI 타일·NPU 짝 보정은 모델 입력 크기를 읽어 따른다. 16:9 가 아닌 소스는 세로가 꽉 차고 양옆이 빈다(test5 1280×854 → 0.86배 1103×736 · 4:3 1280×960 → 0.77배 — 소스 비율로 세션을 고르지 않는다, "RF-DETR 검토". 640×384 때는 640×640 판보다 작게 들어갔다).
 따라서 단일 프레임 추론 후 **일반 NMS(교차 클래스 포함)는 다시 돌리지 않는다**(SAHI 타일 병합은 별개).
 단, **같은 자리 중복 박스는 실제로 나와서 그것만 뺀다** (2026-10-24 실측: test4 916 프레임 중 466 프레임에 같은 묶음 IoU>0.7 쌍, 대부분 **같은 클래스 IoU≈1.0** —
 `RunObjectDetection` 의 `iou` 인자가 이 end-to-end 모델엔 걸리지 않는 것으로 보인다. 범위만 다른 중복(짐칸·탑승자 포함/제외, IoU 0.5~0.7)과 같은 자리 car+truck 도 있다).
@@ -198,13 +198,13 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   **자주 바뀌는 표시는 `StatusBarPanel` 안에만** 둔다(그 밖에 두면 HUD 대상 모니터에서 추론을 깨운다)
 - 루프 → UI 는 latest-wins(`_uiUpdatePending` — UI 콜백은 맨 앞에서 깃발을 내린다). HUD FPS 의 역수 ≈ 박스 지연
 - **측정으로 기각된 아이디어 — 다시 제안하지 말 것**: GDI `CAPTUREBLT` 제거, 캡처 버퍼 알파 보정, (Nearest 때의) 긴 변 640 선축소. UI 테스트가 보고하는 HUD FPS 는 벤치마크로 쓰지 말 것
-- YOLO 입력 레터박스는 `YoloLetterbox`(OpenCV 쌍선형, 박스 +0.5 — 빼면 AP 가 쌍선형 이득보다 크게 떨어진다). 남은 개선 후보: 모션 예측 외삽 (16:9 소스에 640×384 입력은 2026-11-06 루트 모델로 들어갔다 — YOLO26m. 12-06 부터 1280×736 — 레터박스·텐서 변환도 4배 화소라 HUD FPS 가 그만큼 준다, 실측은 docs/testing.md 12-06)
+- YOLO 입력 레터박스는 `YoloLetterbox`(OpenCV 쌍선형, 박스 +0.5 — 빼면 AP 가 쌍선형 이득보다 크게 떨어진다). 남은 개선 후보: 모션 예측 외삽 (16:9 소스에 640×384 입력은 2026-11-06 루트 모델로 들어갔다 — YOLO26m. 12-06 부터 1280×736 — 레터박스·텐서 변환도 4배 화소라 HUD FPS 가 그만큼 준다 — 데스크탑 1920×1080 실측 DirectML 39.5 · TensorRT 104 FPS, docs/screen-hud.md '성능 실측치' 12-08)
 
 ## 도메인 지식 — SAHI (on-demand)
 
 재생을 멈춘 상태에서 현재 프레임 1장에만 실행한다 (실시간 경로에는 넣지 않음 — 타일 수만큼 추론이 늘어남).
 - 타일 = **모델 입력 크기**(지금 1280×736 — 12-06. 1280×720 영상이면 타일 하나뿐이라 정밀 분석이 보통 검출과 같다: 큰 화면(1920×1080 이면 타일 4 + 전체 1)에서만 뜻이 있다), `overlap = 0.3`(가로·세로 각각). 2026-11-06 전엔 640 정사각형 고정이었다 — 640×384 모델에 640×640 타일을 넣으면 0.6배로 줄어 작은 물체를 원래 크기로 보려는 뜻이 사라진다
-- 병합(2026-10-30 바꿈, 사용자 결정): **전체 프레임 검출 1회**(원본 SAHI 의 perform_standard_pred — 겹침(640 이면 192px · 384 면 116px)보다 큰 물체는 어느 타일에도 온전히 안 들어온다)와
+- 병합(2026-10-30 바꿈, 사용자 결정): **전체 프레임 검출 1회**(원본 SAHI 의 perform_standard_pred — 겹침(지금 1280×736 이면 가로 384px · 세로 221px — 640 이면 192px · 384 면 116px)보다 큰 물체는 어느 타일에도 온전히 안 들어온다)와
   타일 검출을 `Sahi.MergeCutPieces(all, 0.45, 0.6)` 로 병합 → 그 결과에서 `DuplicateBoxes.Remove`(같은 자리 car/truck 등, 3번 항목. 타일마다 먼저 빼지 말 것).
   묶음은 예전 `MergeNms` 와 같다(같은 라벨, 신뢰도 순 대표와 IoU 0.45 또는 IoS 0.6 — 대표하고만 비교). 묶이는 두 박스 중 하나라도 **타일 안쪽 경계에 닿은 박스**
   (`TouchesInnerEdge`, 2px — 물체가 잘렸을 수 있음)면 대표를 합집합으로 넓히고, 둘 다 온전하면 예전처럼 대표만 남긴다. 전체 프레임 박스는 잘리지 않은 것으로 넣는다
@@ -293,7 +293,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - **판정은 바꾸지 않는다** — 유고 후보 행 아래 둘째 줄에 단서 칩·한 줄 설명만 붙인다(실험 1~4차: 혼자 멈춘 차가 사고·고장인지 VLM 은 판단하지 못하고 근거를 지어낸다). 기본 꺼짐, 파일 재생만
 - 질문·스키마·옵션(`VlmPrompt`)과 그림(`VlmCrop`)은 **실험 4차와 글자·화소까지 같게** 둔다 — 바꾸면 VlmCheck 로 다시 재고 `check_app_parity.py`(TrackerCheck `vlm`)로 둘이 같은지 본다
 - 루프는 그림 영역만 복제하고 VLM 을 기다리지 않는다. 일은 행을 넣는 디스패치 **뒤에** 큐에 넣는다(결과가 와도 붙일 행이 없는 일이 없게). 끄기·비우기·소스 전환은 `_vlmEpoch` 를 올려 기다리던 일·진행 중 요청을 버린다(`ForgetVlmWork`)
-- Ollama 는 사용자가 띄운다 — 앱은 HTTP 로만 부른다(새 NuGet 없음 — 위 1번과 무관). 끄거나 창을 닫으면 모델을 내린다(GPU 메모리 약 4 GB). CPU 로 돌려도 앱이 똑같이 느려져(실측) GPU 로 돈다
+- Ollama 는 사용자가 띄운다 — 앱은 HTTP 로만 부른다(새 NuGet 없음 — 위 1번과 무관). 끄거나 창을 닫으면 모델을 내린다(GPU 메모리 약 4 GB). CPU 로 돌리면 앱이 GPU 때만큼(노트북 −23% · GPU −22%) 또는 더(데스크탑 −17% · GPU −4%) 느려져(실측) GPU 로 돈다
 - UI 테스트는 가짜 VLM(`DETECTVIEW_TEST_FAULTS=vlm-fake` 등 — Debug 만)으로 돈다. 행의 UIA 이름(`DisplayName`)은 그대로 두고 VLM 은 ItemStatus·툴팁(HelpText)으로 낸다
 - **질문에 추적기의 '멈춤' 사실을 넣지 말 것**(2026-11-26 재 봄 — VlmCheck 결과 14): 설명의 "주행 중"은 일부만 고쳐지고 test4 덤프트럭에 '앞에 선 차' 칩이 생긴다(3차와 같은 쏠림). '움직임을 쓰지 말라'는 지시도 모델이 따르지 않는다 — 질문 글로는 안 풀린다.
   같은 날 데스크탑 실측: 앱의 GPU 메모리는 재생 중 0.4~0.5 GiB · VLM(4B) 4.0 GiB — 함께 돌려도 앱 −4%. `num_ctx` 를 줄여도 0.2~0.3 GiB 만 줄고 답이 글자까지 같지 않다
@@ -325,9 +325,9 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   (`_wantDevice == target` — 무조건 되돌리면 그사이 고른 장치가 덮인다, 2026-11-25). EP 는 장치마다 `EnsureReadyAsync`(카탈로그 전체 `EnsureAndRegisterCertifiedAsync` 는 8분 걸렸다)
 - 캐시 키 = 짝 모델 MD5 `_` EP 패키지 버전 `_` ONNX Runtime 파일 버전 (`CacheKeyFor`) — VitisAI 기본 키는 다른 모델에도 옛 컴파일 결과를 재사용했다(틀린 결과·크래시 실측).
   NPU 는 `%LOCALAPPDATA%\DetectView\npu_cache`(VitisAI `cache_key`), TensorRT 는 `…\trt_cache\<키>`(`nv_runtime_cache_path` — JIT 커널, 엔진마다 파일 하나 6~7 MB). Claude 도구로 띄우면 패키지 폴더로 돌려질 수 있다
-- TensorRT(NVIDIA TensorRT for RTX — Windows ML 카탈로그의 `NvTensorRTRTXExecutionProvider`, 새 NuGet 없음): FP16 짝으로 `session.Run` 약 2.8 ms(DirectML FP32 10.0 · 검출 99.6% / 99.9% 같음 · 같은 입력이면 비트까지 같다 — 노트북·640×384 때).
-  데스크탑 · 1280×736 10클래스(12-06): DirectML 20.6 ms · TensorRT FP32 12.9 · **FP16 6.1 ms**, FP16 검출은 DirectML 대비 99.8% / 99.8%(NpuBench).
-  대가는 추론 동안 그 스레드가 GPU 를 기다리며 돈다(1회당 CPU ≈ 추론 시간) · 첫 엔진 만들기 약 10초(캐시 뒤 수 초) · NVIDIA RTX(Ampere 이후)에서만 EP 가 나온다. CUDA 그래프 켬(EP 기본값)
+- TensorRT(NVIDIA TensorRT for RTX — Windows ML 카탈로그의 `NvTensorRTRTXExecutionProvider`, 새 NuGet 없음): 데스크탑 · 1280×736 10클래스(12-06) FP16 짝으로 `session.Run` **6.1 ms**(DirectML 20.6 · TensorRT FP32 12.9), FP16 검출은 DirectML 대비 99.8% / 99.8%(NpuBench).
+  그 전 노트북 · 640×384(11-08)는 FP16 약 2.8 ms(DirectML FP32 10.0 · 검출 99.6% / 99.9% 같음 · 같은 입력이면 비트까지 같다).
+  대가는 추론 동안 그 스레드가 GPU 를 기다리며 돈다(1회당 CPU ≈ 추론 시간) · 첫 엔진 만들기(데스크탑 · 1280×736 — 켜서 TensorRT 로 바뀌기까지 9.1초, 캐시 뒤 5.3~5.4초, 12-08 — 노트북 11-08 은 고른 뒤 16.9초 · 캐시 뒤 6.7초) · NVIDIA RTX(Ampere 이후)에서만 EP 가 나온다. CUDA 그래프 켬(EP 기본값)
 - `_yolo` 교체는 `SwapYolo`(락 안에서 바꾸고 옛 것은 백그라운드 해제). NPU 는 GPU 보다 2.3~2.5배 느리다(YOLO26m 640×384 `session.Run` 8.8 vs 20.4 ms — 11-06). **10클래스 1280×736 짝은 노트북에서 GPU 29.5 vs NPU 76.5 ms**(2.6배 — 12-08):
   앱 재생 처리 약 12 FPS 라 30fps 영상도 약 0.4배속 — 이 모델은 NPU 로 원본 속도를 못 낸다(검출 일치 90.7% / 97.7%, docs/npu.md) — NPU 의 이점은 GPU 를 비워 두는 것과 전력
 
@@ -393,7 +393,7 @@ pwsh tests/ui/Run-All.ps1
 - 기본 대상은 `bin\Debug` 아래 **가장 최근에 빌드된** `DetectView.exe`(먼저 `dotnet build`). `-ExeDir publish` 로 배포본도 본다(상대 경로는 저장소 루트 기준).
   필요: GPU(DirectML), `publish\test1·4·5.mp4`(gitignore — worktree 에선 `publish` 연결을 둔다, '빌드 · 배포'), 있으면 `test6.mp4`(`Test-CameraPose`). 실행 중 창이 떴다 닫히고 바탕화면을 캡처한다.
   **기본 영상이 없으면 그 테스트(또는 그 단계)는 실패가 아니라 [INFO] 로 건너뛰고 `Run-All` 이 끝에 '테스트 영상이 없어 건너뛴 곳' 으로 모은다**(2026-12-08 — 영상은 공개 저장소에 없어 GitHub 에서 받은 사람은 11개 파일이 실패했다. 영상별 목록은 README '테스트').
-  이 PC 에선 영상이 다 있으니 **그 목록이 나오면 영상이 빠진 것** — 통과 수를 지난 기록과 견주기 전에 본다. `-Video` 로 직접 준 영상이 없으면 예전처럼 실패다(`Common.ps1` `Confirm-TestVideos` · `Add-VideoSkip`)
+  데스크탑(개발 PC)엔 영상이 다 있으니 **그 목록이 나오면 영상이 빠진 것** — 통과 수를 지난 기록과 견주기 전에 본다. `-Video` 로 직접 준 영상이 없으면 예전처럼 실패다(`Common.ps1` `Confirm-TestVideos` · `Add-VideoSkip`)
 - **테스트 영상이 없다고 사용자의 녹화·영상 등 개인 파일을 찾아 대신 쓰지 않는다**(UI 테스트 · NpuBench 등 실험도) — 건너뛰거나, 어떤 파일을 왜 쓸지 **먼저 묻는다**.
   2026-12-08 새로 clone 한 노트북의 세션이 영상이 없자 PC 의 화면 녹화를 묻지 않고 `publish\test1~3.mp4` 로 하드 링크해 NPU 테스트에 썼다(사용자 지적 — 그 변경은 올리지 않았다).
   사용자가 경로를 직접 준 파일은 그 일에만 쓰고, 개인 영상의 내용은 저장소·공개 문서에 넣지 않는다

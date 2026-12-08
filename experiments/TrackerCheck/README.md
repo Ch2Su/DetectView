@@ -16,7 +16,7 @@ experiments/TrackerCheck/bin/Release/net10.0-windows10.0.19041.0/TrackerCheck.ex
 experiments/TrackerCheck/bin/Release/net10.0-windows10.0.19041.0/TrackerCheck.exe track
 ```
 
-- `detect`: `out/test4.dets.csv`·`out/test5.dets.csv` (약 45초). 영상은 gitignore 대상이라 워크트리엔 없어서 저장소 루트의 `publish` 에서 읽는다(`RepoPaths.VideoDir` — 절대 경로를 박지 않는다). 모델은 저장소 루트 `best.onnx`
+- `detect`: `out/test4.dets.csv`·`out/test5.dets.csv` (약 45초 — 노트북 때). 영상은 gitignore 대상이라 워크트리엔 없어서 저장소 루트의 `publish` 에서 읽는다(`RepoPaths.VideoDir` — 절대 경로를 박지 않는다). 모델은 저장소 루트 `best.onnx`
 - `track [이름=값 ...] [Step=N] [noreset] [noframe]`: 트랙별 시작·끝·관측 비율·라벨 흔들림, 의심스러운 연결, 끊김 후보, 테두리 멈춤 판정,
   **목표 정지 차량 통과/실패**를 `out/report.txt` 에. 트랙 배정과 그 프레임의 정지 판정(`stationary` 열, 1 = `IsStationary`)은 `out/<영상>.tracks.csv`
   - test4 는 카메라가 도는 10.5~11.4초·20.5~21.2초에 `Reset()` 하고 그동안 넣지 않는다 (전환 감지기가 할 일을 흉내). `noreset` 이면 그대로 넣는다
@@ -151,7 +151,8 @@ YoloDotNet 4.2.0 은 `ResizeImageProportional` 에서 그 값으로 Skia `DrawIm
 
 ```powershell
 # 데이터셋 시험 분할을 앱 경로로 (PowerShell — UNC 경로를 Git Bash 가 바꿔 버린다). 데이터는 읽기만 한다
-experiments\TrackerCheck\bin\Release\net10.0-windows10.0.19041.0\TrackerCheck.exe testsplit '\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' `
+# ~/rfdetr_work 는 노트북 WSL 의 것(그때 잰 PC — RfDetrBench README '2단계')
+experiments\TrackerCheck\bin\Release\net10.0-windows10.0.19041.0\TrackerCheck.exe testsplit '\\wsl.localhost\Ubuntu\home\chisu\rfdetr_work\data\visible' `
     experiments\TrackerCheck\out\testsplit 'deployed=publish\best.onnx' 'root=best.onnx'
 experiments\TrackerCheck\bin\Release\net10.0-windows10.0.19041.0\TrackerCheck.exe inputbench
 ```

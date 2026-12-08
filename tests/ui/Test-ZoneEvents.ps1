@@ -73,8 +73,8 @@ try {
     $list = ById $root 'EventList'
     $items = Get-LogItems $list
     # 처음 1초 안에 '이미 안에 있음' 으로 잡힌 트랙 중 도는 구간(10.5초) 전까지 나가지 않은 것 = 멈춰 선 트럭 (같이 잡힌 지나가던 차는 곧 나간다)
-    # 차량 7종 — 로그 라벨은 그 순간의 클래스라 같은 트럭이 다른 차량 클래스로 잡힐 수 있다 (Test-Incident 머리말 4)
-    $initial = @($items | Where-Object { $_.Name -match '^\d\d:\d\d\.\d (CAR|TRUCK|BUS|MOTORCYCLE|SCOOTER|BICYCLE|PICKUP) #(\d+) Z1 차로 이미 안에 있음$' -and $_.Ms -le 1000 })
+    # 차량 8종 — 로그 라벨은 그 순간의 클래스라 같은 트럭이 다른 차량 클래스로 잡힐 수 있다 (Test-Incident 머리말 4)
+    $initial = @($items | Where-Object { $_.Name -match '^\d\d:\d\d\.\d (CAR|TRUCK|BUS|MOTORCYCLE|SCOOTER|BICYCLE|PICKUP|RESPONDER) #(\d+) Z1 차로 이미 안에 있음$' -and $_.Ms -le 1000 })
     $stays = @($initial | Where-Object { $id = [regex]::Match($_.Name, '#(\d+)').Groups[1].Value; @($items | Where-Object { $_.Name -match "#$id Z1 차로 나감" -and $_.Ms -lt 10500 }).Count -eq 0 })
     Check '구역이 있는 뷰(V1)엔 헤더에 0건 까닭이 없음' ($null -eq (ById $root 'Txt_EventHint')) ''
     Check '멈춘 트럭이 Z1 차로 이미 안에 있음으로 기록되고 도는 구간까지 나가지 않음' ($initial.Count -ge 1 -and $stays.Count -ge 1) "처음 1초 안 '이미 안에 있음' $($initial.Count)건, 그중 남은 것 $($stays.Count)건: $((($items | Select-Object -Last 4).Name) -join ' | ')"

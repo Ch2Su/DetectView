@@ -9,7 +9,7 @@
 - Ollama 0.40.15(사용자가 띄운 앱 서버) — 모델은 그때 노트북 `E:/Ollama/models`(2026-11-20 부터 run_vlm.py 는 모델 폴더를 정하지 않고 Ollama 설정을 따른다)
   - `qwen3.5:2b`(Q8_0) · `qwen3.5:4b`(Q4_K_M) — 둘 다 비전 + 생각 모드(기본 켬 — 여기선 따로 켜고 끔)
   - `gemma3:4b` · `qwen3-vl:8b-instruct`
-- RTX 5060 Laptop 8 GB(다른 앱이 1.5 GB 쓰는 상태), 전원 연결
+- RTX 5060 Laptop 8 GB(그때 노트북 — 다른 앱이 1.5 GB 쓰는 상태), 전원 연결. 결과 1~12 가 이 환경이고 결과 13 부터는 데스크탑(RTX 5060 Ti 16 GB — 12-05 부터 두 장)
 - 영상: 저장소 `publish`(그때 노트북 `E:/DetectView/publish`)의 test1~5 와 사용자가 11-07 모은 사고 처리 CCTV(`incidents/`, 그 폴더 README)
 
 ## 장면 — `cases.json` 18개(1차) + 12개(2차 — 아래 결과 3) + 3개(3차 정상 정차 — 결과 4) + 15개(새 장면 X1~X15 — 결과 17, 이 표엔 없다)
@@ -42,7 +42,7 @@
 
 ```bash
 uv run --no-project --python 3.12 --with opencv-python-headless --with numpy --with onnxruntime experiments/VlmCheck/make_cases.py
-#   다른 PC 에서 장면 그림을 다시 만들 땐 11-07 의 7클래스 모델로 — 루트 best.onnx 는 11-08 부터 8클래스라 박스가 달라질 수 있다(결과 13): 위 명령 끝에 --model publish/best.yolo26m-1105.onnx
+#   다른 PC 에서 장면 그림을 다시 만들 땐 11-07 의 7클래스 모델로 — 루트 best.onnx 는 11-08 부터 8클래스 · 12-06 부터 10클래스라 박스가 달라질 수 있다(결과 13): 위 명령 끝에 --model publish/best.yolo26m-1105.onnx
 uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py
 uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --probe --results probe
 uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --round2 --results round2
@@ -58,8 +58,9 @@ uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py 
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --qwen4 --results round4_qwen4   # 결과 16 — 먼저 ollama pull qwen4:35b-a3b(36 GB · Ollama 0.40.21 이상) · qwen3.6:35b-a3b
 pwsh experiments/VlmCheck/Measure-GpuShare.ps1 -Models qwen3.5:4b,qwen4:35b-a3b -Modes gpu   # 결과 16 ② — 앱과 함께(-MainGpu 1 이면 VLM 을 GPU 1 에)
 uv run --no-project --python 3.12 --with opencv-python-headless --with numpy --with onnxruntime experiments/VlmCheck/make_cases.py --cases X1,X2,X3,X4,X5,X6,X7,X8,X9,X10,X11,X12,X13,X14,X15   # 결과 17 — 새 장면만(확인 그림 review_cases.jpg)
+#   X1~X15 는 12-05 의 8클래스 모델로 만들었다 — 루트는 12-06 부터 10클래스라 다시 만들 땐 위 명령 끝에 --model publish/best.yolo26m-1108.onnx
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/run_vlm.py --qwen4 r4-qwen3.5-4b r4-qwen4-35b-a3b --cases X1,X2,X3,X4,X5,X6,X7,X8,X9,X10,X11,X12,X13,X14,X15 --results round4_new   # 결과 17
-uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --strata --results round4_quant  # 결과 9 — 먼저 strata launch(이 노트북에선 아직 못 띄움)
+uv run --no-project --python 3.12 experiments/VlmCheck/run_vlm.py --strata --results round4_quant  # 결과 9 — 먼저 strata launch(그때 노트북에선 못 띄웠다)
 uv run --no-project --python 3.12 --with anthropic experiments/VlmCheck/run_vlm.py --claude --results round4_quant   # 결과 10 — 돈이 든다(40번 약 $0.55), 그림이 밖으로 나간다
 uv run --no-project --python 3.12 experiments/VlmCheck/score.py round4
 uv run --no-project --python 3.12 --with pillow experiments/VlmCheck/report.py   # 장면별 보고서 — 폴더 이름을 주면 그 차수만
@@ -332,7 +333,7 @@ BF16 7.33 GB, Kanana Open License(개인·자기 서비스는 무료 — 남에�
   질문마다 그림을 다시 보는 구조라 질문을 한두 개로 줄인 '가짜 검출 거르기'(박스 안 차량) 같은 좁은 쓰임은 가능하다 — 재 보지는 않았다
 
 ```powershell
-# 준비·실행은 run_decide.py 머리말 (E:\Kanana 가상 환경 — 저장소 루트에서)
+# 준비·실행은 run_decide.py 머리말 (E:\Kanana 가상 환경 — 그때 노트북의 경로. 저장소 루트에서)
 $env:HF_HUB_OFFLINE = '1'
 E:\Kanana\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_decide.py r4-kanana-decide-3b --results round4_quant
 E:\Kanana\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_decide.py r4-kanana-decide-3b-bf16 --results round4_decide_ref
@@ -380,7 +381,7 @@ E:\Kanana\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_decide.py
   GPU 를 안 쓰고 22 MB 라는 건 장점이지만 4B 가 이미 한 번 3초 안팎에 단서가 훨씬 정확하다
 
 ```powershell
-# 준비는 run_mirage.py 머리말 (E:\Cactus — 사용자가 설치). 저장소 루트에서
+# 준비는 run_mirage.py 머리말 (E:\Cactus — 사용자가 그때 노트북에 설치). 저장소 루트에서
 $env:XDG_CACHE_HOME='E:\Cactus\cache'; $env:CACTUS_TELEMETRY='0'; $env:DO_NOT_TRACK='1'; $env:HF_HUB_OFFLINE='1'
 E:\Cactus\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_mirage.py --results round4_quant
 E:\Cactus\.venv\Scripts\python.exe -I -X utf8 experiments/VlmCheck/run_mirage.py --probe-nl
