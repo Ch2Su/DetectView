@@ -425,16 +425,40 @@ def _try_scene(rng: random.Random):
     return Scene(zones, vehicles, fills, labels)
 
 
-def make_scene(rng: random.Random) -> Scene:
+# 줄인 과제 (train.py --variant) — 한 장이 요구하는 일을 떼어 내 어디가 막는지 본다. 장면은 평소대로 만든 뒤 줄인다
+VARIANTS = {
+    "lane1": "차로를 A 하나만 남긴다 (다른 차로에 있던 차는 차로 밖 차가 된다)",
+    "nomove": "모든 차를 멈춘 차로 (잔상 없음)",
+    "nozones": "정지선·대기 · 무시 구역을 뺀다",
+    "first": "풀이의 첫 장만 가르치고 잰다 (문제 캔버스 → 첫 장 — 메모 줄을 읽을 일이 없다)",
+}
+
+
+def parse_variant(s: str) -> frozenset:
+    v = frozenset(t for t in (s or "").split(",") if t)
+    if v - set(VARIANTS):
+        raise SystemExit(f"모르는 --variant: {sorted(v - set(VARIANTS))} (쓸 수 있는 것: {', '.join(VARIANTS)})")
+    return v
+
+
+def simplify(sc: Scene, variant) -> Scene:
+    zones = [z for z in sc.zones
+             if not ("lane1" in variant and z.kind == "lane" and z.label != "A") and not ("nozones" in variant and z.kind != "lane")]
+    vs = [Vehicle(v.x, v.y, v.w, v.h, True) if "nomove" in variant else v for v in sc.vehicles]
+    keep = {z.label for z in zones if z.kind == "lane"}
+    return Scene(zones, vs, {k: f for k, f in sc.fills.items() if k in keep}, {k: p for k, p in sc.labels.items() if k in keep})
+
+
+def make_scene(rng: random.Random, variant=()) -> Scene:
     while True:
         sc = _try_scene(rng)
         if sc is not None:
-            return sc
+            return simplify(sc, variant) if variant else sc
 
 
-def test_scene(name: str, i: int) -> Scene:
-    """고정 장면 — 같은 이름·번호는 어느 PC 에서나 같은 장면"""
-    return make_scene(random.Random(f"pixelrule-{name}-{i}"))
+def test_scene(name: str, i: int, variant=()) -> Scene:
+    """고정 장면 — 같은 이름·번호는 어느 PC 에서나 같은 장면 (variant 를 주면 그 장면을 줄인 것)"""
+    return make_scene(random.Random(f"pixelrule-{name}-{i}"), variant)
 
 
 # ------------------------------------------------------------------------------------------------------------- 그리기
@@ -473,11 +497,11 @@ def render(sc: Scene, frame: int, with_trace: bool = True) -> np.ndarray:
     return np.minimum(img, txt)
 
 
-def pair(sc: Scene, arm: str, rng: random.Random):
+def pair(sc: Scene, arm: str, rng: random.Random, variant=()):
     """학습 쌍 (입력 캔버스, 목표 캔버스)"""
     if arm == "direct":
         return render(sc, 0), render(sc, sc.n_frames, with_trace=False)
-    t = rng.randint(0, sc.n_frames - 1)
+    t = 0 if "first" in variant else rng.randint(0, sc.n_frames - 1)
     return render(sc, t), render(sc, t + 1)
 
 

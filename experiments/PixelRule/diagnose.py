@@ -136,9 +136,9 @@ def sample_next(net, cur: torch.Tensor, g: torch.Generator, steps: int) -> torch
     return x.float().clamp(-1, 1)
 
 
-def per_step(net, scs, dev, batch: int, steps: int):
-    """① 맞는 캔버스에서 다음 장 하나 — 장 종류별 집계와 새 점·새 칠의 내역"""
-    items = [(sc, k) for sc in scs for k in range(sc.n_frames)]
+def per_step(net, scs, dev, batch: int, steps: int, only=None):
+    """① 맞는 캔버스에서 다음 장 하나 — 장 종류별 집계와 새 점·새 칠의 내역. only: 볼 장 번호들 (없으면 모든 장)"""
+    items = [(sc, k) for sc in scs for k in range(sc.n_frames) if only is None or k in only]
     g = torch.Generator(device=dev).manual_seed(7)
     stat = {k: Counter() for k in KINDS}
     dots, paints = Counter(), Counter()
@@ -189,6 +189,24 @@ def per_step(net, scs, dev, batch: int, steps: int):
                     else:
                         paints[cat(sc, j)] += 1
     return stat, dots, paints, pick, form
+
+
+_PS = {"세기": "tally", "빈 차로": "empty", "판정 +": "verdict_pos", "판정 -": "verdict_neg", "칠하기": "paint", "답 쓰기": "answer"}
+
+
+def step_summary(stat, pick) -> dict:
+    """장별 정확도 한 줄 (ps_*) — 학습 도중 평가(train.py --step-eval · --variant first)가 evals.jsonl 에 남긴다.
+    ps_<종류>: 그 종류의 장을 맞힌 비율, ps_<종류>_target_only: 목표 차만 건드린 비율(맞게 그렸는지는 안 본다), ps_n: 본 장 수"""
+    out, tot = {}, Counter()
+    for k in KINDS:
+        tot.update(stat[k])
+        if stat[k]["장"]:
+            out[f"ps_{_PS[k]}"] = round(stat[k]["맞음"] / stat[k]["장"], 4)
+    for kd in pick:
+        if stat[kd]["장"]:
+            out[f"ps_{_PS[kd]}_target_only"] = round(pick[kd]["목표만"] / stat[kd]["장"], 4)
+    out["ps_all"], out["ps_n"] = round(tot["맞음"] / max(1, tot["장"]), 4), tot["장"]
+    return out
 
 
 def _flip(sc, j: int):
@@ -308,16 +326,21 @@ def main() -> None:
     net.load_state_dict(s[a.weights])
     net.eval()
     wname = "EMA 가중치" if a.weights == "ema" else "학습 중인 가중치"
+    variant = R.parse_variant(cfg.get("variant", ""))   # 줄인 과제로 가르친 실행은 같은 식으로 줄인 장면으로 잰다
+    first = "first" in variant
     if a.scenes:
+        if variant:
+            raise SystemExit("줄인 과제(--variant)로 가르친 실행은 --scenes 없이 잰다 — 고정 시험 세트는 줄이지 않은 장면이다")
         scs, name = R.load_set(a.scenes, a.labels), Path(a.scenes).stem
     else:
-        scs, name = [R.test_scene(a.set, i) for i in range(a.n)], a.set
+        scs, name = [R.test_scene(a.set, i, variant) for i in range(a.n)], a.set
     arm, step = cfg["arm"], s["step"]
-    out = {"run": a.run.name, "arm": arm, "size": cfg["size"], "step": step, "set": name, "n": len(scs), "sample_steps": a.sample_steps, "weights": a.weights}
-    print(f"== {a.run.name} · {step} 걸음 · {name} {len(scs)}장면 ({wname} · 오일러 {a.sample_steps}걸음)")
+    out = {"run": a.run.name, "arm": arm, "size": cfg["size"], "step": step, "set": name, "n": len(scs), "sample_steps": a.sample_steps, "weights": a.weights,
+           "variant": sorted(variant)}
+    print(f"== {a.run.name} · {step} 걸음 · {name} {len(scs)}장면 ({wname} · 오일러 {a.sample_steps}걸음)" + (f" · 줄인 과제 {','.join(sorted(variant))}" if variant else ""))
 
     if arm == "video":
-        stat, dots, paints, pick, form = per_step(net, scs, dev, a.batch, a.sample_steps)
+        stat, dots, paints, pick, form = per_step(net, scs, dev, a.batch, a.sample_steps, only=(0,) if first else None)
         print("① 장별 — 맞는 캔버스를 넣고 다음 장 하나 (틀림 열은 겹칠 수 있다, 얼룩은 맞음 판정에 안 넣는다)")
         print(f"   {'종류':<8}{'장 수':>6}{'맞음':>8}{'메모 틀림':>10}{'표시 틀림':>10}{'답 틀림':>9}{'얼룩':>8}")
         tot = Counter()
@@ -336,6 +359,11 @@ def main() -> None:
         out["per_step_all"] = dict(tot)
         out["new_dots"], out["new_paints"] = dict(dots), dict(paints)
         out["picked"], out["drawn_on_target"] = {k: dict(v) for k, v in pick.items()}, {k: dict(v) for k, v in form.items()}
+
+    name_out = a.run / f"diag_{name}_s{step:07d}{'' if a.weights == 'ema' else '_online'}.json"
+    if first:   # 첫 장만 배운 모델은 끝까지 굴릴 수 없다 — ② ③ 은 건너뛴다
+        name_out.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+        return
 
     tab, blot = per_vehicle(net, scs, arm, dev, a.batch, a.sample_steps)
     print("② 끝까지 굴린 마지막 캔버스 — 차 종류별 (유고 후보만 칠해야 맞다)")
@@ -357,7 +385,7 @@ def main() -> None:
             n = r["짝"]
             print(f"   {what} ({note}) 짝 {n}개: 칠해야 하는 쪽 {pct(r['칠해야 하는 쪽에서 칠함'], n)} · 칠하면 안 되는 쪽 {pct(r['칠하면 안 되는 쪽에서 칠함'], n)} · 둘 다 맞음 {pct(r['둘 다 맞음'], n)}")
             out["pairs"][what] = dict(r)
-    (a.run / f"diag_{name}_s{step:07d}{'' if a.weights == 'ema' else '_online'}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    name_out.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":

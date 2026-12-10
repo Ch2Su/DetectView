@@ -36,16 +36,16 @@ from pixel_models import model as P
 class Pairs(IterableDataset):
     """학습 쌍을 끝없이 만든다 — 장면은 그때그때 새로 (작업자마다 씨앗이 다르다). spawn 으로 넘길 수 있게 모듈 맨 위에 둔다"""
 
-    def __init__(self, arm: str, seed: int, step: int, fixed: int = 0):
-        self.arm, self.seed, self.step, self.fixed = arm, seed, step, fixed
+    def __init__(self, arm: str, seed: int, step: int, fixed: int = 0, variant=frozenset()):
+        self.arm, self.seed, self.step, self.fixed, self.variant = arm, seed, step, fixed, variant
 
     def __iter__(self):
         wi = torch.utils.data.get_worker_info()
         rng = random.Random(f"{self.seed}-{self.step}-{wi.id if wi else 0}")
         pool = fixed_scenes(self.fixed)   # --fixed-scenes: 고정 장면 몇 개만 되풀이 (외울 수 있는지 보는 시험)
         while True:
-            sc = rng.choice(pool) if pool else R.make_scene(rng)
-            x, y = R.pair(sc, self.arm, rng)
+            sc = rng.choice(pool) if pool else R.make_scene(rng, self.variant)
+            x, y = R.pair(sc, self.arm, rng, self.variant)
             yield torch.from_numpy(x), torch.from_numpy(y)
 
 
@@ -135,24 +135,36 @@ def train_main(a) -> None:
         s = torch.load(ck, map_location=dev)
         model.load_state_dict(s["model"]); ema.load_state_dict(s["ema"]); opt.load_state_dict(s["opt"]); step = s["step"]
         print(f"{step} 걸음에서 이어서", flush=True)
+    variant = R.parse_variant(a.variant)
+    first = "first" in variant   # 첫 장만 가르친다 — 끝까지 굴리는 평가는 뜻이 없어 장별 평가만 한다
+    if variant and (a.arm != "video" or a.fixed_scenes):
+        raise SystemExit("--variant 는 한 장씩 쓰기(--arm video)의 새 장면 학습에만 쓴다")
     # 고정 장면만 가르칠 땐 그 장면들로 평가한다(외웠는지 보는 것이라 새 장면이 아니다)
-    dev_set = fixed_scenes(a.fixed_scenes) or [R.test_scene("dev", i) for i in range(a.n_dev)]
+    dev_set = fixed_scenes(a.fixed_scenes) or [R.test_scene("dev", i, variant) for i in range(a.n_dev)]
     (a.out / "config.json").write_text(json.dumps({**{k: str(v) for k, v in vars(a).items()}, "params": sum(p.numel() for p in model.parameters()),
                                                    "gpu_name": torch.cuda.get_device_name(0) if dev == "cuda" else "cpu", "torch": torch.__version__}, indent=1), encoding="utf-8")
     if a.batch % a.accum:
         raise SystemExit(f"--batch {a.batch} 가 --accum {a.accum} 으로 나누어떨어져야 한다")
-    loader = iter(DataLoader(Pairs(a.arm, a.seed, step, a.fixed_scenes), batch_size=a.batch // a.accum, num_workers=a.workers, persistent_workers=a.workers > 0,
+    loader = iter(DataLoader(Pairs(a.arm, a.seed, step, a.fixed_scenes, variant), batch_size=a.batch // a.accum, num_workers=a.workers, persistent_workers=a.workers > 0,
                              prefetch_factor=4 if a.workers else None))
 
     def run_eval():
-        res, _, shown = evaluate(ema, dev_set, a.arm, dev, a.eval_batch, a.sample_steps, keep=8)
+        res = {"step": step}
+        if not first:
+            r, _, shown = evaluate(ema, dev_set, a.arm, dev, a.eval_batch, a.sample_steps, keep=8)
+            res.update(r)
+            (a.out / "samples").mkdir(exist_ok=True)
+            sheet(shown, a.out / "samples" / f"s{step:07d}.png")
+        if a.arm == "video" and (a.step_eval or first):
+            # 장별 정확도 — '다 맞힌 장면'이 0 인 동안에도 어느 장이 얼마나 배워졌는지 보인다 (재는 법은 diagnose.py ①)
+            import diagnose as G   # diagnose 가 이 파일을 가져다 써서 맨 위에서는 못 부른다
+            ema.eval()
+            stat, _, _, pick, _ = G.per_step(ema, dev_set, dev, a.eval_batch, a.sample_steps, only=(0,) if first else None)
+            res.update(G.step_summary(stat, pick))
         ema.train()
-        res = {"step": step, **res}
         with (a.out / "evals.jsonl").open("a", encoding="utf-8") as f:
             f.write(json.dumps(res) + "\n")
         print(json.dumps(res), flush=True)
-        (a.out / "samples").mkdir(exist_ok=True)
-        sheet(shown, a.out / "samples" / f"s{step:07d}.png")
 
     model.train()
     t0, s0 = time.time(), step
@@ -256,6 +268,8 @@ def main() -> None:
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--stop-after", type=float, default=0, help="이 시간(초)이 지나면 멈춘다 — 속도만 잴 때")
     t.add_argument("--fixed-scenes", type=int, default=0, help="새 장면 대신 고정 장면 이 개수만 되풀이해 가르친다 (외울 수 있는지 보는 시험 — 평가도 그 장면으로)")
+    t.add_argument("--variant", default="", help="줄인 과제 — 쉼표로 이은 " + " · ".join(f"{k}: {v}" for k, v in R.VARIANTS.items()))
+    t.add_argument("--step-eval", action="store_true", help="평가 때 장별 정확도도 잰다 (evals.jsonl 의 ps_* — 개발 장면의 모든 장을 한 번씩 그려 봐서 평가가 그만큼 길어진다)")
     t.add_argument("--gpu", type=int, help="쓸 GPU 순번 (CUDA_VISIBLE_DEVICES)")
     t.add_argument("--out", type=Path, required=True)
     e = sub.add_parser("eval")
