@@ -132,7 +132,9 @@ def train_main(a) -> None:
     dev_set = [R.test_scene("dev", i) for i in range(a.n_dev)]
     (a.out / "config.json").write_text(json.dumps({**{k: str(v) for k, v in vars(a).items()}, "params": sum(p.numel() for p in model.parameters()),
                                                    "gpu_name": torch.cuda.get_device_name(0) if dev == "cuda" else "cpu", "torch": torch.__version__}, indent=1), encoding="utf-8")
-    loader = iter(DataLoader(Pairs(a.arm, a.seed, step), batch_size=a.batch, num_workers=a.workers, persistent_workers=a.workers > 0,
+    if a.batch % a.accum:
+        raise SystemExit(f"--batch {a.batch} 가 --accum {a.accum} 으로 나누어떨어져야 한다")
+    loader = iter(DataLoader(Pairs(a.arm, a.seed, step), batch_size=a.batch // a.accum, num_workers=a.workers, persistent_workers=a.workers > 0,
                              prefetch_factor=4 if a.workers else None))
 
     def run_eval():
@@ -148,26 +150,31 @@ def train_main(a) -> None:
     model.train()
     t0, s0 = time.time(), step
     while step < a.steps:
-        x1, y = next(loader)
-        x1, y = to_f(x1, dev), to_f(y, dev)
         lr = a.lr * min(1.0, (step + 1) / a.warmup)
         if a.decay_from and step >= a.decay_from:   # --steps 에서 0 이 되게 줄인다
             lr *= max(0.0, (a.steps - step) / max(1, a.steps - a.decay_from))
         for g_ in opt.param_groups:
             g_["lr"] = lr
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev == "cuda"):
-            if a.chg_weight:   # 이 걸음이 바꾸는 화소(2px 넓혀서)에 손실을 더 준다 — 한 장의 대부분은 입력을 베끼는 일이다
-                w = 1 + a.chg_weight * torch.nn.functional.max_pool2d(((y - x1).abs() > 0.1).float(), 5, stride=1, padding=2)
-            if a.arm == "video" and a.ctx_noise:
-                x1 = x1 + a.ctx_noise * torch.randn_like(x1)   # 굴릴 때의 입력은 모델이 그린 장이라 깨끗하지 않다
-            t = torch.sigmoid(torch.randn(len(x1), device=dev))
-            e = torch.randn_like(y)
-            xt = t[:, None, None, None] * y + (1 - t[:, None, None, None]) * e
-            xh = model(x1, xt, t).float()
-            lmap = ((xh - xt) / (1 - t).clamp(min=0.05)[:, None, None, None] - (y - e)) ** 2
-            loss = (lmap * w).sum() / w.sum() if a.chg_weight else lmap.mean()
         opt.zero_grad(set_to_none=True)
-        loss.backward()
+        loss = 0.0
+        # 한 걸음 = --batch 쌍. GPU 메모리에 안 들어가면 --accum 조각으로 나눠 기울기를 모은다
+        # (16 GB 에서 XS 는 배치 256 에 11.7 GiB, S 는 128 에 17 GiB — 넘치면 공유 메모리로 흘러 한 걸음이 수십 초가 된다)
+        for _ in range(a.accum):
+            x1, y = next(loader)
+            x1, y = to_f(x1, dev), to_f(y, dev)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev == "cuda"):
+                if a.chg_weight:   # 이 걸음이 바꾸는 화소(2px 넓혀서)에 손실을 더 준다 — 한 장의 대부분은 입력을 베끼는 일이다
+                    w = 1 + a.chg_weight * torch.nn.functional.max_pool2d(((y - x1).abs() > 0.1).float(), 5, stride=1, padding=2)
+                if a.arm == "video" and a.ctx_noise:
+                    x1 = x1 + a.ctx_noise * torch.randn_like(x1)   # 굴릴 때의 입력은 모델이 그린 장이라 깨끗하지 않다
+                t = torch.sigmoid(torch.randn(len(x1), device=dev))
+                e = torch.randn_like(y)
+                xt = t[:, None, None, None] * y + (1 - t[:, None, None, None]) * e
+                xh = model(x1, xt, t).float()
+                lmap = ((xh - xt) / (1 - t).clamp(min=0.05)[:, None, None, None] - (y - e)) ** 2
+                part = ((lmap * w).sum() / w.sum() if a.chg_weight else lmap.mean()) / a.accum
+            part.backward()
+            loss = loss + part.detach()
         gnorm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
         if torch.isfinite(gnorm):
             opt.step()
@@ -176,7 +183,7 @@ def train_main(a) -> None:
                     pe.mul_(a.ema).add_(pm.detach(), alpha=1 - a.ema)
         step += 1
         if step % 200 == 0:
-            print(json.dumps({"step": step, "loss": round(float(loss.detach()), 6), "sec_per_step": round((time.time() - t0) / (step - s0), 4)}), flush=True)
+            print(json.dumps({"step": step, "loss": round(float(loss), 6), "sec_per_step": round((time.time() - t0) / (step - s0), 4)}), flush=True)
         if step % a.save_every == 0 or step == a.steps:
             torch.save({"model": model.state_dict(), "ema": ema.state_dict(), "opt": opt.state_dict(), "step": step}, str(ck) + ".tmp")
             os.replace(str(ck) + ".tmp", ck)
@@ -226,6 +233,7 @@ def main() -> None:
     t.add_argument("--steps", type=int, default=40000)
     t.add_argument("--decay-from", type=int, default=20000)
     t.add_argument("--batch", type=int, default=256)
+    t.add_argument("--accum", type=int, default=1, help="한 걸음의 배치를 이 수로 나눠 기울기를 모은다 (GPU 메모리에 맞추려고 — 한 걸음에 보는 쌍 수는 그대로)")
     t.add_argument("--lr", type=float, default=1e-4)
     t.add_argument("--wd", type=float, default=0.0)
     t.add_argument("--warmup", type=int, default=1000)

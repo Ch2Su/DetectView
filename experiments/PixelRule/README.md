@@ -78,19 +78,35 @@ cd experiments\PixelRule
 ..\TrackerCheck\bin\<빌드>\TrackerCheck.exe pixelrule out\sets\test.jsonl out\sets\test.labels.jsonl
 .venv\Scripts\python.exe -X utf8 rule_task.py check out\sets\test.jsonl out\sets\test.labels.jsonl
 
-# 학습 · 평가
-.venv\Scripts\python.exe -X utf8 train.py train --arm video --size XS --gpu 1 --out out\runs\xs_video
-.venv\Scripts\python.exe -X utf8 train.py eval --run out\runs\xs_video --scenes out\sets\test.jsonl --labels out\sets\test.labels.jsonl --gpu 1
+# 학습 → 시험 세트 평가 (GPU 하나에 줄 세워 — 이름은 <크기>_<방식>)
+cd ..\..
+pwsh experiments\PixelRule\Run-Chain.ps1 -Gpu 1 -Runs "xs_video,s_video"
+pwsh experiments\PixelRule\Run-Chain.ps1 -Gpu 0 -Runs "xs_direct,s_direct"
 ```
 
+`Run-Chain.ps1` 은 실행마다 `train.py train` → `train.py eval`(시험 세트 + 앱 규칙의 판정)을 부르고 로그를 `out\runs\<이름>\train.log` · `eval.log` 에 쓴다.
+끊기면 같은 명령으로 다시 돌린다 — 끝난 것은 건너뛰고 하다 만 학습은 `ckpt.pt`(1000 걸음마다)에서 잇는다.
+
 학습 기본값은 논문 저장소의 Count Then Paint 설정이다: 배치 256 · 4만 걸음 · 2만 걸음부터 학습률을 0 까지 줄임 · 걸음이 바꾸는 화소에 손실 가중 30 ·
-한 장씩 쓰기의 입력에 잡음 0.03 · EMA 0.999 · 평가 때 오일러 10걸음. 끊기면 같은 명령으로 `ckpt.pt` 에서 잇는다.
-**학습은 GPU 를 몇 시간 쓴다** — Ollama 등 다른 GPU 작업이 도는 동안엔 돌리지 않는다(GPU 메모리를 나눠 쓰면 양쪽 다 크게 느려진다).
+한 장씩 쓰기의 입력에 잡음 0.03 · EMA 0.999 · 평가 때 오일러 10걸음.
+
+**배치 256 은 16 GB GPU 에 그대로는 안 들어간다** — 한 걸음의 배치를 조각으로 나눠 기울기를 모은다(`--accum` — 한 걸음에 보는 쌍 수는 그대로, 두 방식에 같은 값).
+넘치면 오류가 아니라 공유 메모리로 흘러 한 걸음이 수십 초가 된다(S 배치 128: 17 GiB · 한 걸음 33초). 실측(2026-12-10 데스크탑, RTX 5060 Ti 한 장, 모델만):
+
+| 크기 | 한 조각 | GPU 메모리 | 한 걸음(256쌍) | 4만 걸음 |
+|---|---|---|---|---|
+| XS 7.6M | 256쌍 × 1 | 11.7 GiB | 0.47초 | 약 5.2시간 |
+| XS 7.6M | 128쌍 × 2 (`Run-Chain` 이 쓰는 값) | 6.4 GiB | 0.50초 (실제 학습 — 데이터 만들기 포함) | 약 5.6시간 |
+| S 33M | 64쌍 × 4 (`Run-Chain` 이 쓰는 값) | 8.8 GiB | 1.57초 | 약 17.5시간 |
+| S 33M | 256쌍 × 1 + 논문 저장소의 활성값 체크포인트(`CKPT_ACT`) | 6.3 GiB | 1.96초 | 약 22시간 |
+
+**학습은 GPU 를 몇 시간~하루 쓴다** — Ollama 등 다른 GPU 작업이 도는 동안엔 돌리지 않는다(GPU 메모리를 나눠 쓰면 양쪽 다 크게 느려진다).
 
 | 파일 | 내용 |
 |---|---|
 | `rule_task.py` | 장면 만들기 · 규칙 사본(`judge`) · 그리기 · 채점 · `show` / `stats` / `dump` / `check` |
 | `train.py` | 학습(`train`) · 시험 세트 평가(`eval`) — 논문 저장소의 학습기는 과제가 고정 목록이고 Windows 에서 돌지 않아 그 학습 식을 옮겨 새로 썼다 |
+| `Run-Chain.ps1` | 학습 → 시험 세트 평가를 GPU 하나에 줄 세워 돌린다 |
 | `../TrackerCheck/PixelRuleLabel.cs` | `TrackerCheck pixelrule` — 장면에 앱의 `IncidentDetector` 판정을 붙인다 |
 | `upstream/` · `out/` · `.venv/` | 논문 저장소 사본 · 산출물 · 가상 환경 (git 이 보지 않는다) |
 
