@@ -36,16 +36,22 @@ from pixel_models import model as P
 class Pairs(IterableDataset):
     """학습 쌍을 끝없이 만든다 — 장면은 그때그때 새로 (작업자마다 씨앗이 다르다). spawn 으로 넘길 수 있게 모듈 맨 위에 둔다"""
 
-    def __init__(self, arm: str, seed: int, step: int):
-        self.arm, self.seed, self.step = arm, seed, step
+    def __init__(self, arm: str, seed: int, step: int, fixed: int = 0):
+        self.arm, self.seed, self.step, self.fixed = arm, seed, step, fixed
 
     def __iter__(self):
         wi = torch.utils.data.get_worker_info()
         rng = random.Random(f"{self.seed}-{self.step}-{wi.id if wi else 0}")
+        pool = fixed_scenes(self.fixed)   # --fixed-scenes: 고정 장면 몇 개만 되풀이 (외울 수 있는지 보는 시험)
         while True:
-            sc = R.make_scene(rng)
+            sc = rng.choice(pool) if pool else R.make_scene(rng)
             x, y = R.pair(sc, self.arm, rng)
             yield torch.from_numpy(x), torch.from_numpy(y)
+
+
+def fixed_scenes(n: int) -> list:
+    """--fixed-scenes 의 장면들 — 학습과 그 평가·진단(diagnose.py --set overfit)이 같은 것을 본다"""
+    return [R.test_scene("overfit", i) for i in range(n)]
 
 
 def to_f(t: torch.Tensor, dev) -> torch.Tensor:
@@ -129,12 +135,13 @@ def train_main(a) -> None:
         s = torch.load(ck, map_location=dev)
         model.load_state_dict(s["model"]); ema.load_state_dict(s["ema"]); opt.load_state_dict(s["opt"]); step = s["step"]
         print(f"{step} 걸음에서 이어서", flush=True)
-    dev_set = [R.test_scene("dev", i) for i in range(a.n_dev)]
+    # 고정 장면만 가르칠 땐 그 장면들로 평가한다(외웠는지 보는 것이라 새 장면이 아니다)
+    dev_set = fixed_scenes(a.fixed_scenes) or [R.test_scene("dev", i) for i in range(a.n_dev)]
     (a.out / "config.json").write_text(json.dumps({**{k: str(v) for k, v in vars(a).items()}, "params": sum(p.numel() for p in model.parameters()),
                                                    "gpu_name": torch.cuda.get_device_name(0) if dev == "cuda" else "cpu", "torch": torch.__version__}, indent=1), encoding="utf-8")
     if a.batch % a.accum:
         raise SystemExit(f"--batch {a.batch} 가 --accum {a.accum} 으로 나누어떨어져야 한다")
-    loader = iter(DataLoader(Pairs(a.arm, a.seed, step), batch_size=a.batch // a.accum, num_workers=a.workers, persistent_workers=a.workers > 0,
+    loader = iter(DataLoader(Pairs(a.arm, a.seed, step, a.fixed_scenes), batch_size=a.batch // a.accum, num_workers=a.workers, persistent_workers=a.workers > 0,
                              prefetch_factor=4 if a.workers else None))
 
     def run_eval():
@@ -248,6 +255,7 @@ def main() -> None:
     t.add_argument("--workers", type=int, default=6)
     t.add_argument("--seed", type=int, default=0)
     t.add_argument("--stop-after", type=float, default=0, help="이 시간(초)이 지나면 멈춘다 — 속도만 잴 때")
+    t.add_argument("--fixed-scenes", type=int, default=0, help="새 장면 대신 고정 장면 이 개수만 되풀이해 가르친다 (외울 수 있는지 보는 시험 — 평가도 그 장면으로)")
     t.add_argument("--gpu", type=int, help="쓸 GPU 순번 (CUDA_VISIBLE_DEVICES)")
     t.add_argument("--out", type=Path, required=True)
     e = sub.add_parser("eval")

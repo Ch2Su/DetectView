@@ -289,10 +289,13 @@ def main() -> None:
     ap.add_argument("--ckpt", type=Path, help="체크포인트 (기본 <run>/ckpt.pt — 학습이 도는 중엔 복사본을 준다)")
     ap.add_argument("--scenes")
     ap.add_argument("--labels")
-    ap.add_argument("--n", type=int, default=256, help="--scenes 가 없을 때 개발 세트 크기")
+    ap.add_argument("--set", default="dev", help="--scenes 가 없을 때 쓸 고정 장면 묶음의 이름 (overfit = train.py --fixed-scenes 가 가르친 장면)")
+    ap.add_argument("--n", type=int, default=256, help="--scenes 가 없을 때 그 묶음에서 쓸 장면 수")
     ap.add_argument("--pairs", type=int, default=128, help="짝 장면 수 (종류마다 — 0 이면 건너뛴다. 한 장씩 쓰기는 짝마다 두 번 끝까지 굴려 오래 걸린다)")
     ap.add_argument("--batch", type=int, default=64)
     ap.add_argument("--sample-steps", type=int, default=10)
+    ap.add_argument("--weights", choices=("ema", "model"), default="ema",
+                    help="평균 가중치(EMA 0.999 — 평가의 기본) / 학습 중인 가중치. 걸음이 수천뿐이면 EMA 에 첫 무작위 가중치가 남아 있다(3,000걸음에 5%)")
     ap.add_argument("--gpu", type=int)
     a = ap.parse_args()
     if a.gpu is not None:
@@ -302,15 +305,16 @@ def main() -> None:
     P.S = R.PX
     net = P.build(cfg["size"]).to(dev)
     s = torch.load(a.ckpt or a.run / "ckpt.pt", map_location=dev)
-    net.load_state_dict(s["ema"])
+    net.load_state_dict(s[a.weights])
     net.eval()
+    wname = "EMA 가중치" if a.weights == "ema" else "학습 중인 가중치"
     if a.scenes:
         scs, name = R.load_set(a.scenes, a.labels), Path(a.scenes).stem
     else:
-        scs, name = [R.test_scene("dev", i) for i in range(a.n)], "dev"
+        scs, name = [R.test_scene(a.set, i) for i in range(a.n)], a.set
     arm, step = cfg["arm"], s["step"]
-    out = {"run": a.run.name, "arm": arm, "size": cfg["size"], "step": step, "set": name, "n": len(scs), "sample_steps": a.sample_steps}
-    print(f"== {a.run.name} · {step} 걸음 · {name} {len(scs)}장면 (EMA 가중치 · 오일러 {a.sample_steps}걸음)")
+    out = {"run": a.run.name, "arm": arm, "size": cfg["size"], "step": step, "set": name, "n": len(scs), "sample_steps": a.sample_steps, "weights": a.weights}
+    print(f"== {a.run.name} · {step} 걸음 · {name} {len(scs)}장면 ({wname} · 오일러 {a.sample_steps}걸음)")
 
     if arm == "video":
         stat, dots, paints, pick, form = per_step(net, scs, dev, a.batch, a.sample_steps)
@@ -353,7 +357,7 @@ def main() -> None:
             n = r["짝"]
             print(f"   {what} ({note}) 짝 {n}개: 칠해야 하는 쪽 {pct(r['칠해야 하는 쪽에서 칠함'], n)} · 칠하면 안 되는 쪽 {pct(r['칠하면 안 되는 쪽에서 칠함'], n)} · 둘 다 맞음 {pct(r['둘 다 맞음'], n)}")
             out["pairs"][what] = dict(r)
-    (a.run / f"diag_{name}_s{step:07d}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    (a.run / f"diag_{name}_s{step:07d}{'' if a.weights == 'ema' else '_online'}.json").write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
 
 
 if __name__ == "__main__":
