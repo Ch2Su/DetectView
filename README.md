@@ -147,7 +147,7 @@ pwsh tests/ui/Run-All.ps1
 | 루트 `*.cs` · `*.xaml` | 앱. `MainWindow` 는 기능별 partial 파일(`MainWindow.<기능>.cs`)로 나뉩니다 |
 | `tests/ui/` | UI 자동화 테스트 |
 | `tools/` | 짝 모델 만들기 — TensorRT(`Make-Fp16Model.ps1`) · NPU(`Make-NpuModel.ps1`) |
-| `experiments/` | 따로 빌드하는 실험 도구 — `TrackerCheck`(추적기·화면 식별 검증), `NpuBench`(NPU 정확도·속도), `RuntimeParity`(런타임 교체 전후 검출 비교), `RfDetrBench`(RF-DETR 와 YOLO 비교), `VlmCheck`(로컬 VLM 설명 실험) |
+| `experiments/` | 따로 빌드하는 실험 도구 — `TrackerCheck`(추적기·화면 식별 검증), `NpuBench`(NPU 정확도·속도), `RuntimeParity`(런타임 교체 전후 검출 비교), `RfDetrBench`(RF-DETR 와 YOLO 비교), `VlmCheck`(로컬 VLM 설명 실험), `PixelRule`(화소만 보는 모델에 유고 규칙을 가르쳐 보는 연구용 실험) |
 | `CLAUDE.md` | 설계 결정과 고칠 때 주의할 점 |
 | `docs/` | 기능별 자세한 설명과 실측 기록 |
 

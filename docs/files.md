@@ -88,7 +88,7 @@
 | `best.npu.onnx` · `best.fp16.onnx` | 루트 `best.onnx` 의 짝 — NPU 용(A16W8·가중치 채널별 QDQ, 20.7 MB) · TensorRT 용(FP16 — 입출력은 FP32, 39.2 MB, DirectML 로는 못 연다). 원본을 바꾸면 다시 만든다 |
 | `tools/` | `Make-NpuModel.ps1`(+ `npu_quantize.py`)·`Make-Fp16Model.ps1`(+ `fp16_convert.py`): 위 짝 `<이름>.npu.onnx`·`<이름>.fp16.onnx` 만들기. 결과가 원본과 같은 파일(같은 경로·하드 링크)이면 멈추고, 임시 파일에 다 쓴 뒤 옮긴다 |
 | `tests/ui/` | UI 자동화 회귀 테스트(PowerShell + UI Automation) — `Run-All.ps1`·`Common.ps1`·`Test-*.ps1` 13개·계측 `Measure-Fps.ps1` (docs/testing.md). `media/` 에 합성 VFR 표본 셋과 그중 둘을 만든 스크립트(`make_*.py`, 판 고정) |
-| `experiments/` | 따로 빌드하는 실험 프로젝트(`NpuBench`·`RfDetrBench`·`RuntimeParity`·`TrackerCheck`·파이썬 `VlmCheck`) — 설명은 `experiments/CLAUDE.md` |
+| `experiments/` | 따로 빌드하는 실험 프로젝트(`NpuBench`·`RfDetrBench`·`RuntimeParity`·`TrackerCheck`·파이썬 `VlmCheck`·`PixelRule`) — 설명은 `experiments/CLAUDE.md` |
 | `docs/` · `CLAUDE.md` | 영역별 자세한 문서(세션마다 자동으로 읽히지 않는다 — 목록은 CLAUDE.md '자세한 문서')와 세션마다 읽히는 규칙·함정 |
 | `README.md` | GitHub 첫 화면. 스크린샷은 영상 사용 권리를 확인하지 못해 뺐다 — 다시 넣으려면 권리가 분명한 영상으로 |
 | `LICENSE` · `THIRD-PARTY-NOTICES.md` | 저장소 라이선스 GNU AGPL-3.0(들어 있는 `best.onnx` 가 Ultralytics YOLO26 파인튜닝이라 프로젝트 전체에 AGPL-3.0 이 요구된다)과 남의 저작물 고지(모델 AGPL-3.0·`WindowsMlExecutionProvider.cs` 의 바탕 YoloDotNet MIT) |
