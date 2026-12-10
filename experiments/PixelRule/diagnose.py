@@ -74,6 +74,18 @@ def kind(sc, k: int) -> str:
     return "판정 " + signed[-1][-1] if signed else "빈 차로"
 
 
+SUBS = ("풀이의 첫 장", "차로의 첫 대", "이어 세기")
+
+
+def tally_sub(sc, k: int) -> str:
+    """세기 장을 셋으로 — 읽어야 하는 것이 다르다: 풀이의 첫 장은 메모도 찍힌 점도 없다(늘 차로 A 의 첫 대),
+    차로의 첫 대는 메모를 읽어 차로를 옮겨야 하고, 이어 세기는 그 차로에 이미 찍힌 점을 건너뛰어야 한다"""
+    if k == 0:
+        return SUBS[0]
+    prev = sc.steps[k - 1]
+    return SUBS[2] if prev[0] == "tally" and sc.lane_of[prev[2]] == sc.lane_of[sc.steps[k][2]] else SUBS[1]
+
+
 def marks(sc, img: np.ndarray) -> list:
     """차마다 P(칠함) · ?(반쯤 — 못 읽음) · D(가운데 점) · -(그대로)"""
     out = []
@@ -141,6 +153,7 @@ def per_step(net, scs, dev, batch: int, steps: int, only=None):
     items = [(sc, k) for sc in scs for k in range(sc.n_frames) if only is None or k in only]
     g = torch.Generator(device=dev).manual_seed(7)
     stat = {k: Counter() for k in KINDS}
+    stat["세기 나눔"] = split = {s: Counter() for s in SUBS}   # KINDS 밖의 칸 — 세기 장을 tally_sub 로 나눈 집계
     dots, paints = Counter(), Counter()
     pick, form = {"세기": Counter(), "칠하기": Counter()}, {"세기": Counter(), "칠하기": Counter()}
     for i in range(0, len(items), batch):
@@ -157,7 +170,14 @@ def per_step(net, scs, dev, batch: int, steps: int, only=None):
             if kd in pick:   # 차 한 대를 표시하는 장 — 고른 차와 그린 것을 따로 센다 (같은 '틀림'이어도 까닭이 다르다)
                 tgt = sc.steps[k][2 if kd == "세기" else 1]
                 touched = {j for j, px in enumerate(new_ink(sc, x0[n], gen[n])) if px >= TOUCH_PX}
-                pick[kd][choose(sc, kd, tgt, touched, m0)] += 1
+                chose = choose(sc, kd, tgt, touched, m0)
+                pick[kd][chose] += 1
+                if kd == "세기":
+                    c = split[tally_sub(sc, k)]
+                    c["장"] += 1
+                    c["맞음"] += not any(bad.values())
+                    c["메모 맞음"] += not bad["메모"]
+                    c["목표만"] += chose == "목표만"
                 drew = {"P": "칠", "?": "반쯤 칠"}
                 if kd == "세기":
                     drew["D"] = "점"
@@ -205,6 +225,10 @@ def step_summary(stat, pick) -> dict:
     for kd in pick:
         if stat[kd]["장"]:
             out[f"ps_{_PS[kd]}_target_only"] = round(pick[kd]["목표만"] / stat[kd]["장"], 4)
+    for s, key in zip(SUBS, ("first", "lane_first", "cont")):   # 세기 장을 나눠서 — 첫 장만 오르는지 이어 세기도 오르는지
+        c = stat.get("세기 나눔", {}).get(s)
+        if c and c["장"]:
+            out[f"ps_tally_{key}"] = round(c["맞음"] / c["장"], 4)
     out["ps_all"], out["ps_n"] = round(tot["맞음"] / max(1, tot["장"]), 4), tot["장"]
     return out
 
@@ -355,6 +379,9 @@ def main() -> None:
             n = stat[kd]["장"]
             print(f"   {kd} 장에서 건드린 차: " + " · ".join(f"{k} {v / n:.1%}" for k, v in pick[kd].most_common()))
             print(f"   {kd} 장에서 목표 차에 그린 것: " + " · ".join(f"{k} {v / n:.1%}" for k, v in form[kd].most_common()))
+        print("   세기 장을 나눠서: " + " · ".join(f"{s_} {c['장']}장 맞음 {pct(c['맞음'], c['장']).strip()} (메모 맞음 {pct(c['메모 맞음'], c['장']).strip()} · 목표만 {pct(c['목표만'], c['장']).strip()})"
+                                              for s_, c in stat["세기 나눔"].items() if c["장"]))
+        out["tally_split"] = {s_: dict(c) for s_, c in stat["세기 나눔"].items()}
         out["per_step"] = {k: dict(stat[k]) for k in KINDS}
         out["per_step_all"] = dict(tot)
         out["new_dots"], out["new_paints"] = dict(dots), dict(paints)
