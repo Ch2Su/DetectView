@@ -24,7 +24,7 @@ foreach ($name in $Runs.Split(',')) {
     if (-not $accumOf.ContainsKey($size)) { throw "크기 '$size' 의 조각 수를 모른다 — `$accumOf 에 더한다" }
     $run = "out\runs\$name"
     New-Item -ItemType Directory -Force $run | Out-Null
-    $more = if ($StepEval -and $arm -eq 'video') { @('--step-eval') } else { @() }
+    $more = @(if ($StepEval -and $arm -eq 'video') { '--step-eval' })   # @( ) 로 감싼다 — 안 감싸면 문자열 하나가 돼 @more 가 글자 단위로 흩는다
     if (-not (Test-Path "$run\TRAIN_DONE")) {
         & $py -X utf8 -u train.py train --arm $arm --size $size.ToUpper() --gpu $Gpu --batch $Batch --accum $accumOf[$size] --steps $Steps --decay-from $DecayFrom @more --out $run *>> "$run\train.log"
         if ($LASTEXITCODE -ne 0) { throw "$name 학습 실패 (exit $LASTEXITCODE) — $run\train.log" }
