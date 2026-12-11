@@ -239,7 +239,7 @@ def _flip(sc, j: int):
     v = vs[j]
     if not v.stationary:
         v.stationary, v.gx, v.gy = True, 0, 0
-        return R.Scene(sc.zones, vs, sc.fills, sc.labels)
+        return R.Scene(sc.zones, vs, sc.fills, sc.labels, mark=sc.mark)
     taken = [(lx, ly, lx + Q.CW, ly + Q.CH) for lx, ly in sc.labels.values()]
     for i, o in enumerate(sc.vehicles):
         if i != j:
@@ -251,7 +251,7 @@ def _flip(sc, j: int):
         g = (v.x + gx, v.y + gy, v.x + gx + v.w, v.y + gy + v.h)
         if g[0] >= 0 and g[1] >= 0 and g[2] <= R.FW and g[3] <= R.FH and not any(R._hit(g, q, 2) for q in taken):
             v.stationary, v.gx, v.gy = False, gx, gy
-            return R.Scene(sc.zones, vs, sc.fills, sc.labels)
+            return R.Scene(sc.zones, vs, sc.fills, sc.labels, mark=sc.mark)
     return None
 
 
@@ -276,14 +276,14 @@ def _pair(sc, what: str):
     return None
 
 
-def pairs(what: str, want: int, pool: int = 6000) -> list:
+def pairs(what: str, want: int, variant=(), pool: int = 6000) -> list:
     """**한 가지만 다른** 짝 장면 (표적을 칠해야 하는 쪽, 칠하면 안 되는 쪽, 표적 차) — 차 종류별 평균은 다른 것(차 수 · 자리)도 같이 달라진다.
     '잔상': 표적 차의 잔상만 켜고 끈다 → 그림(멈춤·움직임)을 읽는가.  '정체': 같은 차로 다른 차 한 대의 잔상만 바꾼다 → 다른 차를 세어 판정하는가."""
     out = []
     for i in range(pool):
         if len(out) >= want:
             break
-        p = _pair(R.test_scene("probe", i), what)
+        p = _pair(R.test_scene("probe", i, variant), what)
         if p:
             out.append(p)
     return out
@@ -393,7 +393,8 @@ def main() -> None:
         return
 
     tab, blot = per_vehicle(net, scs, arm, dev, a.batch, a.sample_steps)
-    print("② 끝까지 굴린 마지막 캔버스 — 차 종류별 (유고 후보만 칠해야 맞다)")
+    mark = "mark" in variant   # 한 번에 모두 칠하기 — 정체 예외가 없어 정체 차로의 멈춘 차도 '유고 후보'(칠할 차) 줄에 든다
+    print("② 끝까지 굴린 마지막 캔버스 — 차 종류별 (유고 후보만 칠해야 맞다" + (" — 줄인 과제 mark: 정체 차로의 멈춘 차도 유고 후보 줄에 든다)" if mark else ")"))
     print(f"   {'종류':<16}{'대 수':>6}{'칠함':>8}{'반쯤':>8}{'안 칠함':>8}")
     for k in CATS:
         c = tab[k]
@@ -408,7 +409,9 @@ def main() -> None:
         print("③ 짝 장면 — 한 가지만 다른 두 장면에서 표적 차를 칠했는가 (같은 잡음 · 끝까지 굴림 · 규칙대로면 100% / 0% / 100%)")
         out["pairs"] = {}
         for what, note in (("잔상", "표적 차의 잔상만 켜고 끔"), ("정체", "같은 차로 다른 차 한 대로 멈춘 차 3대↔4대")):
-            r = probe(net, pairs(what, a.pairs), arm, dev, a.batch, a.sample_steps)
+            if mark and what == "정체":   # 정체 규칙이 없는 과제다 — 두 쪽 다 칠하는 것이 정답이라 짝이 되지 않는다
+                continue
+            r = probe(net, pairs(what, a.pairs, variant), arm, dev, a.batch, a.sample_steps)
             n = r["짝"]
             print(f"   {what} ({note}) 짝 {n}개: 칠해야 하는 쪽 {pct(r['칠해야 하는 쪽에서 칠함'], n)} · 칠하면 안 되는 쪽 {pct(r['칠하면 안 되는 쪽에서 칠함'], n)} · 둘 다 맞음 {pct(r['둘 다 맞음'], n)}")
             out["pairs"][what] = dict(r)

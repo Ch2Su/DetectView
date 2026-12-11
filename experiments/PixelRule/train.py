@@ -10,6 +10,7 @@ Count Then Paint 설정을 따랐다(pixel_models/draw_tasks.py 의 train_main �
 
 사용:
   python train.py train --arm video|direct --size XS|S --out out/runs/<이름> [--gpu 0] [--steps 40000 --decay-from 20000] [--batch 256]
+      [--variant …]  줄인 과제 (rule_task.VARIANTS — mark 만 --arm direct, 그 밖은 --arm video)
   python train.py eval  --run out/runs/<이름> [--scenes out/sets/test.jsonl --labels out/sets/test.labels.jsonl] [--gpu 0]
       (--scenes 를 안 주면 파이썬 판정의 개발 세트 — 정식 수치는 TrackerCheck pixelrule 이 판정을 붙인 시험 세트로 낸다)
 """
@@ -104,7 +105,9 @@ def evaluate(net, scs, arm: str, dev, batch: int = 64, sample_steps: int = 10, k
                 shown.append((R.render(sc, 0), img))
     n = len(rows)
     res = {"n": n, "solved": sum(r["solved"] for r in rows) / n, "answer": sum(r["answer"] for r in rows) / n,
-           "paint": sum(r["paint"] for r in rows) / n}
+           "paint": sum(r["paint"] for r in rows) / n,
+           # 차 한 대씩 — 칠할 차를 칠하고 아닌 차를 그대로 둔 비율 (장면 단위 paint 는 한 대만 틀려도 0 이다)
+           "car_acc": sum(r["cars_ok"] for r in rows) / max(1, sum(r["cars"] for r in rows))}
     if arm == "video":
         res.update(notes=sum(r["notes"] for r in rows) / n, frames_ok=sum(r["frames_ok"] for r in rows) / n,
                    no_answer=sum(not r["wrote"] for r in rows) / n)
@@ -137,8 +140,9 @@ def train_main(a) -> None:
         print(f"{step} 걸음에서 이어서", flush=True)
     variant = R.parse_variant(a.variant)
     first = "first" in variant   # 첫 장만 가르친다 — 끝까지 굴리는 평가는 뜻이 없어 장별 평가만 한다
-    if variant and (a.arm != "video" or a.fixed_scenes):
-        raise SystemExit("--variant 는 한 장씩 쓰기(--arm video)의 새 장면 학습에만 쓴다")
+    mark = "mark" in variant     # 한 번에 모두 칠하기 — 한 번에 답하기의 과제를 바꾼 것이라 그 방식으로만 가르친다
+    if variant and (a.fixed_scenes or mark != (a.arm == "direct") or (mark and first)):
+        raise SystemExit("--variant 는 새 장면 학습에만 쓴다 — mark 는 한 번에 답하기(--arm direct)로, 그 밖은 한 장씩 쓰기(--arm video)로 (mark 와 first 는 같이 못 쓴다)")
     # 고정 장면만 가르칠 땐 그 장면들로 평가한다(외웠는지 보는 것이라 새 장면이 아니다)
     dev_set = fixed_scenes(a.fixed_scenes) or [R.test_scene("dev", i, variant) for i in range(a.n_dev)]
     (a.out / "config.json").write_text(json.dumps({**{k: str(v) for k, v in vars(a).items()}, "params": sum(p.numel() for p in model.parameters()),
@@ -221,10 +225,13 @@ def eval_main(a) -> None:
     net = P.build(cfg["size"]).to(dev)
     s = torch.load(a.run / "ckpt.pt", map_location=dev)
     net.load_state_dict(s["ema"])
+    variant = R.parse_variant(cfg.get("variant", ""))   # 줄인 과제로 가르친 실행은 같은 식으로 줄인 장면으로 잰다
     if a.scenes:
+        if variant:
+            raise SystemExit("줄인 과제(--variant)로 가르친 실행은 --scenes 없이 잰다 — 고정 시험 세트는 줄이지 않은 장면이다")
         scs, name = R.load_set(a.scenes, a.labels), Path(a.scenes).stem
     else:
-        scs, name = [R.test_scene("dev", i) for i in range(a.n)], "dev"
+        scs, name = [R.test_scene("dev", i, variant) for i in range(a.n)], "dev"
     t0 = time.time()
     res, rows, _ = evaluate(net, scs, cfg["arm"], dev, a.batch, a.sample_steps)
     out = {"run": a.run.name, "arm": cfg["arm"], "size": cfg["size"], "params": cfg["params"], "step": s["step"], "set": name,

@@ -155,6 +155,7 @@ pwsh experiments\PixelRule\Run-Chain.ps1 -Gpu 0 -Runs "xs_direct,s_direct"
 | `train.py --fixed-scenes N` | 새 장면 대신 고정 장면 N개만 되풀이해 가르치고 그 장면으로 평가한다 — 외울 수는 있는지(코드·채점 문제와 일반화 문제를 가른다). 진단은 `diagnose.py --set overfit --n N` |
 | `train.py --chg-weight W` | 걸음이 바꾸는 화소의 손실 가중(기본 30). 체크포인트를 새 폴더에 복사해 다른 값으로 이어 학습하면 가중만 다른 분기가 된다 |
 | `train.py --variant a,b,…` | 줄인 과제(한 장씩 쓰기만) — `lane1` 차로를 A 하나만 · `nomove` 모든 차를 멈춘 차로(잔상 없음) · `nozones` 정지선·무시 구역 없음 · `first` 풀이의 첫 장만 가르치고 잰다. 장면은 평소대로 만든 뒤 줄인다. 진단은 실행의 `config.json` 을 읽어 같은 식으로 줄인 장면으로 잰다 |
+| `train.py --arm direct --variant mark` | 줄인 과제(한 번에 답하기만) — 차로 안에 멈춘 차(정지선·대기 · 무시 구역 밖)를 **한 번에 모두** 칠한다. 메모 · 답 · 정체 규칙이 없다 — 하나씩 고를 일이 없을 때 풀리는지 본다. 평가의 `car_acc` 는 차 한 대씩 맞힌 비율(모든 실행에 남는다) |
 | `train.py --step-eval` | 학습 도중 평가에 장별 정확도(`evals.jsonl` 의 `ps_*`)를 더한다 — `solved` 가 0 인 동안에도 어느 장이 배워지는지 보인다(세기는 `ps_tally_first` · `ps_tally_lane_first` · `ps_tally_cont` 로 나눠서도). `--variant first` 는 늘 이것만 잰다 |
 | `diagnose.py --weights model` | EMA 대신 학습 중인 가중치로 잰다 — 걸음이 수천뿐이면 EMA(0.999)가 뒤처진다(6,000걸음에 장별 80.3% 대 87.2%) |
 

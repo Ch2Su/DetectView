@@ -113,9 +113,10 @@ def norm(z: Zone):
     return [(px / FW, py / FH) for px, py in z.pts]
 
 
-def judge(zones, vehicles):
+def judge(zones, vehicles, queue: bool = True):
     """IncidentDetector.Update (루트 IncidentRules.cs) 의 1) 과 holds 판정을 한 순간에 대해 옮긴 것.
-    돌려주는 것: 차마다 유고 후보인가 · 차마다 든 차로(구역 순번, 없거나 무시 구역이면 -1) · 차로별 멈춘 차 수"""
+    돌려주는 것: 차마다 유고 후보인가 · 차마다 든 차로(구역 순번, 없거나 무시 구역이면 -1) · 차로별 멈춘 차 수.
+    queue=False 는 정체 예외를 뺀다(줄인 과제 mark — 차로 안에 멈춘 차는 몇 대든 모두)"""
     zn = [(z.kind, norm(z)) for z in zones]
     areas = [area(p) for _, p in zn]
     lane_of, cond, count = [], [], {}
@@ -138,19 +139,20 @@ def judge(zones, vehicles):
             count[lane] = count.get(lane, 0) + 1
         lane_of.append(lane)
         cond.append(v.stationary and lane >= 0 and not stop)
-    incident = [c and not (count.get(l, 0) - 1 >= QUEUE_OTHERS) for c, l in zip(cond, lane_of)]
+    incident = [c and not (queue and count.get(l, 0) - 1 >= QUEUE_OTHERS) for c, l in zip(cond, lane_of)]
     return incident, lane_of, count
 
 
 # ------------------------------------------------------------------------------------------------------------- 장면
 class Scene:
-    def __init__(self, zones, vehicles, fills, labels, incident=None):
+    def __init__(self, zones, vehicles, fills, labels, incident=None, mark: bool = False):
         self.zones, self.vehicles, self.fills, self.labels = zones, vehicles, fills, labels
-        py_incident, self.lane_of, self.count = judge(zones, vehicles)
+        self.mark = mark   # 줄인 과제 mark: 칠할 차 = 차로 안에 멈춘 차(정지선·대기 · 무시 구역 밖) 모두 — 풀이는 칠하기뿐이고 메모·답이 없다
+        py_incident, self.lane_of, self.count = judge(zones, vehicles, queue=not mark)
         # 고정 시험 세트는 앱(C#)이 낸 판정을 정답으로 쓴다 — 파이썬 판정과 같은지는 check 가 따로 본다
         self.incident = list(incident) if incident is not None else py_incident
         self.py_incident = py_incident
-        self.answer = str(sum(self.incident))
+        self.answer = "" if mark else str(sum(self.incident))
         self._base = None
         self._steps()
 
@@ -176,6 +178,8 @@ class Scene:
         steps += [("paint", i) for i in order]
         steps.append(("answer",))
         self.steps, self.notes_final = steps, " ".join(notes)
+        if self.mark:
+            self.steps, self.notes_final = [("paint", i) for i in order], ""
         # 차마다 (멈춤, 발이 차로 안, 발이 정지선·대기 안, 발이 무시 안) — 장면 종류와 '규칙 일부만 아는 풀이'의 점수(shortcuts)에 쓴다
         zn = [(z.kind, norm(z)) for z in self.zones]
         self.facts = []
@@ -431,6 +435,7 @@ VARIANTS = {
     "nomove": "모든 차를 멈춘 차로 (잔상 없음)",
     "nozones": "정지선·대기 · 무시 구역을 뺀다",
     "first": "풀이의 첫 장만 가르치고 잰다 (문제 캔버스 → 첫 장 — 메모 줄을 읽을 일이 없다)",
+    "mark": "한 번에 답하기 전용 — 차로 안에 멈춘 차(정지선·대기 · 무시 구역 밖)를 한 번에 모두 칠한다. 메모 · 답 · 정체 규칙이 없다 (하나씩 고를 일이 없다)",
 }
 
 
@@ -446,7 +451,7 @@ def simplify(sc: Scene, variant) -> Scene:
              if not ("lane1" in variant and z.kind == "lane" and z.label != "A") and not ("nozones" in variant and z.kind != "lane")]
     vs = [Vehicle(v.x, v.y, v.w, v.h, True) if "nomove" in variant else v for v in sc.vehicles]
     keep = {z.label for z in zones if z.kind == "lane"}
-    return Scene(zones, vs, {k: f for k, f in sc.fills.items() if k in keep}, {k: p for k, p in sc.labels.items() if k in keep})
+    return Scene(zones, vs, {k: f for k, f in sc.fills.items() if k in keep}, {k: p for k, p in sc.labels.items() if k in keep}, mark="mark" in variant)
 
 
 def make_scene(rng: random.Random, variant=()) -> Scene:
@@ -521,7 +526,8 @@ def score(sc: Scene, img: np.ndarray) -> dict:
     paint = read_paint(sc, img)
     notes = D.read_row(GEO, img[None], NOTE_ROW)[0]
     r = {"answer": ans == sc.answer, "paint": all(p is not None and p == inc for p, inc in zip(paint, sc.incident)),
-         "notes": notes == sc.notes_final, "got": ans, "got_notes": notes}
+         "notes": notes == sc.notes_final, "got": ans, "got_notes": notes,
+         "cars": len(paint), "cars_ok": sum(p is not None and p == inc for p, inc in zip(paint, sc.incident))}
     r["solved"] = r["answer"] and r["paint"]
     return r
 
