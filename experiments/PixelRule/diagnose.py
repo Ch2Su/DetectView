@@ -411,6 +411,8 @@ def main() -> None:
         for what, note in (("잔상", "표적 차의 잔상만 켜고 끔"), ("정체", "같은 차로 다른 차 한 대로 멈춘 차 3대↔4대")):
             if mark and what == "정체":   # 정체 규칙이 없는 과제다 — 두 쪽 다 칠하는 것이 정답이라 짝이 되지 않는다
                 continue
+            if "nomove" in variant:        # 잔상을 본 적이 없는 모델이다 — 짝은 잔상을 켜고 끄는 것이라 물을 수 없다
+                continue
             r = probe(net, pairs(what, a.pairs, variant), arm, dev, a.batch, a.sample_steps)
             n = r["짝"]
             print(f"   {what} ({note}) 짝 {n}개: 칠해야 하는 쪽 {pct(r['칠해야 하는 쪽에서 칠함'], n)} · 칠하면 안 되는 쪽 {pct(r['칠하면 안 되는 쪽에서 칠함'], n)} · 둘 다 맞음 {pct(r['둘 다 맞음'], n)}")
