@@ -2,7 +2,7 @@
 
   uv run --no-project --python 3.12 --with numpy python experiments/PixelRule/relink_rule/score.py [--build 이름] [--zones full,app] [--joins rest,…]
 
---build: make_variant.py → dotnet build -o bin/<이름> (스마트 앱 컨트롤이 새 exe 를 막을 수 있어 빌드마다 새 폴더). 빼면 bin/ 의 가장 최근 exe.
+--build: dotnet build -o bin/<이름> (스마트 앱 컨트롤이 새 exe 를 막을 수 있어 빌드마다 새 폴더). 빼면 bin/ 의 가장 최근 exe.
 수는 트랙이 아니라 **차**로 센다 — 같은 차가 끊겨 트랙 여럿이 된 것을 잇는 실험이라, 정답 표시가 찍힌 트랙과 track_tokens.same_car 가 이은 조각을 한 차로 묶는다.
   다시 선언 = 같은 구간에서 앞서 선언된 박스와 IoU ≥ 0.3 인 자리에 또 선언 (같은 차가 두 행 — test5 화물차 38.4초 끊김 뒤 44.9초)
   추적 끝 = 선언된 후보가 '관찰 끊김 (추적 끝)'으로 끝난 수
@@ -19,7 +19,6 @@ import track_tokens as tt  # noqa: E402  (같은 차 묶음을 정답 만들 때
 
 
 def build(name: str) -> Path:
-    subprocess.run([sys.executable, str(HERE / "make_variant.py")], check=True)
     out = HERE / "bin" / name
     subprocess.run(["dotnet", "build", str(HERE / "RelinkRule.csproj"), "-c", "Release", "-o", str(out), "-nologo", "-v", "q"], check=True)
     return out / "RelinkRule.exe"
@@ -91,9 +90,9 @@ def main() -> None:
                 for j in res[jn]["joins"]:
                     lf, lt = info.get(j["from"], (9, 9)), info.get(j["to"], (9, 9))
                     joins[jn].append(f"  {stem:32s} {j['ms']/1000:7.2f}초 공백 {j['gap']/1000:5.2f}초  #{j['from']}({lf[0]}) → #{j['to']}({lt[0]})")
-            for n in ("app", "x0"):
-                if json.dumps(res[n]["decl"]) != json.dumps(res["orig"]["decl"]) or res[n]["joins"] or res[n]["splits"]:
-                    print(f"!! {stem}: {n} 이(가) 파일의 번호·선언과 다르다 — 하네스가 앱과 어긋남")
+            n = "off"   # 자리 잡은 박스를 끈 앱 추적기 = 파일을 만든 추적기
+            if json.dumps(res[n]["decl"]) != json.dumps(res["orig"]["decl"]) or res[n]["joins"] or res[n]["splits"]:
+                print(f"!! {stem}: {n} 이(가) 파일의 번호·선언과 다르다 — 하네스가 앱과 어긋남")
 
         n_sub = len(car_total[1]) + len(car_total[3]); n_resp = len(car_total[2])
         print(f"\n## 구역 {zm} — 영상 {len(stems)}개 · 정답 차 {n_sub + n_resp}(문제 차량 {n_sub} · 출동 차량 {n_resp}) · exe {exe.parent.name}")

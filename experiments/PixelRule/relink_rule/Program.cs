@@ -1,14 +1,13 @@
 using System.Text.Json;
 using DetectView;
-using TrackerX = DetectView.X.Tracker;
 
 // 사용: RelinkRule <tracks.jsonl> <zones.json> <full|app>
 // 끊긴 트랙 다시 잇기 변형을 견준다 (2026-12-12). TrackerCheck tracks 가 남긴 프레임별 박스(앱 재생 루프와 같은 검출 · DuplicateBoxes 뒤)를
 // 추적기에 다시 넣고, 앱 유고 규칙(IncidentRules.cs 그대로)을 돌린다. 추적기에 안 넣은 프레임(state 가 ok 아님)은 건너뛰고
 // 화면 구간(seg)이 바뀐 첫 프레임에서 비운다 — TrackExport 와 같은 순서.
-//   orig = 파일에 적힌 번호 그대로 · app = 앱 Tracker 를 다시 돌림(orig 와 같아야 한다 — 하네스 확인) ·
-//   x0 = 변형 추적기에서 새 기능 끔(app 과 같아야 한다) · rest = 다시 이을 때 자리 잡은 박스도 본다(make_variant.py) ·
-//   shrink = 마지막 박스가 자리 잡은 박스의 0.8 넓이 이하일 때만(가려져 좁아진 흔적) · shrink32 = 거기에 자리 잡은 박스 √(W·H) ≥ 32px
+//   orig = 파일에 적힌 번호 그대로(앱에 넣기 전 추적기가 낸 것) · off = 앱 Tracker 에서 자리 잡은 박스를 끔(orig 와 같아야 한다 — 하네스 확인) ·
+//   rest = 다시 이을 때 자리 잡은 박스를 조건 없이 · shrink = 마지막 박스가 그 박스의 0.8 넓이 이하일 때만(가려져 좁아진 흔적) ·
+//   app = 앱 기본값(거기에 자리 잡은 박스 √(W·H) ≥ 32px — 2026-12-13 앱에 넣음, 그 전 이름 shrink32)
 // 구역: full = 화면 전체를 차로 구역 하나로 · app = zones.json 의 초안을 앱이 읽는 대로(차로 · 갓길 · 정지선·대기 — 파일에 없는 영상은 화면 전체)
 // 변형마다 JSON 한 줄: 트랙 수 · 이어 붙인 곳(joins — 새 번호 하나에 파일의 번호가 바뀐 자리) · 쪼갠 수 · 선언 · 끝
 var path = args[0];
@@ -42,11 +41,10 @@ else if (zmode != "full") throw new ArgumentException($"구역 모드를 모름:
 var vars = new List<Variant>
 {
     new("orig", null),
-    new("app", new AppTracker(new Tracker())),
-    new("x0", new XTracker(new TrackerX())),
-    new("rest", new XTracker(new TrackerX { RelinkRest = true })),
-    new("shrink", new XTracker(new TrackerX { RelinkRest = true, RestShrink = 0.8 })),
-    new("shrink32", new XTracker(new TrackerX { RelinkRest = true, RestShrink = 0.8, RestMinSize = 32 })),
+    new("off", new Tracker { RestWindowMs = 0 }),
+    new("rest", new Tracker { RelinkRestShrink = double.PositiveInfinity, RelinkRestMinSize = 0 }),
+    new("shrink", new Tracker { RelinkRestMinSize = 0 }),
+    new("app", new Tracker()),
 };
 int fw = 0, fh = 0, lastSeg = 0;
 bool first = true;
@@ -79,7 +77,7 @@ foreach (var line in File.ReadLines(path))
         if (v.Seg != seg) { v.Tr?.Reset(); v.Seg = seg; }
         List<Det> dets = v.Tr == null
             ? [.. raw.Select((d, i) => d with { TrackId = origIds[i], Stationary = origStill[i] })]
-            : v.Tr.Update(raw, ms, fw, fh);
+            : v.Tr.UpdateTagged(raw, ms, fw, fh);
         for (int i = 0; i < dets.Count; i++)
         {
             int id = dets[i].TrackId, o = origIds[i];
@@ -109,21 +107,10 @@ foreach (var line in File.ReadLines(path))
 foreach (var v in vars)
     Console.WriteLine(JsonSerializer.Serialize(new { name = v.Name, tracks = v.Ids.Count, joins = v.Joins, splits = v.Splits.Count, decl = v.Decl, ends = v.Ends }));
 
-internal interface ITrack { List<Det> Update(List<Det> dets, double ms, int w, int h); void Reset(); }
-internal sealed class AppTracker(Tracker t) : ITrack
-{
-    public List<Det> Update(List<Det> dets, double ms, int w, int h) => t.UpdateTagged(dets, ms, w, h);
-    public void Reset() => t.Reset();
-}
-internal sealed class XTracker(TrackerX t) : ITrack
-{
-    public List<Det> Update(List<Det> dets, double ms, int w, int h) => t.UpdateTagged(dets, ms, w, h);
-    public void Reset() => t.Reset();
-}
-internal sealed class Variant(string name, ITrack? tr)
+internal sealed class Variant(string name, Tracker? tr)
 {
     public string Name { get; } = name;
-    public ITrack? Tr { get; } = tr;
+    public Tracker? Tr { get; } = tr;
     public IncidentDetector Inc { get; } = new();
     public int Seg { get; set; }
     public HashSet<int> Ids { get; } = [];

@@ -61,6 +61,25 @@ namespace DetectView
         /// </summary>
         public double RelinkIouThreshold { get; init; } = 0.5;
 
+        /// <summary>
+        /// 다시 이을 때 마지막 박스와 함께 '자리 잡은 박스'(멈춘 동안 이 기간의 박스를 0.1초마다 모은 네 변 중앙값)와도 견준다 — 둘 중 큰 IoU 를
+        /// <see cref="RelinkIouThreshold"/> 에 댄다. 0 이면 끈다. 멈춘 차가 지나가는 차에 한쪽부터 가려지면 박스가 좁아진 채 끊겨,
+        /// 다시 나온 온전한 박스와 마지막 박스의 IoU 가 문턱에 못 미쳤다(test5 갓길 화물차 38.4초 — 폭 71→39, 마지막 박스와 0.485 ·
+        /// 자리 잡은 박스와 0.883. 새 번호가 붙어 같은 차가 유고 후보로 두 번 올랐다). 끊기기 직전 가림(약 0.5초)보다 넉넉히 5초를 본다.
+        /// 정답 붙은 실제 영상 45개로 잰 것은 experiments/PixelRule/README.md '끊긴 트랙 다시 잇기'
+        /// </summary>
+        public double RestWindowMs { get; init; } = 5000;
+
+        /// <summary>
+        /// 자리 잡은 박스를 쓰는 조건 ①: 마지막 박스 넓이가 그 박스의 이만큼 이하 — 가려져 좁아진 흔적이 있을 때만.
+        /// 조건 ②: 자리 잡은 박스의 √(W·H) 가 <see cref="RelinkRestMinSize"/>(px) 이상. 둘 다 없이 쓰면 먼 작은 차(약 22×12px)의 박스가
+        /// 크게 떨려 이웃한 차들의 트랙을 사슬로 이어 오경보가 하나 늘었다(its-2368 정체 — ①만으로는 못 막았다)
+        /// </summary>
+        public double RelinkRestShrink { get; init; } = 0.8;
+
+        /// <summary>자리 잡은 박스를 쓰는 조건 ② (<see cref="RelinkRestShrink"/>).</summary>
+        public double RelinkRestMinSize { get; init; } = 32;
+
         /// <summary>멈춤 판정 구간 — 이 시간 동안의 이동량을 본다.</summary>
         public double StationaryWindowMs { get; init; } = 1000;
 
@@ -199,10 +218,12 @@ namespace DetectView
                 if (longLost != relink) continue;
                 double threshold = relink ? RelinkIouThreshold : IouThreshold;
                 var predicted = t.Predict(timeMs, MovingGapMs);
+                var rest = relink ? RestFor(t) : null;
                 for (int i = 0; i < dets.Count; i++)
                 {
                     if (owner[i] != null || dupOf[i] >= 0 || GroupOf(dets[i].Label) != t.Group) continue;
                     double iou = IoU(predicted, dets[i]);
+                    if (rest is { } r) iou = Math.Max(iou, IoU(r, dets[i]));
                     if (iou >= threshold) pairs.Add((iou, t, i));
                 }
             }
@@ -214,6 +235,10 @@ namespace DetectView
                 taken.Add(t);
             }
         }
+
+        // 다시 잇기에 쓸 자리 잡은 박스 — 가려져 좁아진 흔적이 있고 먼 작은 차가 아닐 때만 (RelinkRestShrink 주석)
+        private Det? RestFor(Track t) =>
+            t.Rest() is { } r && r.W * r.H >= RelinkRestMinSize * RelinkRestMinSize && t.Last.W * t.Last.H <= RelinkRestShrink * r.W * r.H ? r : null;
 
         internal static double IoU(Det a, Det b)
         {
@@ -232,6 +257,10 @@ namespace DetectView
         private readonly List<(double Ms, Det Box, BoxEdges Border)> _recent = [];
         private readonly Dictionary<string, double> _labelScore = [];
         private double _vx, _vy;   // 중심 속도 px/ms
+        // 멈춘 동안 0.1초마다 모은 박스(최근 Tracker.RestWindowMs) — 다시 잇기의 '자리 잡은 박스'. 멈춤이 풀리면 비운다
+        private readonly List<(double Ms, Det Box)> _rest = [];
+        private Det? _restBox;   // _rest 의 네 변 중앙값 — 모은 것이 바뀌면 다시 센다 (안 보이는 동안 다시 잇기 쪽이 프레임마다 묻는다)
+        private const double RestStepMs = 100;
 
         internal Track(int id, Det det, double timeMs, BoxEdges border)
         {
@@ -318,6 +347,38 @@ namespace DetectView
                     if (Math.Sqrt(bx * bx + by * by) > allowed) IsStationary = false;
                 }
             }
+
+            // 자리 잡은 박스는 멈춘 동안만 모은다 — 움직이는 차엔 '자리'가 없다. 가려져 좁아지는 박스도 들어가지만 5초의 중앙값이라 덜 끌린다
+            if (!IsStationary || p.RestWindowMs <= 0)
+            {
+                if (_rest.Count > 0) { _rest.Clear(); _restBox = null; }
+            }
+            else if (_rest.Count == 0 || timeMs - _rest[^1].Ms >= RestStepMs)
+            {
+                _rest.Add((timeMs, det));
+                while (timeMs - _rest[0].Ms > p.RestWindowMs) _rest.RemoveAt(0);
+                _restBox = null;
+            }
+        }
+
+        /// <summary>
+        /// 자리 잡은 박스 — 멈춘 동안(최근 <see cref="Tracker.RestWindowMs"/>) 박스의 네 변 중앙값. 끊기기 직전에 가려 좁아진 박스에 덜 끌린다.
+        /// 모은 것이 없으면(멈춘 적 없음 · 끔) null.
+        /// </summary>
+        internal Det? Rest()
+        {
+            if (_rest.Count == 0) return null;
+            if (_restBox is { } b) return b;
+            static double Median(List<double> v)
+            {
+                v.Sort();
+                int n = v.Count;
+                return n % 2 == 1 ? v[n / 2] : (v[n / 2 - 1] + v[n / 2]) / 2;
+            }
+            double x1 = Median(_rest.ConvertAll(r => r.Box.X)), y1 = Median(_rest.ConvertAll(r => r.Box.Y));
+            double x2 = Median(_rest.ConvertAll(r => r.Box.X + r.Box.W)), y2 = Median(_rest.ConvertAll(r => r.Box.Y + r.Box.H));
+            _restBox = Last with { X = x1, Y = y1, W = x2 - x1, H = y2 - y1 };
+            return _restBox;
         }
 
         // 한 축의 이동량: 마주 보는 두 변의 이동 중 작은 쪽. 테두리에 닿은 변은 빼고, 둘 다 닿았으면 잴 수 없다(null)

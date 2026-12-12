@@ -7,7 +7,7 @@
 // 검출(detect·dedup·sahi)은 본 앱 DetectBgra 처럼 루트 YoloLetterbox.cs 로 한다(detect nearest 면 2026-11-05 전의 앱).
 //
 // 실행: TrackerCheck detect [nearest]
-//       TrackerCheck track [MovingGapMs=1000 StationaryGapMs=10000 IouThreshold=0.3 RelinkIouThreshold=0.5 BorderMargin=2 ...] [noreset] [noframe]
+//       TrackerCheck track [MovingGapMs=1000 StationaryGapMs=10000 IouThreshold=0.3 RelinkIouThreshold=0.5 RestWindowMs=5000(0=끔) BorderMargin=2 ...] [noreset] [noframe]
 //       TrackerCheck selftest
 //       TrackerCheck gpu        (추적기와 별개: 루트 GpuAdapters.cs 의 내장/외장 판정 점검 — 이슈 #3. 종료 코드 = 실패 수)
 //       TrackerCheck dedup [Every=15]
@@ -265,6 +265,9 @@ int TrackAll(string[] opts)
         MovingGapMs = p.GetValueOrDefault("MovingGapMs", proto.MovingGapMs),
         StationaryGapMs = p.GetValueOrDefault("StationaryGapMs", proto.StationaryGapMs),
         RelinkIouThreshold = p.GetValueOrDefault("RelinkIouThreshold", proto.RelinkIouThreshold),
+        RestWindowMs = p.GetValueOrDefault("RestWindowMs", proto.RestWindowMs),
+        RelinkRestShrink = p.GetValueOrDefault("RelinkRestShrink", proto.RelinkRestShrink),
+        RelinkRestMinSize = p.GetValueOrDefault("RelinkRestMinSize", proto.RelinkRestMinSize),
         StationaryWindowMs = p.GetValueOrDefault("StationaryWindowMs", proto.StationaryWindowMs),
         StationaryMaxShift = p.GetValueOrDefault("StationaryMaxShift", proto.StationaryMaxShift),
         StationaryMinSpanMs = p.GetValueOrDefault("StationaryMinSpanMs", proto.StationaryMinSpanMs),
@@ -276,7 +279,7 @@ int TrackAll(string[] opts)
     var report = new StringBuilder();
     void Log(string s) { Console.WriteLine(s); report.AppendLine(s); }
     Log($"파라미터: IouThreshold={t0.IouThreshold} DuplicateIos={t0.DuplicateIos} DuplicateMinAreaRatio={t0.DuplicateMinAreaRatio} MovingGapMs={t0.MovingGapMs} StationaryGapMs={t0.StationaryGapMs} " +
-        $"RelinkIouThreshold={t0.RelinkIouThreshold} StationaryWindowMs={t0.StationaryWindowMs} StationaryMaxShift={t0.StationaryMaxShift} " +
+        $"RelinkIouThreshold={t0.RelinkIouThreshold} RestWindowMs={t0.RestWindowMs} RelinkRestShrink={t0.RelinkRestShrink} RelinkRestMinSize={t0.RelinkRestMinSize} StationaryWindowMs={t0.StationaryWindowMs} StationaryMaxShift={t0.StationaryMaxShift} " +
         $"StationaryMinSpanMs={t0.StationaryMinSpanMs} BorderMargin={t0.BorderMargin}" + (reset ? "" : " · 전환 구간 Reset 안 함") +
         (withFrame ? "" : " · 프레임 크기 안 줌(테두리 처리 전 판정)"));
 
@@ -596,6 +599,45 @@ int SelfTest()
         Check(idle is { Ids: 1, Flips: 1, Last: true }, $"HUD 같은 화면이 5초 간격: ID {idle.Ids}개 · 정지로 {idle.Flips}번 바뀜 · 끝 상태 {(idle.Last ? "정지" : "움직임")}");
         var raw = Static(5000, double.PositiveInfinity, 60);   // 시계를 자르지 않으면
         Check(raw.Ids == 60 && !raw.Last, $"  └ 시계를 안 자르면 프레임마다 트랙이 만료돼 새 번호 {raw.Ids}개 · 끝 상태 {(raw.Last ? "정지" : "움직임")} — 장면이 문제를 건드림");
+    }
+
+    // 멈춘 트랙 다시 잇기 — 가려져 좁아진 채 끊김 (2026-12-13, Tracker.RestWindowMs): test5 갓길 화물차 38.4초처럼 멈춘 차가 오른쪽부터 가려
+    // 폭이 줄어든 채 1.37초 안 보이다가 온전한 박스로 돌아온다. 마지막 박스와는 IoU 가 다시 잇기 문턱(0.5)에 못 미치고, 자리 잡은 박스와는 넘는다.
+    // 떨림 없이 박스를 그대로 넣는다(작은 박스에선 ±1px 도 IoU 를 문턱 너머로 옮긴다). 크기만 바꾼 같은 장면: 32px 미만이면 잇지 않는다
+    {
+        // (steady, 가려 좁아진 폭, 돌아온 박스): 0~3초 그대로 · 3.0~3.3초 오른쪽부터 가려져 그 폭으로 3.5초까지 · 3.5~4.87초 안 보임 · 4.87~7초 돌아옴
+        static List<Det>[] Occluded(double x, double y, double w, double h, double narrowTo, (double X, double Y, double W, double H) back) =>
+            [.. Enumerable.Range(0, 211).Select(i =>
+            {
+                double ms = i * 1000 / Fps;
+                if (ms < 3000) return new List<Det> { new(x, y, w, h, "car", 0.9) };
+                if (ms < 3500) return [new(x, y, Math.Max(narrowTo, w - (w - narrowTo) * (ms - 3000) / 300), h, "car", 0.9)];
+                if (ms < 4870) return [];
+                return [new(back.X, back.Y, back.W, back.H, "car", 0.9)];
+            })];
+        static (int Ids, double LastIou) RunWith(List<Det>[] scene, Tracker t)
+        {
+            var ids = new HashSet<int>();
+            Det lastSeen = default;
+            double lastIou = 0;
+            for (int i = 0; i < scene.Length; i++)
+            {
+                if (scene[i].Count > 0 && i > 0 && scene[i - 1].Count == 0) lastIou = Tracker.IoU(lastSeen, scene[i][0]);
+                foreach (var td in t.Update(scene[i], i * 1000 / Fps, 1280, 854)) ids.Add(td.TrackId);
+                if (scene[i].Count > 0) lastSeen = scene[i][0];
+            }
+            return (ids.Count, lastIou);
+        }
+        var big = Occluded(649, 519, 71, 80, 39, (653, 516, 65, 86));    // test5 화물차의 실측 박스와 비슷하게
+        var bigNow = RunWith(big, new Tracker());
+        var bigOff = RunWith(big, new Tracker { RestWindowMs = 0 });
+        Check(bigNow.Ids == 1, $"멈춘 차가 오른쪽부터 가려져 폭 71→39 로 끊긴 뒤 1.37초 만에 온전히 돌아옴: 트랙 {bigNow.Ids}개 (마지막 박스와 IoU {bigOff.LastIou:F3})");
+        Check(bigOff.Ids == 2 && bigOff.LastIou < 0.5, $"  └ 자리 잡은 박스를 끄면 트랙 {bigOff.Ids}개 — 장면이 문제를 건드림");
+        var small = Occluded(300, 200, 24, 14, 12, (301, 199, 23, 15));   // 먼 작은 차 (√(W·H) 18px)
+        var smallNow = RunWith(small, new Tracker());
+        var smallAny = RunWith(small, new Tracker { RelinkRestMinSize = 0 });
+        Check(smallNow.Ids == 2, $"같은 장면을 24×14px 로: 트랙 {smallNow.Ids}개 — 32px 미만엔 자리 잡은 박스를 안 씀 (마지막 박스와 IoU {smallNow.LastIou:F3})");
+        Check(smallAny.Ids == 1, $"  └ 크기 조건을 빼면 트랙 {smallAny.Ids}개 — 장면이 조건을 건드림");
     }
 
     // ⑧ 관심 구역(ROI, 2026-11-03): Roi.cs — 순수 모델·기하·파일. 앱의 편집 화면(RoiLayer)은 UI 테스트 Test-Roi.ps1 이 본다
