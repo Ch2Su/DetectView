@@ -352,6 +352,9 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-13, 데스크탑 — 배포본 `3149cfa`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
+  파일별: FilePlayback 34 · Tracking 9 · Roi 33 · SceneChange 21 · ZoneEvents 26 · Incident 43 · ShoulderStop 13 · VlmAnnotation 6 · ViewIdentity 27 · CameraPose 12 · VfrPlayback 41 · ScreenHud 25 · NpuSwitch 41
+  (FileDetectFault 는 Debug 전용이라 [INFO]). 12-09 배포본(292)에서 는 것은 그 뒤 더한 검수 · 갓길 정차 · VLM 내리기 알림 등의 검사다
 - **2026-12-13, 데스크탑 — 추적기가 '자리 잡은 박스'로도 다시 잇는 판**(docs/incident-detection.md '추적기'의 매칭): Debug `Run-All` **414 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 수는 바로 앞 판과 같다).
   `TrackerCheck selftest` 새 폴더(`bin\relink1` · `track` 옵션을 더한 `bin\relink2`)에 빌드해 **모두 통과(150)** — 새 넷 중 '끄면 트랙 2개'·'조건을 빼면 트랙 1개'는 장면이 바뀐 동작을 건드리는지 본다.
   relink_rule 의 `off`(새 기능 끔)가 저장된 추적 결과 45개와 같고 `app` 이 실험 때 고른 판과 표가 같다. test5 갓길 정차를 손으로 다시 돌려 확인(docs/incident-detection.md). 배포본은 다시 만들지 않았다
