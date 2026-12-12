@@ -7,8 +7,8 @@
 #      '단서: 출동 차량, 차로 위 사람, 앞에 선 차 — 시험용 가짜 VLM 답 — 그림 512×512'. 그림이 긴 변 512 = 실험과 같은 크롭이 VLM 에 갔다.
 #      행의 UIA 이름은 Test-Incident 와 같고(VLM 줄은 이름에 안 들어감), 행 툴팁(HelpText)에 모델·설명 전문·'참고용'
 #   3) CSV: 헤더 끝 vlm,vlm_cues,vlm_desc — incident 행이 done · 단서 키 셋 · 설명
-#   4) 끄면 '꺼짐' + 상태바 (끝난 행의 설명은 남는다). 비우고 시크해 다시 선언된 유고 후보 행엔 VLM 줄이 없다(ItemStatus 빈칸)
-#   5) vlm-down: 켜지지만 유고 후보 행은 '실패 — Ollama 연결 안 됨 …'
+#   4) 끄면 '꺼짐' + 상태바 '모델을 내렸습니다'(내리기 결과를 본 뒤 — 끝난 행의 설명은 남는다). 비우고 시크해 다시 선언된 유고 후보 행엔 VLM 줄이 없다(ItemStatus 빈칸)
+#   5) vlm-down: 켜지지만 상태바에 '모델을 미리 올리지 못했습니다', 유고 후보 행은 '실패 — Ollama 연결 안 됨 …', 끄면 '모델을 내리지 못했습니다'
 #   6) vlm-absent: 켜기가 실패해 '꺼짐' 그대로, 상태바에 사유
 #   Release(배포본)엔 가짜 VLM 이 없어 1) 만 본다 — 진짜 Ollama 로는 손으로 본다(docs/vlm-annotation.md)
 #
@@ -118,8 +118,9 @@ try {
 
         # 4) 끄기 → 끝난 행은 남고, 그 뒤 새 유고 후보엔 VLM 줄이 없다
         Click $vlm
-        $ok = WaitFor { (Status-Of $vlm) -eq '꺼짐' } 3000
-        Check '끄면 꺼짐 + 상태바 (모델을 내림)' ($ok -and (NameOf $sess.Status) -like 'VLM 설명 꺼짐*') "상태='$(Status-Of $vlm)' · 상태바='$(NameOf $sess.Status)'"
+        # 상태바는 내리기 결과를 본 뒤 '내렸습니다'로 (내리는 동안은 '내리는 중…' — 2026-12-12 GPT-6.3 Astra 리뷰 P3)
+        $ok = WaitFor { (Status-Of $vlm) -eq '꺼짐' -and (NameOf $sess.Status) -eq 'VLM 설명 꺼짐 — 모델을 내렸습니다 (GPU 메모리를 돌려줌)' } 3000
+        Check '끄면 꺼짐 + 상태바 (모델을 내림)' $ok "상태='$(Status-Of $vlm)' · 상태바='$(NameOf $sess.Status)'"
         $rows = Get-IncidentRows $sess.List
         Check '끈 뒤에도 끝난 행의 설명은 남음' ($rows.Count -eq 1 -and (Status-Of $rows[0]) -eq $FakeStatus) "상태='$(if ($rows.Count) { Status-Of $rows[0] })'"
         Click (ById $sess.Root 'Btn_EventClear')
@@ -137,10 +138,17 @@ try {
         $sess = Open-Session 'vlm-down'
         Click $sess.Vlm
         $ok = WaitFor { (Status-Of $sess.Vlm) -eq '켜짐' } 3000
+        # 미리 올리기도 실패 — '올렸다'고 하지 않고 사유를 알린다(켠 채 둔다 — 후보마다 다시 부른다)
+        $okLoad = WaitFor { (NameOf $sess.Status) -like 'VLM 설명 켜짐 — 모델을 미리 올리지 못했습니다: Ollama 연결 안 됨 (시험용 결함*) — 후보가 나오면 다시 부릅니다' } 3000
+        Check '[vlm-down] 켤 때 모델 미리 올리기 실패를 알림' ($ok -and $okLoad) "상태='$(Status-Of $sess.Vlm)' · 상태바='$(NameOf $sess.Status)'"
         $seen = Watch-IncidentStatus $sess 15000
         Check '[vlm-down] 켜지고, 유고 후보 행은 실패 — 연결 안 됨' ($ok -and $seen.Count -ge 1 -and $seen[-1] -like '실패 — Ollama 연결 안 됨 (시험용 결함*') "차례: $($seen -join ' → ')"
         $rows = Get-IncidentRows $sess.List
         Check '[vlm-down] 실패 행 툴팁: 다음 후보 때 다시 시도' ($rows.Count -eq 1 -and (Help-Of $rows[0]) -like 'VLM 실패 — *다시 시도*') "툴팁='$(if ($rows.Count) { Help-Of $rows[0] })'"
+        # 끄면 내리기도 실패 — '내렸습니다'라고 하지 않는다 (2026-12-12 GPT-6.3 Astra 리뷰 P3)
+        Click $sess.Vlm
+        $ok = WaitFor { (Status-Of $sess.Vlm) -eq '꺼짐' -and (NameOf $sess.Status) -like 'VLM 설명 꺼짐 — 모델을 내리지 못했습니다: Ollama 연결 안 됨 (시험용 결함*' } 3000
+        Check '[vlm-down] 끌 때 모델 내리기 실패를 알림' $ok "상태='$(Status-Of $sess.Vlm)' · 상태바='$(NameOf $sess.Status)'"
         Stop-DetectView $sess.Proc
         $sess = $null
 

@@ -17,7 +17,7 @@ namespace DetectView
     ///                     던진다 (이슈 #1 — 새로 만들어 이어 감)
     ///   hud-detect-fail   HUD 검출이 첫 화면부터 3초 동안 예외를 낸다 (이슈 #1 — FPS 칸에 사유, 풀리면 되돌아옴)
     ///   vlm-fake          VLM 설명이 진짜 Ollama 대신 0.6초 뒤 정해진 답을 낸다 — 단서 출동 차량·차로 위 사람·앞에 선 차, 설명에 받은 그림 크기
-    ///   vlm-down          VLM 설명이 켜지기는 하지만 부를 때마다 0.1초 뒤 '연결 안 됨'으로 실패한다
+    ///   vlm-down          VLM 설명이 켜지기는 하지만 부를 때마다 0.1초 뒤 '연결 안 됨'으로 실패한다 (모델 미리 올리기·내리기도 곧바로 실패)
     ///   vlm-absent        VLM 설명을 켤 때의 확인이 'Ollama 가 꺼져 있음'으로 실패한다
     ///   vlm-main-gpu-9    진짜 Ollama 에 main_gpu 9(범위 밖)를 보낸다 — Ollama 가 500 을 내면 순번 없이 다시 불러 모델을 올리고 상태바를 바로잡는지.
     ///                     진짜 Ollama·모델이 있어야 해서 UI 테스트엔 없다(손으로 — docs/vlm-annotation.md '올릴 GPU')
@@ -152,9 +152,14 @@ namespace DetectView
             public Task<string?> CheckAsync(CancellationToken ct) =>
                 Task.FromResult(mode == FakeVlmMode.Absent ? $"Ollama 가 꺼져 있음 (시험용 결함 {EnvVar}=vlm-absent)" : null);
 
-            public Task LoadAsync(CancellationToken ct) => Task.CompletedTask;
+            // vlm-down 은 Ollama 가 꺼진 것 — 미리 올리기·내리기도 실패한다(그 알림 문구를 Test-VlmAnnotation 5 가 본다)
+            public Task LoadAsync(CancellationToken ct) => DownOrDone();
 
-            public Task UnloadAsync(CancellationToken ct) => Task.CompletedTask;
+            public Task UnloadAsync(CancellationToken ct) => DownOrDone();
+
+            private Task DownOrDone() => mode == FakeVlmMode.Down
+                ? Task.FromException(new VlmException($"Ollama 연결 안 됨 (시험용 결함 {EnvVar}=vlm-down)"))
+                : Task.CompletedTask;
 
             public async Task<VlmObservation> ObserveAsync(byte[] jpeg, CancellationToken ct)
             {

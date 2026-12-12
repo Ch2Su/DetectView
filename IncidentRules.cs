@@ -27,7 +27,7 @@ namespace DetectView
     /// <list type="bullet">
     /// <item>제외: 발이 무시 구역 안, 발이 정지선·대기 구역 안(신호대기), 같은 차로 구역에 정지한 차량이 자신 말고 <see cref="IncidentOptions.QueueOthers"/> 대 이상(줄지어 선 정체)</item>
     /// <item>선언한 뒤엔 정체 제외를 다시 보지 않는다 — 사고 차량 뒤로 차가 밀려 정체가 생기는 게 흔한 결과라, 그걸로 유고를 풀면 사고를 놓친다</item>
-    /// <item>풀림: 정지가 아니거나 차로를 벗어난 채 <see cref="IncidentOptions.GraceMs"/> 이어짐 / 추적이 <see cref="IncidentOptions.LostMs"/> 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
+    /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/> 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
     /// <item>갓길 정차·차로 위 사람은 이번 규칙에 없다 (사용자가 차로 정차만 골랐다)</item>
     /// </list>
     /// 이벤트는 <see cref="ZoneEvent"/>(Incident·IncidentEnd)라 구역 이벤트와 같은 로그·CSV 로 간다. 한 스레드(재생 루프)에서만 쓴다
@@ -40,6 +40,7 @@ namespace DetectView
             public double LastSeenMs;
             public double Since = -1;       // 조건이 처음 참이 된 때
             public double LastTrueMs;       // 조건이 마지막으로 참이던 때
+            public double FalseSinceMs = -1; // 조건이 거짓인 것을 처음 본 때 (참으로 돌아오면 -1) — 보인 프레임으로만 잡는다
             public bool Declared;
             public int ZoneId;
         }
@@ -156,16 +157,24 @@ namespace DetectView
                     s ??= _tracks[d.TrackId] = new State { Label = d.Label, LastSeenMs = ms };
                     if (s.Since < 0) { s.Since = ms; s.ZoneId = lane!.Id; }
                     s.LastTrueMs = ms;
+                    s.FalseSinceMs = -1;
                     if (!s.Declared && ms - s.Since >= _o.HoldMs)
                     {
                         s.Declared = true;
                         events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, RoiKind.Lane, DwellMs: ms - s.Since));
                     }
                 }
-                else if (s != null && s.Since >= 0 && ms - s.LastTrueMs >= _o.GraceMs)
+                else if (s != null && s.Since >= 0)
                 {
-                    if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, "", lost: false, RoiKind.Lane));
-                    _tracks.Remove(d.TrackId);
+                    // 유예는 거짓을 처음 본 때부터 잰다. 마지막으로 참이던 때부터 재면 그사이 못 본 시간(LostMs 보다 짧은 가림 — 추적은 이어진다)까지
+                    // '조건이 깨진 시간'으로 들어가, 1초 넘게 가려졌다 다시 보인 첫 프레임 하나가 박스 떨림으로 차로 밖이면 곧바로 '유고 해소'가 났다
+                    // (2026-12-12 GPT-6.3 Astra 리뷰 P1 — 셀프 테스트 ⑪ 11). 끝 행의 시각은 그대로 마지막으로 참이던 때다
+                    if (s.FalseSinceMs < 0) s.FalseSinceMs = ms;
+                    if (ms - s.FalseSinceMs >= _o.GraceMs)
+                    {
+                        if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, "", lost: false, RoiKind.Lane));
+                        _tracks.Remove(d.TrackId);
+                    }
                 }
             }
 

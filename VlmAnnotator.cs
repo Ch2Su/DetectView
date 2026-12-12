@@ -284,7 +284,7 @@ namespace DetectView
         public const string Address = "http://127.0.0.1:11434";
 
         // 켜 있는 동안 모델을 붙들어 두는 시간 (요청마다 다시 잰다). 끄거나 앱을 닫으면 바로 내린다
-        private const string KeepAlive = "30m";
+        internal const string KeepAlive = "30m";
 
         // 이 PC 안의 Ollama 만 부른다 — 시스템 프록시를 거치지 않게 끈다. 서버가 꺼져 있으면 연결이 곧바로 거절된다
         private static readonly HttpClient s_http = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) })
@@ -409,9 +409,18 @@ namespace DetectView
             return VlmPrompt.ParseChatResponse(body);
         }
 
+        // 응답을 본다 — 예전엔 보지 않아, 내리지 못해도 앱이 '모델을 내렸습니다'라고 했다 (2026-12-12 GPT-6.3 Astra 리뷰 P3)
         public async Task UnloadAsync(CancellationToken ct)
         {
-            using var res = await PostAsync("/api/generate", VlmPrompt.UnloadRequest(Model), ct).ConfigureAwait(false);
+            try
+            {
+                using var res = await PostAsync("/api/generate", VlmPrompt.UnloadRequest(Model), ct).ConfigureAwait(false);
+                if (!res.IsSuccessStatusCode) throw LoadFailed(res);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new VlmException("Ollama 연결 안 됨", ex);
+            }
         }
 
         private static async Task<HttpResponseMessage> PostAsync(string path, byte[] json, CancellationToken ct)

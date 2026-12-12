@@ -1069,6 +1069,20 @@ int SelfTest()
               && blankLate[2] is { Kind: ZoneEventKind.Incident } && Near(blankLate[2].Ms, 16000, 40) && blankShort.Count == 1,
               $"감지기가 불리지 않은 3초 공백: 선언 전 → {string.Join(" · ", blankEarly.Select(Ie))} (10000 이어야) / 선언 뒤 → {string.Join(" · ", blankLate.Select(Ie))} " +
               $"(5000 · 7967 추적 끝 · 16000 이어야) / 1초 공백 → {blankShort.Count}건 (1 이어야)");
+        // 11) 가려졌다 다시 보인 첫 프레임만 차로 밖 (2026-12-12 GPT-6.3 Astra 리뷰 P1): 5초에 선언된 차가 6초 뒤 1.2초 가려졌다(LostMs 1.5초보다 짧아 추적은 이어진다)
+        //     다시 보일 때 박스가 2px 밀려 발이 차로 경계 밖에 한 프레임 → 다음 프레임 제자리. 못 본 1.2초는 '조건이 깨진 시간'이 아니다 — 풀지 않아야 한다.
+        //     예전엔 유예를 마지막으로 참이던 때부터 재 다시 보인 그 프레임(7.2초)에 '유고 해소 (다시 움직임)'을 냈다.
+        //     다시 보인 뒤 계속 밖이면(정말 벗어남) 본 때부터 1초 뒤 풀고, 끝 행의 시각은 마지막으로 차로 안에 멈춰 있던 6초다
+        double inX = 0.70 - 1.0 / W, outX = 0.70 + 1.0 / W;   // 차로 오른쪽 경계(0.70) 안쪽 1px · 바깥 1px
+        var reappear = IncRun(i => i is > 180 and < 216 ? [] : [V(1, i == 216 ? outX : inX, 0.7)], 330, new IncidentDetector());
+        var d11 = new IncidentDetector();
+        var reappearOut = IncRun(i => i is > 180 and < 216 ? [] : [V(1, i >= 216 ? outX : inX, 0.7)], 245, d11);   // 8.13초까지 — 아직 1초가 안 됨
+        int activeBefore = d11.ActiveCount;
+        reappearOut.AddRange(IncRun(i => [V(1, outX, 0.7)], 10, d11, from: 245));
+        Check(reappear.Count == 1 && reappear[0] is { Kind: ZoneEventKind.Incident } && Near(reappear[0].Ms, 5000, 40)
+              && reappearOut.Count == 2 && activeBefore == 1 && reappearOut[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "" } && Near(reappearOut[1].Ms, 6000, 40),
+              $"1.2초 가려졌다 다시 보인 첫 프레임만 차로 밖 → {string.Join(" · ", reappear.Select(Ie))} (5000 선언뿐이어야) / " +
+              $"다시 보인 뒤 계속 밖 → 8.13초에 아직 후보 {activeBefore}건 · {string.Join(" · ", reappearOut.Select(Ie))} (본 때부터 1초 뒤 해소 — 끝 시각 6000)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우

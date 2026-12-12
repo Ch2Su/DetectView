@@ -92,6 +92,13 @@ namespace DetectView
             // (2026-12-12 리뷰, Test-FileDetectFault 6)
             _analysisStopped = false;
             _frameFailNote = null;
+            // 내린 소스의 마지막 화면·박스·상태 칸도 — 새 소스가 첫 프레임을 못 내면(프레임 없는 파일) 앞 영상의 화면이 새 영상인 것처럼 남았다
+            // (2026-12-12 GPT-6.3 Astra 리뷰 P2 — Test-VfrPlayback '프레임 없는 파일')
+            MainImage.Source = null;
+            FrameBoxes.Clear();
+            Txt_Resolution.Text = "";
+            Txt_InferenceFps.Text = "";
+            Txt_DetectionCount.Text = "";
         }
 
         // 소스 없음 상태로. 정지뿐 아니라 새 소스를 못 열었을 때도 쓴다 — 예전엔 이전 루프를 이미 내린 뒤 열기에 실패하면

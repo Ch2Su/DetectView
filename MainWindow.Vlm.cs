@@ -68,8 +68,16 @@ namespace DetectView
             if (_vlmChecking) return;
             if (_vlmOn)
             {
-                TurnVlmOff();
-                Txt_Status.Text = "VLM 설명 꺼짐 — 모델을 내렸습니다 (GPU 메모리를 돌려줌)";
+                // 내리기 결과를 보고 알린다 — 예전엔 요청을 보내자마자 '내렸습니다'라 해서, 못 내려도 GPU 메모리가 돌아온 줄 알았다 (2026-12-12 GPT-6.3 Astra 리뷰 P3)
+                var unload = TurnVlmOff();
+                if (unload == null) { Txt_Status.Text = "VLM 설명 꺼짐"; return; }
+                const string unloading = "VLM 설명 꺼짐 — 모델을 내리는 중…";
+                Txt_Status.Text = unloading;
+                string? failed = await unload;
+                if (_vlmOn || Txt_Status.Text != unloading) return;   // 그사이 다시 켰거나 다른 알림이 떴다 — 덮지 않는다
+                Txt_Status.Text = failed == null
+                    ? "VLM 설명 꺼짐 — 모델을 내렸습니다 (GPU 메모리를 돌려줌)"
+                    : $"VLM 설명 꺼짐 — 모델을 내리지 못했습니다: {failed} (GPU 메모리에 남아 있을 수 있음 — Ollama 는 마지막 요청 뒤 {OllamaVlmClient.KeepAlive} 가 지나면 내린다)";
                 return;
             }
 
@@ -97,12 +105,15 @@ namespace DetectView
             _ = LoadVlmModelAsync();   // 첫 후보도 3초 안팎이 되게 미리 올린다 (실패해도 첫 후보 때 올라간다)
         }
 
-        private void TurnVlmOff()
+        // 끈다. 모델을 올렸으면 내리기를 시작해 그 결과(실패 사유, 성공이면 null)를 돌려준다 — 올린 적이 없으면 null
+        private Task<string?>? TurnVlmOff()
         {
             _vlmOn = false;
             ForgetVlmWork();
             UpdateVlmButton();
-            if (_vlmLoaded) { _vlmLoaded = false; _ = UnloadVlmModelAsync(); }
+            if (!_vlmLoaded) return null;
+            _vlmLoaded = false;
+            return UnloadVlmModelAsync();
         }
 
         private async Task LoadVlmModelAsync()
@@ -124,14 +135,16 @@ namespace DetectView
                 Txt_Status.Text = $"VLM 설명 켜짐 — GPU {announced} 에 올리지 못해 Ollama 가 고른 GPU 에 올렸습니다 (앱과 같은 GPU 면 재생이 느려질 수 있음)";
         }
 
-        private async Task UnloadVlmModelAsync()
+        private async Task<string?> UnloadVlmModelAsync()
         {
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
                 await VlmClient.UnloadAsync(cts.Token);
+                return null;
             }
-            catch (Exception ex) { Debug.WriteLine($"VLM 모델 내리기 실패: {ex.Message}"); }
+            catch (OperationCanceledException) { return "10초 안에 답이 없음"; }
+            catch (Exception ex) { Debug.WriteLine($"VLM 모델 내리기 실패: {ex.Message}"); return ex.Message; }
         }
 
         private void UpdateVlmButton()

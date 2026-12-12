@@ -6,6 +6,8 @@
 #   - 재생 중 뒤로 시크(다시 열어 처음부터 따라감) 직후 SAHI → 그 위치의 프레임을 분석하는지
 #   - EOF 뒤 재생 → 처음부터 (EOF 상태의 캡처는 더 못 읽으므로 다시 열어야 한다)
 #   - 길이는 있고 fps 가 타임베이스 값(1000)으로 읽히는 VFR 녹화도 같은 grab 경로로 목표 시각에 서는지 (이슈 #7, 두 번째 파일)
+#   - 열리지만 프레임이 없는 파일(media\noframes.avi — make_noframes.py)을 열면 앞 영상의 화면·검출 수가 남지 않고 '재생 완료' 대신 못 읽었다고 알리는지
+#     (2026-12-12 GPT-6.3 Astra 리뷰 P2 — 예전엔 앞 영상의 마지막 화면이 새 영상인 것처럼 남고 '재생 완료'였다)
 #
 # media\vfr60_nodur.webm: OpenCV 로 만든 60fps VP8 webm(20초, 1200프레임)의 Segment Info Duration(0x4489)
 #   요소를 같은 길이의 Void(0xEC)로 덮은 것. FRAME_COUNT 가 쓰레기값(-5.5e17)이 되어 metaReliable=false 로 간다.
@@ -230,6 +232,23 @@ try {
     $seen = @{ Ms = -1 }
     $ok = WaitFor { $seen.Ms = Get-ShownFrameMs $zone; $seen.Ms -eq 9500 -and [Math]::Abs($range.Current.Value - $seen.Ms) -le 1 } 5000 150
     Check 'VFR(평균 fps 정상) 열자마자 멈추고 시크' $ok ('보인 프레임 {0:N0} ms (막대 부호, 기대 9,500) · 슬라이더 {1:N0} ms · 길이 {2:N0}' -f $seen.Ms, $range.Current.Value, $range.Current.Maximum)
+
+    # ---- 열리지만 프레임이 없는 파일 (2026-12-12 GPT-6.3 Astra 리뷰 P2) ----
+    # 위 단계가 남긴 화면(9,500 ms 프레임 — 막대 부호를 읽을 수 있다)을 보는 채로 연다. 소스를 내릴 때 화면·박스·상태 칸을 지우고,
+    # 첫 프레임부터 못 읽으면 '재생 완료'가 아니라 못 읽었다고 알려야 한다. 끝 뒤 다시 재생해도 같은 알림
+    $before = Get-ShownFrameMs $zone
+    $video4 = New-TestVideo (Join-Path $PSScriptRoot 'media\noframes.avi')
+    $name4 = Split-Path $video4 -Leaf
+    Open-VideoFile $root $video4
+    $want4 = "프레임을 읽지 못했습니다 — 영상이 비었거나 디코딩할 수 없습니다: $name4"
+    $ok = WaitFor { (& $status0) -eq $want4 } 10000
+    Start-Sleep -Milliseconds 300   # 화면이 다시 그려질 틈
+    $after = Get-ShownFrameMs $zone
+    Check '프레임 없는 파일: 못 읽었다고 알림 · 앞 영상 화면·검출 수가 남지 않음' ($ok -and $before -ge 0 -and $after -eq -1 -and (NameOf $count) -eq '' -and (NameOf $play) -eq '재생') `
+        ('상태={0} · 앞 영상 화면 {1:N0} ms → 연 뒤 {2} · 검출 수 칸={3} · 버튼={4}' -f (& $status0), $before, $(if ($after -lt 0) { '(막대 부호 없음)' } else { "$after ms" }), (NameOf $count), (NameOf $play))
+    Click $play
+    $ok = WaitFor { (& $status0) -eq $want4 -and (NameOf $play) -eq '재생' } 5000
+    Check '프레임 없는 파일: 다시 재생해도 같은 알림' $ok ('상태={0} · 버튼={1}' -f (& $status0), (NameOf $play))
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

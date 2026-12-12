@@ -249,6 +249,8 @@ namespace DetectView
             // 앞으로 가는 시크는 안 비운다(정지 트랙을 10초 붙들어, 시크 앞뒤의 다른 물체가 같은 번호를 받을 수 있다). 카메라는 멈췄다 재개해도 비운다
             var tracker = new Tracker();
             bool resetTracker = false;
+            // 이 파일에서 프레임을 한 장이라도 꺼냈는가 — 처음부터 읽다 곧바로 끝나면(프레임 없는 파일 · 디코딩 못 하는 코덱) '재생 완료'가 아니라 못 읽었다고 알린다
+            bool anyFrame = false;
 
             // 화면 전환 감지 (파일 전용 — SceneChange.cs, 2026-11-03): 보이는 프레임마다 작은 흑백 그림을 만들어 카메라가 돌거나 화면이 바뀌었는지 본다.
             // 움직이는 동안은 추적기에 넣지 않고(돌아가는 카메라의 박스로 가짜 트랙을 만들지 않게) 안정된 뒤 직전과 다른 화면이면 추적기를 비운다 — 번호가 새로 매겨진다.
@@ -483,10 +485,14 @@ namespace DetectView
                         if (resetTracker) await EndIncidentsOffFrameAsync("시크");
                         // 다시 보는 구간 끝이 파일 끝과 겹쳐 끝 프레임에 못 닿았다 — 다시 보기를 그만둔다(감지 상태는 다음 프레임에서 비운다)
                         if (replay != null) { replay = null; await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); }); }
-                        await Dispatcher.InvokeAsync(OnVideoEnded);
+                        // 이 파일에서 프레임을 한 장도 못 꺼낸 채 끝났으면 '재생 완료'가 아니다 (2026-12-12 GPT-6.3 Astra 리뷰 P2). 끝 뒤 다시 재생(처음으로 시크)해도 같은 알림 —
+                        // 시크로 갈리게 하면 두 번째부터 '재생 완료'가 됐다. 열자마자 첫 프레임을 읽기 전에 끝으로 시크한 경우만 이 문구로 잘못 나오는데, 루프가 곧바로 첫 프레임을 읽어 닿기 어렵다
+                        if (!anyFrame && !isCamera) await Dispatcher.InvokeAsync(OnNoFrames);
+                        else await Dispatcher.InvokeAsync(OnVideoEnded);
                         continue;
                     }
                     cameraFailures = 0;
+                    anyFrame = true;
 
                     int width = frame.Width;
                     int height = frame.Height;
@@ -811,6 +817,13 @@ namespace DetectView
             Txt_Status.Text = "재생 완료";
             UpdateTimeText(VideoSlider.Value);   // 멈췄다 — 0.1초까지
             UpdateRoiUi();   // 끝까지 재생했으면 멈춘 것 — 구역을 편집할 수 있다
+        }
+
+        // 연 파일의 처음부터 프레임을 하나도 못 읽었다(프레임 없는 파일 · 디코딩 못 하는 코덱 — 열기는 됐다). 끝에 닿은 것처럼 멈추되 '재생 완료'라 하지 않는다
+        private void OnNoFrames()
+        {
+            OnVideoEnded();
+            Txt_Status.Text = $"프레임을 읽지 못했습니다 — 영상이 비었거나 디코딩할 수 없습니다: {System.IO.Path.GetFileName(_filePath)}";
         }
 
         // 검출이 이만큼 이어서 실패하면 재생을 멈추고 알린다 (30fps 로 0.33초) — 한두 번의 실패는 그 프레임만 건너뛴다
