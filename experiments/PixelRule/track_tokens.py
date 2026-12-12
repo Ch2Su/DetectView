@@ -10,7 +10,9 @@
 
 만드는 것(.npz):
   traj  (N, T, 6)  트랙 × 시각 — [보였나, 가운데 x, 발 y, 폭, 높이, 멈춤] (좌표는 프레임 0~1. 발 = 상자 아래 가운데 — 앱의 구역 판정과 같은 점)
-  cls · track_id · seg · hits · first_s · last_s · stat_s(가장 길게 이어 멈춘 초) · label(1 돌발 · 0 아님 · -1 모름) · role(1 문제 차량 · 2 출동 차량 · 3 둘이 한 상자 · 0 그 밖)  (N,)
+  cls · track_id · seg · hits · first_s · last_s · stat_s(가장 길게 이어 멈춘 초 — 관측 사이 공백도 넣는다) · stat_cont_s(같은 것을 1.5초 넘는 공백에서 끊은 값 — 앱의 유고 규칙처럼)
+  · max_gap_s(관측 사이 가장 긴 공백) · label(1 돌발 · 0 아님 · -1 모름) · role(1 문제 차량 · 2 출동 차량 · 3 둘이 한 상자 · 0 그 밖)  (N,)
+  남길 트랙은 정답을 보지 않고 고른다(--min-sec 넘게 보였거나 같은 차로 보이는 조각과 합쳐 그만큼 걸친 것 — kept_tracks)
   grid_s (T,) 각 칸의 시각 · grid_state (T,) 0 = 추적함 · 1 = 화면이 움직이는 중 · 2 = 검게 끊김 · 3 = 프레임 없음
   meta   JSON 글 — 영상 이름 · 크기 · 영상 단위 정답 · 구역(있으면)
 
@@ -34,7 +36,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +52,7 @@ INSIDE_IOS = 0.8      # 표시된 트랙의 상자 안에 이만큼 들어앉은
 MARK_STILL_S = 1.0    # 점 표시가 다른 시각의 트랙에 붙으려면 그 트랙이 이만큼은 이어 멈췄어야 한다
 SHEET_WINDOW_S = 1.5  # 번호 그림에 그릴 트랙 — 그 시각 앞뒤 이만큼 안에 잡힌 것(깜빡이는 트랙도 보이게)
 MARK_WINDOW_S = 1.0   # 점을 찍은 시각 앞뒤로 이만큼 안의 관측에서 찾는다 (찍은 시각이 몇 프레임 어긋나도 되게)
+STAT_GAP_MS = 1500    # stat_cont_s 가 끊는 관측 공백 — 앱 IncidentDetector 의 LostMs (못 본 시간은 정차로 세지 않는다)
 
 
 def load(path: Path):
@@ -66,16 +69,26 @@ def load(path: Path):
     return head, frames, obs
 
 
-def longest_run_s(o: list) -> float:
-    """가장 길게 이어 멈춘 시간(초) — 멈춤 깃발이 이어진 관측의 처음~끝"""
-    best, start = 0.0, None
+def longest_run_s(o: list, max_gap_ms: float | None = None) -> float:
+    """가장 길게 이어 멈춘 시간(초) — 멈춤 깃발이 이어진 관측의 처음~끝.
+    max_gap_ms 가 없으면 관측 사이의 공백도 멈춘 시간에 넣는다(검출이 깜빡이는 먼 차 — 26초에 수십 번만 잡혀도 한 번 길게 선 것으로 센다: 번호 그림 --min-stat · 표시의 대체 경로).
+    있으면 그보다 긴 공백에서 끊는다 — 앱의 유고 규칙처럼 못 본 시간을 정차로 세지 않는 값(stat_cont_s)"""
+    best, start, prev = 0.0, None, None
     for ms, *_r, stat, _l, _s in o:
+        if max_gap_ms is not None and prev is not None and ms - prev >= max_gap_ms:
+            start = None
+        prev = ms
         if stat:
             start = ms if start is None else start
             best = max(best, ms - start)
         else:
             start = None
     return best / 1000
+
+
+def max_gap_s(o: list) -> float:
+    """관측 사이의 가장 긴 공백(초) — 처음 본 때부터 마지막으로 본 때 사이"""
+    return max((b[0] - a[0] for a, b in zip(o, o[1:])), default=0.0) / 1000
 
 
 def mark_point(m: dict, fw: int, fh: int) -> tuple:
@@ -92,9 +105,10 @@ def mark_track(obs: dict, frames: list, fw: int, fh: int, m: dict) -> int | None
     t = m["t"] * 1000
     px, py = mark_point(m, fw, fh)
     box = (m["box"][0] * fw, m["box"][1] * fh, (m["box"][2] - m["box"][0]) * fw, (m["box"][3] - m["box"][1]) * fh) if "box" in m else None
+    seg = min(frames, key=lambda f: abs(f[0] - t))[1]   # 표시한 시각의 구간 — 앞뒤 1초 안에 화면 전환이 있으면 다른 화면의 트랙에 붙을 수 있었다 (2026-12-12 GPT-6.3 Astra 리뷰)
     best = None
     for tid, o in obs.items():
-        near = [r for r in o if abs(r[0] - t) <= MARK_WINDOW_S * 1000]
+        near = [r for r in o if abs(r[0] - t) <= MARK_WINDOW_S * 1000 and r[7] == seg]
         if not near:
             continue
         _ms, x, y, w, h, *_ = min(near, key=lambda r: abs(r[0] - t))
@@ -106,7 +120,6 @@ def mark_track(obs: dict, frames: list, fw: int, fh: int, m: dict) -> int | None
         elif x <= px <= x + w and y <= py <= y + h and (best is None or -w * h > best[0]):
             best = (-w * h, tid)
     if best is None:   # 그 시각엔 안 잡혔다 — 같은 구간에서 그 자리에 서 있던 트랙(검출이 깜빡이는 먼 차는 30초에 몇 번만 잡힌다)
-        seg = min(frames, key=lambda f: abs(f[0] - t))[1]
         for tid, o in obs.items():
             if o[0][7] != seg:
                 continue
@@ -123,8 +136,9 @@ def mark_track(obs: dict, frames: list, fw: int, fh: int, m: dict) -> int | None
 
 
 def majority(labels: list) -> str:
-    """트랙 안에서 가장 자주 나온 라벨 (같은 차가 car↔truck 로 흔들린다)"""
-    return max(set(labels), key=labels.count)
+    """트랙 안에서 가장 자주 나온 라벨 (같은 차가 car↔truck 로 흔들린다). 동률이면 트랙에서 먼저 나온 라벨 —
+    예전엔 set 의 순서를 따라 PYTHONHASHSEED 마다 달랐다(충훈_2 #66 pickup 20 · car 20 — 2026-12-12 GPT-6.3 Astra 리뷰)"""
+    return Counter(labels).most_common(1)[0][0]
 
 
 def median_box(o: list) -> tuple:
@@ -139,18 +153,43 @@ def iou(a: tuple, b: tuple) -> float:
 
 
 def same_car(obs: dict, marked) -> dict:
-    """찍힌 트랙과 같은 차로 보이는 끊긴 트랙 {이은 트랙: 찍힌 트랙} — 같은 구간 · 시간이 겹치지 않음 · 가운데 상자끼리 IoU ≥ SAME_CAR_IOU (움직이는 차는 가운데 상자가 어긋나 안 걸린다)"""
-    more, todo = {}, [(tid, tid) for tid in marked]
-    while todo:   # 두 번 넘게 끊긴 차도 따라간다
-        cur, src = todo.pop()
-        m = obs[cur]
-        for tid, o in obs.items():
-            if tid in marked or tid in more or o[0][7] != m[0][7] or not (o[0][0] > m[-1][0] or o[-1][0] < m[0][0]):
+    """찍힌 트랙과 같은 차로 보이는 끊긴 트랙 {이은 트랙: 찍힌 트랙} — 같은 구간 · 시간이 겹치지 않음 · 가운데 상자끼리 IoU ≥ SAME_CAR_IOU (움직이는 차는 가운데 상자가 어긋나 안 걸린다).
+    두 번 넘게 끊긴 차도 잇는다 — 조각마다 **찍힌 트랙과** 견주고(잘 맞는 조각부터), 이미 이은 조각과 시간이 겹치는 트랙은 잇지 않는다(한 차는 한 때에 한 상자).
+    예전엔 이은 조각과 다시 견줘 사슬로 번졌다 — 찍힌 트랙과 같은 때에 보인 옆 차도 중간 조각을 거쳐 같은 차가 될 수 있었다(2026-12-12 GPT-6.3 Astra 리뷰 · 그때 정답엔 그런 이음이 없었다).
+    시간 상한은 두지 않는다 — 깜빡이는 먼 출동 차량의 조각은 2~18초씩 떨어져 잡힌다(ITS-2265)"""
+    more = {}
+    boxes = {tid: median_box(o) for tid, o in obs.items()}
+    for src in marked:
+        o0 = obs[src]
+        spans = [(o0[0][0], o0[-1][0])]
+        cands = [(iou(boxes[src], boxes[tid]), tid) for tid, o in obs.items() if tid not in marked and tid not in more and o[0][7] == o0[0][7]]
+        for v, tid in sorted(cands, key=lambda c: (-c[0], c[1])):
+            if v < SAME_CAR_IOU:
+                break
+            o = obs[tid]
+            if any(not (o[0][0] > b or o[-1][0] < a) for a, b in spans):
                 continue
-            if iou(median_box(m), median_box(o)) >= SAME_CAR_IOU:
-                more[tid] = src
-                todo.append((tid, src))
+            more[tid] = src
+            spans.append((o[0][0], o[-1][0]))
     return more
+
+
+def kept_tracks(obs: dict, min_sec: float) -> list:
+    """궤적으로 남길 트랙 — **정답을 보지 않고** 고른다: min_sec 넘게 보였거나, 같은 차로 보이는 다른 조각(같은 구간 · 시간이 겹치지 않음 · 가운데 상자 IoU ≥ SAME_CAR_IOU)과
+    합쳐 min_sec 넘게 걸친 트랙. 예전엔 정답이 붙은 트랙만 짧아도 남겨, 남은 짧은 트랙은 모두 돌발이었다(0.5초 미만 8개 — 돌발 8 · 아님 0, 2026-12-12 GPT-6.3 Astra 리뷰).
+    고르는 방식이 정답과 엮이면 모델이 그것을 읽는다 — 쓸 때(정답 없는 영상)는 그렇게 고를 수 없다.
+    조각을 받는 까닭: 검출이 깜빡이는 먼 차는 한 프레임짜리 조각 여럿으로만 잡힌다(ITS-2265 의 출동 차량 — 0.5초 문턱만 걸면 그 영상의 정답이 다 빠진다)"""
+    span = {tid: (o[0][0], o[-1][0]) for tid, o in obs.items()}
+    boxes = {tid: median_box(o) for tid, o in obs.items()}
+    keep = []
+    for tid, o in sorted(obs.items()):
+        a, b = span[tid]
+        if (b - a) / 1000 >= min_sec or any(
+                other != tid and p[0][7] == o[0][7] and (span[other][0] > b or span[other][1] < a)
+                and (max(b, span[other][1]) - min(a, span[other][0])) / 1000 >= min_sec and iou(boxes[tid], boxes[other]) >= SAME_CAR_IOU
+                for other, p in obs.items()):
+            keep.append(tid)
+    return keep
 
 
 def read_zones(path: Path) -> list:
@@ -213,10 +252,11 @@ def make(a) -> None:
         shadow |= {tid for tid, o in obs.items() if majority([r[6] for r in o]) == "responder"}
     rest_unknown = label_doc is None or (label_doc.get("incident") and not label_doc.get("marks")) or label_doc.get("unmarked") == "unknown"
 
-    keep = [tid for tid, o in sorted(obs.items()) if (o[-1][0] - o[0][0]) / 1000 >= a.min_sec or tid in marked]
+    keep = kept_tracks(obs, a.min_sec)
+    dropped = sorted(tid for tid, role in marked.items() if role in ROLE_CODE and tid not in set(keep))   # 짧고 같은 차 조각도 없어 빠진 정답 트랙 — 알린다
     N = len(keep)
     traj = np.zeros((N, T, 6), np.float32)
-    cols = {k: [] for k in ("cls", "track_id", "seg", "hits", "first_s", "last_s", "stat_s", "label", "role")}
+    cols = {k: [] for k in ("cls", "track_id", "seg", "hits", "first_s", "last_s", "stat_s", "stat_cont_s", "max_gap_s", "label", "role")}
     for i, tid in enumerate(keep):
         o = obs[tid]
         oms = np.array([r[0] for r in o])
@@ -232,21 +272,25 @@ def make(a) -> None:
         cols["first_s"].append((o[0][0] - t0) / 1000)
         cols["last_s"].append((o[-1][0] - t0) / 1000)
         cols["stat_s"].append(longest_run_s(o))
+        cols["stat_cont_s"].append(longest_run_s(o, max_gap_ms=STAT_GAP_MS))
+        cols["max_gap_s"].append(max_gap_s(o))
         role = marked.get(tid)
         cols["role"].append(ROLE_CODE.get(role, 0))
         cols["label"].append(1 if role in ROLE_CODE else -1 if role == "unsure" or rest_unknown or tid in shadow else 0)
 
     meta = {"video": head["video"], "fw": fw, "fh": fh, "fps": head["fps"], "from_ms": t0, "step_s": a.step, "min_sec": a.min_sec, "classes": CLASSES,
             "roles": ["", "subject", "responder", "both"], "clip_incident": None if label_doc is None else bool(label_doc.get("incident")), "clip_type": (label_doc or {}).get("type"),
-            "marks": len((label_doc or {}).get("marks", [])), "marks_missed": missed, "linked_tracks": sorted(linked), "zones": read_zones(a.roi) if a.roi else []}
+            "marks": len((label_doc or {}).get("marks", [])), "marks_missed": missed, "linked_tracks": sorted(linked), "dropped_marked": dropped, "zones": read_zones(a.roi) if a.roi else []}
     out = a.out or a.tracks.with_suffix(".npz")
     np.savez_compressed(out, traj=traj, grid_s=((grid - t0) / 1000).astype(np.float32), grid_state=grid_state,
                         cls=np.array(cols["cls"], np.int8), track_id=np.array(cols["track_id"], np.int32), seg=np.array(cols["seg"], np.int16),
                         hits=np.array(cols["hits"], np.int32), first_s=np.array(cols["first_s"], np.float32), last_s=np.array(cols["last_s"], np.float32),
-                        stat_s=np.array(cols["stat_s"], np.float32), label=np.array(cols["label"], np.int8), role=np.array(cols["role"], np.int8), meta=json.dumps(meta, ensure_ascii=False))
-    print(f"{out.name}: 트랙 {N}개(전체 {len(obs)}개 중 {a.min_sec}초 이상) × {T}칸({a.step}초 간격) · 구역 {len(meta['zones'])}개 · "
+                        stat_s=np.array(cols["stat_s"], np.float32), stat_cont_s=np.array(cols["stat_cont_s"], np.float32),
+                        max_gap_s=np.array(cols["max_gap_s"], np.float32), label=np.array(cols["label"], np.int8), role=np.array(cols["role"], np.int8), meta=json.dumps(meta, ensure_ascii=False))
+    print(f"{out.name}: 트랙 {N}개(전체 {len(obs)}개 중 {a.min_sec}초 이상 · 같은 차 조각과 합쳐 그만큼) × {T}칸({a.step}초 간격) · 구역 {len(meta['zones'])}개 · "
           f"정답 {'없음' if label_doc is None else f'돌발 {sum(c == 1 for c in cols['label'])}(문제 차량 {cols['role'].count(1)} · 출동 차량 {cols['role'].count(2)}{f' · 둘이 한 상자 {n3}' if (n3 := cols['role'].count(3)) else ''}) · 아님 {sum(c == 0 for c in cols['label'])} · 모름 {sum(c == -1 for c in cols['label'])}'}"
-          + (f" · 끊긴 트랙 {len(linked)}개 이음" if linked else "") + (f" · **못 맞춘 점 {len(missed)}개**" if missed else ""))
+          + (f" · 끊긴 트랙 {len(linked)}개 이음" if linked else "") + (f" · **못 맞춘 점 {len(missed)}개**" if missed else "")
+          + (f" · **짧아서 빠진 정답 트랙 {dropped}**" if dropped else ""))
 
 
 def show(a) -> None:
@@ -258,11 +302,12 @@ def show(a) -> None:
     print("칸 상태 — 추적함 {} · 움직임 {} · 끊김 {} · 프레임 없음 {}".format(*(int((state == k).sum()) for k in range(4))))
     role = z["role"] if "role" in z else np.zeros(len(traj), np.int8)
     order = np.lexsort((-z["stat_s"], np.where(role > 0, role, 9)))   # 문제 차량 · 출동 차량 먼저, 그다음 오래 멈춘 순
-    print("  번호 구간 종류        처음~끝(초)   관측  멈춘(초) 정답  발 위치(처음 → 끝)     보인 칸")
+    cont = z["stat_cont_s"] if "stat_cont_s" in z else np.full(len(traj), np.nan, np.float32)   # 예전 npz 엔 없다
+    print("  번호 구간 종류        처음~끝(초)   관측  멈춘(초) 끊어 셈 정답  발 위치(처음 → 끝)     보인 칸")
     for i in order[:a.top]:
         seen = np.flatnonzero(traj[i, :, 0])
         p0, p1 = (traj[i, seen[0], 1:3], traj[i, seen[-1], 1:3]) if len(seen) else ((0, 0), (0, 0))
-        print(f"  #{z['track_id'][i]:<4} {z['seg'][i]:>2}  {meta['classes'][z['cls'][i]]:<10} {z['first_s'][i]:6.1f}~{z['last_s'][i]:<6.1f} {z['hits'][i]:5d} {z['stat_s'][i]:8.1f} {z['label'][i]:>4}{('     ', ' 문제', ' 출동', ' 둘다')[role[i]]}  "
+        print(f"  #{z['track_id'][i]:<4} {z['seg'][i]:>2}  {meta['classes'][z['cls'][i]]:<10} {z['first_s'][i]:6.1f}~{z['last_s'][i]:<6.1f} {z['hits'][i]:5d} {z['stat_s'][i]:8.1f} {cont[i]:7.1f} {z['label'][i]:>4}{('     ', ' 문제', ' 출동', ' 둘다')[role[i]]}  "
               f"({p0[0]:.3f}, {p0[1]:.3f}) → ({p1[0]:.3f}, {p1[1]:.3f})  {len(seen)}")
 
 
@@ -313,7 +358,7 @@ def main() -> None:
     m.add_argument("--roi", type=Path)
     m.add_argument("--out", type=Path)
     m.add_argument("--step", type=float, default=0.5, help="궤적의 칸 간격(초)")
-    m.add_argument("--min-sec", type=float, default=0.5, help="이보다 짧게 보인 트랙은 뺀다 (정답 점이 가리킨 트랙은 남긴다)")
+    m.add_argument("--min-sec", type=float, default=0.5, help="이보다 짧게 보인 트랙은 뺀다 (같은 차로 보이는 조각과 합쳐 이만큼 걸치면 남긴다 — 정답은 보지 않는다)")
     s = sub.add_parser("show")
     s.add_argument("npz", type=Path)
     s.add_argument("--top", type=int, default=12)
