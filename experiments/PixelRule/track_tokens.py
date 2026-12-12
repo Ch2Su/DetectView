@@ -6,6 +6,7 @@
 
   make <tracks.jsonl> [--label <label.json>] [--roi <영상.roi.json>] [--out <.npz>] [--step 0.5] [--min-sec 0.5]
   show <.npz> [--top 12]
+  sheet <tracks.jsonl> <프레임.png> --t <초> [--min-stat 3] [--out <.png>]     그 시각의 화면(`TrackerCheck frame`)에 오래 멈춘 트랙의 번호를 그린다 — 정답 점을 찍을 차를 고르려고
 
 만드는 것(.npz):
   traj  (N, T, 6)  트랙 × 시각 — [보였나, 가운데 x, 발 y, 폭, 높이, 멈춤] (좌표는 프레임 0~1. 발 = 상자 아래 가운데 — 앱의 구역 판정과 같은 점)
@@ -184,6 +185,35 @@ def show(a) -> None:
               f"({p0[0]:.3f}, {p0[1]:.3f}) → ({p1[0]:.3f}, {p1[1]:.3f})  {len(seen)}")
 
 
+def sheet(a) -> None:
+    from PIL import Image, ImageDraw, ImageFont   # 그림은 이 명령만 쓴다
+
+    head, _frames, obs = load(a.tracks)
+    img = Image.open(a.frame).convert("RGB")
+    k = 2 if img.width < 1400 else 1   # 작은 화면은 두 배로 — 번호가 차를 덮지 않게
+    img = img.resize((img.width * k, img.height * k), Image.LANCZOS)
+    d, font = ImageDraw.Draw(img), ImageFont.load_default(size=11 * k + 4)
+    t, rows = a.t * 1000, []
+    for tid, o in sorted(obs.items()):
+        near = [r for r in o if abs(r[0] - t) <= 250]
+        stat = longest_run_s(o)
+        if not near or stat < a.min_stat:
+            continue
+        _ms, x, y, w, h, _st, label, _seg = min(near, key=lambda r: abs(r[0] - t))
+        color = (255, 80, 80) if label in ("responder", "cone") else (255, 220, 0) if label == "person" else (80, 255, 120)
+        d.rectangle((x * k, y * k, (x + w) * k, (y + h) * k), outline=color, width=k + 1)
+        tag = f"#{tid}"
+        box = d.textbbox((x * k, y * k - 11 * k - 6), tag, font=font)
+        d.rectangle(box, fill=(0, 0, 0))
+        d.text((x * k, y * k - 11 * k - 6), tag, fill=color, font=font)
+        rows.append((tid, label, stat, (x + w / 2) / head["fw"], (y + h / 2) / head["fh"]))
+    out = a.out or a.tracks.with_suffix(".sheet.png")
+    img.save(out)
+    print(f"{out.name}: {a.t}초 · {a.min_stat}초 이상 멈춘 트랙 {len(rows)}개 (빨강 = 출동 차량·라바콘 · 노랑 = 사람 · 초록 = 그 밖)")
+    for tid, label, stat, cx, cy in rows:
+        print(f"  #{tid:<4} {label:<10} 멈춤 {stat:5.1f}초  가운데 ({cx:.3f}, {cy:.3f})")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -197,8 +227,14 @@ def main() -> None:
     s = sub.add_parser("show")
     s.add_argument("npz", type=Path)
     s.add_argument("--top", type=int, default=12)
+    h = sub.add_parser("sheet")
+    h.add_argument("tracks", type=Path)
+    h.add_argument("frame", type=Path)
+    h.add_argument("--t", type=float, required=True)
+    h.add_argument("--min-stat", type=float, default=3.0, help="이만큼(초) 이상 이어 멈춘 트랙만 그린다")
+    h.add_argument("--out", type=Path)
     a = ap.parse_args()
-    (make if a.cmd == "make" else show)(a)
+    {"make": make, "show": show, "sheet": sheet}[a.cmd](a)
 
 
 if __name__ == "__main__":

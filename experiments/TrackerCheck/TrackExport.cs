@@ -13,6 +13,7 @@ using Tracker = DetectView.Tracker;   // OpenCvSharp.Tracker 와 겹친다
 //   프레임:  {"f":0,"ms":0,"seg":0,"state":"ok","dets":[[id,"truck",0.91,x,y,w,h,1],…]}
 //            state: ok = 추적기에 넣었다 · moving = 화면이 움직이는 중(박스에 번호 없음 — id 0) · blank = 검게 끊긴 구간. seg 는 추적기를 비울 때마다(화면 전환) 는다
 // 사용: tracks <영상> <출력.jsonl> [From=초] [To=초]
+//       frame <영상> <출력.png> <초>      그 시각의 프레임 한 장(그림 그대로) — track_tokens.py sheet 가 그 위에 트랙 번호를 그린다(정답 점을 찍을 차를 고르려고)
 internal static class TrackExport
 {
     public static int Run(string[] args, Func<Yolo> openModel, Func<Yolo, Mat, List<Det>> detect)
@@ -97,6 +98,31 @@ internal static class TrackExport
         Console.WriteLine($"{Path.GetFileName(paths[0])}: {fw}×{fh} · 프레임 {written}장({fromMs / 1000:0.#}초~) · 박스 {boxes}개 · 트랙 {ids.Count}개 · 구간 {seg + 1}개 · " +
                           $"움직임 {moving}장 · 끊김 {blank}장 · {sw.Elapsed.TotalSeconds:F1}초");
         return written > 0 ? 0 : 1;
+    }
+
+    public static int Frame(string[] args)
+    {
+        if (args.Length < 3 || !double.TryParse(args[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double sec))
+        {
+            Console.WriteLine("사용법: frame <영상> <출력.png> <초>");
+            return 2;
+        }
+        using var cap = new VideoCapture(args[0]);
+        if (!cap.IsOpened()) throw new FileNotFoundException(args[0]);
+        using var frame = new Mat();
+        using var kept = new Mat();
+        double at = double.NaN;
+        // tracks 와 같은 시각(PosMsec)으로 센다 — 시크하지 않고 읽어 가며 찾는다
+        while (cap.Read(frame) && !frame.Empty())
+        {
+            at = cap.Get(VideoCaptureProperties.PosMsec);
+            frame.CopyTo(kept);
+            if (at >= sec * 1000) break;
+        }
+        if (kept.Empty()) return 1;
+        Cv2.ImWrite(args[1], kept);
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{Path.GetFileName(args[1])}: {at / 1000:0.00}초"));
+        return 0;
     }
 
     private static string Json(string s) => System.Text.Json.JsonSerializer.Serialize(s, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
