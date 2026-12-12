@@ -16,12 +16,38 @@ namespace DetectView
         Incident,
         /// <summary>유고 후보가 풀렸다 (다시 움직임·구역을 나감·추적 끝·화면 전환·시크). <see cref="ZoneEvent.DwellMs"/> = 유고 후보가 된 뒤 이어진 시간이 아니라 멈춘 전체 시간</summary>
         IncidentEnd,
+        /// <summary>사용자가 멈춘 화면에서 직접 표시한 차 — 규칙이 후보로 내지 않은 사고 (검수 — MainWindow.Review.cs). 감지기는 내지 않는다</summary>
+        UserMark,
+    }
+
+    /// <summary>프레임 0~1 좌표의 상자 (왼쪽 위 X1·Y1 — 오른쪽 아래 X2·Y2). 검수 기록(label.json — ReviewLabels.cs)이 차를 가리키는 데 쓴다</summary>
+    internal readonly record struct NormBox(double X1, double Y1, double X2, double Y2)
+    {
+        public static NormBox Of(Det d, double frameW, double frameH) =>
+            new(Clamp(d.X / frameW), Clamp(d.Y / frameH), Clamp((d.X + d.W) / frameW), Clamp((d.Y + d.H) / frameH));
+
+        public double Area => Math.Max(0, X2 - X1) * Math.Max(0, Y2 - Y1);
+
+        public bool Contains(double x, double y) => x >= X1 && x <= X2 && y >= Y1 && y <= Y2;
+
+        public double IoU(NormBox o)
+        {
+            double w = Math.Min(X2, o.X2) - Math.Max(X1, o.X1), h = Math.Min(Y2, o.Y2) - Math.Max(Y1, o.Y1);
+            if (w <= 0 || h <= 0) return 0;
+            double inter = w * h;
+            return inter / (Area + o.Area - inter);
+        }
+
+        private static double Clamp(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
     }
 
     /// <summary>구역 이벤트 한 건 — 로그 한 줄. Ms 는 실제로 넘어간 영상 시각이다(확인은 조금 늦다)</summary>
     internal sealed record ZoneEvent(ZoneEventKind Kind, double Ms, int TrackId, string Label, int ZoneId, RoiKind ZoneKind,
                                      double DwellMs = 0, bool Initial = false, bool Lost = false, string Note = "")
     {
+        /// <summary>그 순간 그 차의 박스 (프레임 0~1) — 유고 후보 선언(그 프레임의 박스)과 사용자 표시에만. 검수 기록이 차를 가리키는 데 쓴다(판정엔 안 쓴다)</summary>
+        public NormBox? Box { get; init; }
+
         public string ZoneName => ZoneId == 0 ? "" : $"Z{ZoneId} {RoiKinds.Name(ZoneKind)}";
 
         /// <summary>화면의 동작 글자</summary>
@@ -34,6 +60,7 @@ namespace DetectView
             // '확인 필요'로 남긴다. 예전엔 모두 '유고 해소 (사유)' 초록이라 카메라가 돌았을 뿐인데 사고가 풀린 것처럼 읽혔다(2026-12-01 셋째 리뷰 — 시안 '끝난 행' 안 2, 사용자 선택)
             ZoneEventKind.IncidentEnd => Note.Length == 0 ? $"유고 해소 (다시 움직임) · 멈춤 {DwellMs / 1000:0.0}초"
                                                           : $"관찰 끊김 ({Note}) — 확인 필요 · 멈춤 {DwellMs / 1000:0.0}초",
+            ZoneEventKind.UserMark => "놓친 사고 — 사용자 표시",
             // 화면 전환 표시 — 뷰를 알아봤으면 Note 에 그 뷰("V2 · 구역 3개"), 못 알아봤으면 이벤트를 멈춘다 (화면 식별 2b)
             _ => Note.Length > 0 ? $"화면 전환 → {Note}" : "화면 전환 — 구역 이벤트 멈춤 (뷰를 알 수 없음)",
         };
@@ -45,6 +72,7 @@ namespace DetectView
             ZoneEventKind.Exit => Lost ? "lost" : "exit",
             ZoneEventKind.Incident => "incident",
             ZoneEventKind.IncidentEnd => "incident_end",
+            ZoneEventKind.UserMark => "user_mark",
             _ => "view_changed",
         };
     }

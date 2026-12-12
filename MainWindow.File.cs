@@ -154,7 +154,9 @@ namespace DetectView
 
                 // 영상 옆 구역 파일(<영상>.roi.json)을 읽는다 (재생 시작 전에 — 시작하면 편집이 꺼진다). 못 읽으면 사유를 상태바에
                 string? roiWarning = LoadRoi(path, cap.Get(VideoCaptureProperties.FrameWidth), cap.Get(VideoCaptureProperties.FrameHeight));
-                if (roiWarning != null) Txt_Status.Text = roiWarning;
+                // 영상 옆 검수 파일(<영상>.label.json — MainWindow.Review.cs)도. 못 읽으면 사유를 (구역 사유가 있으면 이어서)
+                string? reviewWarning = LoadReview(path);
+                if (roiWarning != null || reviewWarning != null) Txt_Status.Text = string.Join(" · ", new[] { roiWarning, reviewWarning }.Where(s => s != null));
 
                 StartPlayback();
             }

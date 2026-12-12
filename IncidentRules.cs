@@ -161,7 +161,8 @@ namespace DetectView
                     if (!s.Declared && ms - s.Since >= _o.HoldMs)
                     {
                         s.Declared = true;
-                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, RoiKind.Lane, DwellMs: ms - s.Since));
+                        // 박스는 판정에 안 쓰고 검수 기록(label.json — 사용자가 이 차를 정상·돌발로 고른 것)이 차를 가리키는 데만 쓴다
+                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, RoiKind.Lane, DwellMs: ms - s.Since) { Box = NormBox.Of(d, frameW, frameH) });
                     }
                 }
                 else if (s != null && s.Since >= 0)

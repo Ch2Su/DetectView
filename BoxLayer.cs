@@ -44,6 +44,13 @@ namespace DetectView
         /// <summary>지금 그려진(다음 렌더에 그려질) 박스 수</summary>
         public int Count => _dets.Count;
 
+        /// <summary>지금 그려진 박스 (프레임 픽셀 좌표 — 앱 안 영상). 검수의 '놓친 사고 표시'가 누른 자리의 차를 찾는다 (MainWindow.Review.cs)</summary>
+        public IReadOnlyList<Det> Dets => _dets;
+
+        /// <summary>앱 안 영상의 프레임 크기 (Show 가 받은 값 — HUD 거나 아직 없으면 0)</summary>
+        public double FrameWidth => _fitW;
+        public double FrameHeight => _fitH;
+
         /// <summary>범례를 이 요소의 왼쪽 위 모서리에서 띄우는 거리 (DIP)</summary>
         public double LegendMargin { get; set; } = 8;
 

@@ -67,6 +67,12 @@
         <SolidColorBrush x:Key="DangerTextBrush" Color="{StaticResource DangerTextColor}" po:Freeze="True"/>
         <!-- 이벤트 로그의 유고 후보 행 바탕 (MainWindow.Events.cs EventListItem.RowBack — 2026-12-01 시안 '작은 개선' a) -->
         <SolidColorBrush x:Key="IncidentRowBrush" Color="{StaticResource DangerColor}" Opacity="0.10" po:Freeze="True"/>
+        <!-- 검수 (MainWindow.Review.cs — 2026-12-12 시안 '검수' 안 2): 사용자가 찍은 차의 행 바탕, 검수 칩·판정 줄의 고른 값 바탕 -->
+        <SolidColorBrush x:Key="UserMarkRowBrush" Color="{StaticResource AccentColor}" Opacity="0.08" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ReviewOkBackBrush" Color="{StaticResource OkColor}" Opacity="0.16" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ReviewDangerBackBrush" Color="{StaticResource DangerColor}" Opacity="0.20" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ReviewWarnBackBrush" Color="{StaticResource WarnColor}" Opacity="0.16" po:Freeze="True"/>
+        <SolidColorBrush x:Key="ChipHoverBrush" Color="#FFFFFF" Opacity="0.07" po:Freeze="True"/>
 
         <!-- ===== 검출 박스 (BoxLayer — HUD 오버레이와 앱 안 영상이 같이 쓴다. 처음 그릴 때 한 번 읽는다) =====
              클래스 색 키 = "Box." + 모델 라벨, 목록에 없는 라벨은 Box.Other. 가장 흔한 car 는 강조색과 같은 계열.
@@ -440,8 +446,8 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <!-- 행마다 바탕·왼쪽 막대·여백을 항목(EventListItem)이 준다 — 유고 후보 행만 옅은 빨강·막대·위아래 여백 (마우스·선택 강조는 아래 트리거가 덮는다) -->
-                        <Border x:Name="bd" Background="{Binding RowBack}" BorderBrush="{StaticResource DangerBrush}" BorderThickness="{Binding RowEdge}"
+                        <!-- 행마다 바탕·왼쪽 막대·여백을 항목(EventListItem)이 준다 — 유고 후보 행은 옅은 빨강·막대·위아래 여백, 사용자가 찍은 차의 행은 같은 꼴에 파랑 (마우스·선택 강조는 아래 트리거가 덮는다) -->
+                        <Border x:Name="bd" Background="{Binding RowBack}" BorderBrush="{Binding RowEdgeBrush}" BorderThickness="{Binding RowEdge}"
                                 CornerRadius="2" Padding="{Binding RowPadding}">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
@@ -474,6 +480,150 @@
                                 <ItemsPresenter/>
                             </ScrollViewer>
                         </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ===== 검수 (MainWindow.Review.cs — 2026-12-12 시안 '검수' 안 2, 사용자 선택) =====
+             행 끝의 상태 칩: 검수 전(테두리만) · 정상(초록) · 돌발(빨강) · 보류(호박). 색·글자는 행(EventListItem.Review*)이 준다.
+             글자(Content)가 UIA 이름이라 UI 테스트가 칩 글자로 고른 값을 읽는다. 누르면 메뉴(코드가 만든다) -->
+        <Style x:Key="ReviewChip" TargetType="Button">
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10"/>
+                            <Border x:Name="hov" CornerRadius="10" Background="{StaticResource ChipHoverBrush}" Visibility="Collapsed"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,6,0">
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                                <TextBlock Text="&#xE70D;" FontFamily="{StaticResource IconFont}" FontSize="8" FontWeight="Normal"
+                                           VerticalAlignment="Center" Margin="4,1,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hov" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 판정 줄의 버튼 (정상 · 돌발 · 판단 보류 · 다음 후보): 앞에 단축키 숫자(Tag, 옅게). 글자색은 버튼마다, 고른 값은 코드가 바탕·테두리를 그 색으로 -->
+        <Style x:Key="ReviewStripButton" TargetType="Button">
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Background" Value="{StaticResource RaisedBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource EdgeBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Grid>
+                            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                    BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="3"/>
+                            <Border x:Name="hov" CornerRadius="3" Background="{StaticResource ChipHoverBrush}" Visibility="Collapsed"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="{TemplateBinding Padding}">
+                                <TextBlock x:Name="key" Text="{TemplateBinding Tag}" Foreground="{StaticResource MutedTextBrush}"
+                                           FontFamily="{StaticResource MonoFont}" FontWeight="Normal" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                            </StackPanel>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="key" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="hov" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource DisabledTextBrush}"/>
+                                <Setter Property="BorderBrush" Value="{StaticResource LineBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 메뉴 (검수 칩 · [검수] 버튼 — 앱의 메뉴는 이 둘뿐이다). 기본 모양은 밝은 바탕에 회색 세로줄이라 어두운 창에 맞춰 다시 그린다.
+             하위 메뉴는 쓰지 않아 템플릿에 펼침 창이 없다. 항목 글자(Header)가 UIA 이름 -->
+        <Style TargetType="ContextMenu">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource UiFont}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ContextMenu">
+                        <Border Background="{StaticResource PopupBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1"
+                                CornerRadius="3" Padding="0,4" MinWidth="170">
+                            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="ToolTipService.ShowOnDisabled" Value="True"/>
+            <Setter Property="ToolTipService.ShowDuration" Value="60000"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Border x:Name="bd" Background="Transparent" Height="26" Padding="8,0,14,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock x:Name="check" Text="&#xE73E;" FontFamily="{StaticResource IconFont}" FontSize="11"
+                                           VerticalAlignment="Center" Visibility="Hidden"/>
+                                <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="False"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="{StaticResource RaisedHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource DisabledTextBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Margin="0,3" Background="{StaticResource LineBrush}"/>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>

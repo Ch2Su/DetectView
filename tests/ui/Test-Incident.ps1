@@ -10,8 +10,15 @@
 #      로그 라벨은 그 순간의 클래스라 같은 차가 TRUCK → BUS 처럼 바뀔 수 있다(추적기는 차량 8종을 한 묶음으로 본다) — 라벨이 아니라 번호로 맞춘다.
 #      2026-11-05 배포 모델(09-17)에 쌍선형 입력을 넣자 카메라가 돌기 시작하는 10.5초의 덤프트럭이 BUS 로 잡혀 'BUS #10 … 유고 해소' 가 됐다
 #   4b) 다시 보기(2026-12-01): 유고 후보 행의 [다시 보기] → 0초부터 약 7.2초(선언 2초 뒤)까지 재생하고 멈춤 — 다시 선언된 판정은 보이고 로그는 그대로, 멈춘 시간은 0.1초까지
-#   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다)
-#   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고, 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
+#   4c) 검수(2026-12-12 — MainWindow.Review.cs): 다시 보기가 끝나면 판정 줄이 그 후보를 묻는다 → [돌발] · 칩 메뉴의 '돌발 — 출동 차량' · [정상] · 행에 숫자 3 · 0 —
+#      매번 칩 글자와 영상 옆 <영상>.label.json(role · src · track · box · incident · unmarked)을 본다. 지우면 파일이 사라진다
+#   4d) 놓친 사고 표시: [검수] 메뉴 → 멈춘 화면의 트럭을 실제 마우스로 누름 → '✚ … 놓친 사고 — 사용자 표시' 행 · 파일에 manual 표시(상자). 같은 차를 또 누르면 새로 안 생김,
+#      박스 밖을 누르면 점 표시(x·y) → 칩 메뉴로 지우면 행·표시가 사라짐. Esc 로 그만
+#   4e) [검수 끝]: 파일에서 unmarked 가 빠지고 다시 누르면 돌아옴
+#   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
+#   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
+#      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
+#   8) 같은 영상을 다시 열면: 검수 파일을 읽고(사유 없음) 저장된 사용자 표시가 재생이 지날 때 행으로 돌아온다
 #   7) 멈춘 채 구역 편집(2026-11-25): 다시 선언된 뒤 일시정지하고 그 구역을 지우면 재개를 기다리지 않고 그 자리에서 풀린다 — 헤더 표시·박스 강조가 사라지고
 #      '관찰 끊김 (구역 변경)' 행이 남는다. 예전엔 다음 프레임이 나올 때까지 그대로 남아, 멈춘 채 [CSV 저장]하면 해소 행 없이 저장됐다
 #
@@ -30,6 +37,7 @@ Confirm-TestVideos '유고 규칙' $Video $given   # 기본 영상이 없으면 
 $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 구역 파일·CSV 를 원본 영상 옆이 아니라 거기에 쓰고 지운다 (Common.ps1 New-TestVideo)
 $roiFile = "$Video.roi.json"
 $csvFile = "$Video.events.csv"
+$labelFile = "$Video.label.json"   # 검수 (MainWindow.Review.cs)
 
 '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
     Set-Content -Encoding utf8 $roiFile
@@ -55,6 +63,56 @@ function Sample-Playback($Root, $Range, $Count, [double]$FromMs, [double]$ToMs, 
     }
     , $samples
 }
+if (-not ('DetectViewTest.Input' -as [type])) {
+    Add-Type -Namespace DetectViewTest -Name Input -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+'@
+}
+$In = [DetectViewTest.Input]
+# 놓친 사고 표시는 실제 마우스로 누른다(MarkLayer 는 UIA 에 안 보이는 Border) — 이 단계 동안 포인터가 움직인다 (Test-Roi 와 같은 도우미)
+function Click-At([double]$X, [double]$Y) {
+    $null = $In::SetCursorPos([int][Math]::Round($X), [int][Math]::Round($Y)); Start-Sleep -Milliseconds 40
+    $In::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30
+    $In::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
+}
+function Press-Key([byte]$Vk) { $In::keybd_event($Vk, 0, 0, [UIntPtr]::Zero); $In::keybd_event($Vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+# 영상 칸(ZoneLayer 의 UIA 영역) 안에 프레임(test4 1280×720)이 Uniform 으로 가운데 놓인다 — 프레임 0~1 좌표 → 화면 좌표
+function Get-FrameMap($Layer, [double]$FrameW = 1280, [double]$FrameH = 720) {
+    $r = $Layer.Current.BoundingRectangle
+    $s = [Math]::Min($r.Width / $FrameW, $r.Height / $FrameH)
+    @{ Ox = $r.X + ($r.Width - $FrameW * $s) / 2; Oy = $r.Y + ($r.Height - $FrameH * $s) / 2; W = $FrameW * $s; H = $FrameH * $s }
+}
+function To-Screen($Map, [double]$Nx, [double]$Ny) { , @(($Map.Ox + $Nx * $Map.W), ($Map.Oy + $Ny * $Map.H)) }
+function Read-Label { if (-not (Test-Path $labelFile)) { return $null }; try { Get-Content -Raw -Encoding utf8 $labelFile | ConvertFrom-Json } catch { $null } }
+function Get-Marks($Doc, [string]$Src) { if ($null -eq $Doc) { @() } else { @($Doc.marks | Where-Object { $_.src -eq $Src }) } }
+# 열린 메뉴(ContextMenu — 앱 창 밖의 팝업 창)의 항목을 AutomationId 로 찾아 누른다. 닫히지 않으면 Esc
+function Invoke-MenuItem([string]$Id) {
+    $itemCond = New-Object System.Windows.Automation.AndCondition((New-Object $PC ($AE::ProcessIdProperty, $proc.Id)), (New-Object $PC ($AE::AutomationIdProperty, $Id)))
+    $found = @{}
+    $ok = WaitFor {
+        foreach ($w in $AE::RootElement.FindAll($Tree::Children, (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))) {
+            $e = $w.FindFirst($Tree::Descendants, $itemCond)
+            if ($e) { $found.El = $e; return $true }
+        }
+        $false
+    } 3000
+    if (-not $ok) { return $false }
+    if (-not $found.El.Current.IsEnabled) { Press-Key 0x1B; return $false }
+    Click $found.El
+    Start-Sleep -Milliseconds 250
+    foreach ($w in $AE::RootElement.FindAll($Tree::Children, (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))) {
+        if ($w.FindFirst($Tree::Descendants, $itemCond)) { Press-Key 0x1B; break }
+    }
+    $true
+}
+function Find-Row($List, [string]$Pattern) {
+    @($List.FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match $Pattern }) | Select-Object -First 1
+}
+function Get-Chip($Row) { if ($Row) { $c = $Row.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReview'))); if ($c) { NameOf $c } } }
 function Get-LogItems($List) {
     @($List.FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | ForEach-Object {
         $n = $_.Current.Name
@@ -146,6 +204,109 @@ try {
             "헤더 '$headBefore' → '$headAfter' · 새로 읽힌 행 $($newRows.Count)개$(if ($newRows.Count) { ': ' + ($newRows -join ' | ') }) · 보이는 행 $($before.Count) → $($after.Count)"
     }
 
+    # 4c) 검수 (2026-12-12 — MainWindow.Review.cs · ReviewLabels.cs): 판정 줄 · 칩 메뉴 · 숫자 키. 고를 때마다 영상 옆 <영상>.label.json 에 바로 쓴다
+    $candPat = ' 유고 후보 — '
+    $reviewBtn = Need $root 'Btn_Review'
+    $q = ById $root 'Txt_ReviewQuestion'
+    Check '다시 보기 끝: 판정 줄이 그 후보를 묻는다 (검수 전 · 파일 없음)' ($null -ne $q -and (NameOf $q) -match "#$incNo · 선언 \d\d:\d\d\.\d · 멈춤 \d+\.\d초 — 이 후보는\?$" -and (Get-Chip (Find-Row $list $candPat)) -eq '검수 전' -and -not (Test-Path $labelFile) -and (NameOf $reviewBtn) -eq '검수 0/1') `
+        "질문='$(if ($q) { NameOf $q })' · 칩='$(Get-Chip (Find-Row $list $candPat))' · 파일 $(Test-Path $labelFile) · 버튼 '$(NameOf $reviewBtn)'"
+    Click (Need $root 'Btn_ReviewIncident')
+    $ok = WaitFor { $d = Read-Label; $null -ne $d -and @(Get-Marks $d 'candidate').Count -eq 1 -and (Get-Chip (Find-Row $list $candPat)) -eq '돌발' } 3000
+    $d = Read-Label
+    $cm = @(Get-Marks $d 'candidate')
+    $cb = if ($cm.Count) { @($cm[0].box) } else { @() }
+    # 상자의 발(아래 가운데)이 차로 Z1 안 — 그 트럭이다. t 는 선언 시각, from 은 멈추기 시작한 때
+    $boxOk = $cb.Count -eq 4 -and ($cb[0] + $cb[2]) / 2 -ge 0.30 -and ($cb[0] + $cb[2]) / 2 -le 0.55 -and $cb[3] -ge 0.45 -and $cb[3] -le 0.62
+    Check '[돌발]: 칩 돌발 · 파일에 subject · candidate · 그 번호 · 트럭 상자 · incident true · unmarked unknown · 줄은 남음' `
+        ($ok -and $cm[0].role -eq 'subject' -and "$($cm[0].track)" -eq $incNo -and $boxOk -and $cm[0].t -ge 5 -and $cm[0].t -le 9 -and $cm[0].from -ge 0 -and $cm[0].from -lt $cm[0].t -and
+         $d.incident -eq $true -and $d.unmarked -eq 'unknown' -and $null -ne (ById $root 'Txt_ReviewQuestion') -and (NameOf $reviewBtn) -eq '검수 1/1') `
+        "칩='$(Get-Chip (Find-Row $list $candPat))' · 버튼 '$(NameOf $reviewBtn)' · 파일: $(if (Test-Path $labelFile) { (Get-Content -Raw -Encoding utf8 $labelFile) -replace '\s+', ' ' })"
+
+    # 칩 메뉴의 '돌발 — 출동 차량' (판정 줄의 [돌발]은 문제 차량)
+    Click (Find-Row $list $candPat).FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReview')))
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewResponder'
+    $ok = WaitFor { $d = Read-Label; (Get-Chip (Find-Row $list $candPat)) -eq '돌발 · 출동' -and @(Get-Marks $d 'candidate')[0].role -eq 'responder' } 3000
+    Check '칩 메뉴 → 돌발 — 출동 차량: 칩 돌발 · 출동 · role responder' ($menuOk -and $ok) "메뉴 $menuOk · 칩='$(Get-Chip (Find-Row $list $candPat))' · role '$(@(Get-Marks (Read-Label) 'candidate')[0].role)'"
+
+    Click (Need $root 'Btn_ReviewNormal')
+    $ok = WaitFor { $d = Read-Label; (Get-Chip (Find-Row $list $candPat)) -eq '정상' -and @(Get-Marks $d 'candidate')[0].role -eq 'normal' -and $d.incident -eq $false } 3000
+    $nb = Need $root 'Btn_ReviewNormal'
+    Check '[정상]: 칩 정상 · role normal · incident false · 판정 줄에 고른 값' ($ok -and $nb.Current.ItemStatus -eq '고름' -and (NameOf (Need $root 'Txt_ReviewQuestion')) -like '* — 정상 (오경보)') `
+        "칩='$(Get-Chip (Find-Row $list $candPat))' · 정상 버튼 상태='$($nb.Current.ItemStatus)' · 질문='$(NameOf (Need $root 'Txt_ReviewQuestion'))'"
+
+    # 숫자 키 — 행을 고른 채 3(판단 보류) · 0(지우기). 지우면 남길 것이 없어 파일이 사라진다
+    $null = $In::SetForegroundWindow($proc.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $row = Find-Row $list $candPat
+    $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $row.SetFocus()
+    Press-Key 0x33
+    $ok3 = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '보류' -and @(Get-Marks (Read-Label) 'candidate')[0].role -eq 'unsure' } 3000
+    Press-Key 0x30
+    $ok0 = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '검수 전' -and -not (Test-Path $labelFile) } 3000
+    Check '행에 숫자 3 → 보류 (unsure), 0 → 검수 전 · 파일이 사라짐' ($ok3 -and $ok0 -and (NameOf $reviewBtn) -eq '검수 0/1') "3: $ok3 · 0: $ok0 · 칩='$(Get-Chip (Find-Row $list $candPat))' · 파일 $(Test-Path $labelFile) · 버튼 '$(NameOf $reviewBtn)'"
+    Click (Need $root 'Btn_ReviewIncident')   # 아래 단계(다시 선언된 후보에 이어지는지)를 위해 '돌발'로 둔다
+    $null = WaitFor { @(Get-Marks (Read-Label) 'candidate').Count -eq 1 } 3000
+    $cb = @(@(Get-Marks (Read-Label) 'candidate')[0].box)
+
+    # 4d) 놓친 사고 표시 — [검수] 메뉴로 켜고, 멈춘 화면의 트럭(위 상자의 가운데)을 실제 마우스로 누른다
+    $null = $In::SetForegroundWindow($proc.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $pausedMs = [double]$range.Current.Value
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewMark'
+    $ok = WaitFor { $null -ne (ById $root 'Txt_MarkHint') } 2000
+    # 표시 중엔 구역 편집이 꺼진다 — 표시 층이 마우스를 다 받아 구역을 못 그리고, 구역 안내('끌기: 점 추가')가 표시 안내와 겹쳤다
+    $zoneAdd = Need $root 'Btn_ZoneAdd'
+    Check '[검수] → 놓친 사고 표시: 안내가 뜨고 버튼에 표시 중 · 구역 편집은 꺼짐' ($menuOk -and $ok -and $reviewBtn.Current.ItemStatus -eq '놓친 사고 표시 중' -and -not $zoneAdd.Current.IsEnabled -and $zoneAdd.Current.HelpText -like '놓친 사고 표시를 그만두면*') `
+        "메뉴 $menuOk · 안내 $ok · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 구역 [추가] 켜짐=$($zoneAdd.Current.IsEnabled) '$($zoneAdd.Current.HelpText)' · 상태바='$(NameOf $status)'"
+    $map = Get-FrameMap (Need $root 'ZoneLayer')
+    $p = To-Screen $map (($cb[0] + $cb[2]) / 2) (($cb[1] + $cb[3]) / 2)
+    Click-At $p[0] $p[1]
+    $userPat = ' 놓친 사고 — 사용자 표시$'
+    $ok = WaitFor { @(Get-Marks (Read-Label) 'manual').Count -eq 1 -and $null -ne (Find-Row $list "✚ $veh #\d+ .*$userPat") } 3000
+    $mm = @(Get-Marks (Read-Label) 'manual')
+    $mb = if ($mm.Count) { @($mm[0].box) } else { @() }
+    $iou = if ($mb.Count -eq 4 -and $cb.Count -eq 4) {
+        $iw = [Math]::Max(0.0, [Math]::Min($mb[2], $cb[2]) - [Math]::Max($mb[0], $cb[0])); $ih = [Math]::Max(0.0, [Math]::Min($mb[3], $cb[3]) - [Math]::Max($mb[1], $cb[1]))
+        $inter = $iw * $ih; $inter / (($mb[2] - $mb[0]) * ($mb[3] - $mb[1]) + ($cb[2] - $cb[0]) * ($cb[3] - $cb[1]) - $inter)
+    } else { 0 }
+    $mrow = Find-Row $list "✚ $veh #\d+ .*$userPat"
+    Check '트럭을 누름: ✚ 행(칩 돌발) · 파일에 manual · subject · 트럭 상자 · 멈춘 화면의 시각' `
+        ($ok -and $mm[0].role -eq 'subject' -and $iou -ge 0.7 -and [Math]::Abs($mm[0].t * 1000 - $pausedMs) -le 100 -and (Get-Chip $mrow) -eq '돌발' -and (NameOf $reviewBtn) -eq '검수 2/2') `
+        "행='$(if ($mrow) { NameOf $mrow })' · 칩='$(Get-Chip $mrow)' · 상자 IoU $([Math]::Round($iou, 2)) · t $(if ($mm.Count) { $mm[0].t }) (멈춘 곳 $pausedMs ms) · 버튼 '$(NameOf $reviewBtn)' · 상태바='$(NameOf $status)'"
+    Click-At $p[0] $p[1]
+    Start-Sleep -Milliseconds 400
+    Check '같은 차를 또 누르면 새 표시가 안 생김' (@(Get-Marks (Read-Label) 'manual').Count -eq 1 -and (NameOf $status) -like '이미 표시한 차입니다*') "manual $(@(Get-Marks (Read-Label) 'manual').Count)개 · 상태바='$(NameOf $status)'"
+    # 박스 밖(프레임 왼쪽 위 모서리) → 점 표시
+    $p0 = To-Screen $map 0.01 0.01
+    Click-At $p0[0] $p0[1]
+    $ok = WaitFor { @(Get-Marks (Read-Label) 'manual').Count -eq 2 -and $null -ne (Find-Row $list "✚ 점 .*$userPat|✚ 점$userPat") } 3000
+    $pt = @(Get-Marks (Read-Label) 'manual' | Where-Object { $null -eq $_.box }) | Select-Object -First 1
+    Check '박스 밖을 누름: ✚ 점 행 · 파일에 x·y 점' ($ok -and $null -ne $pt -and [Math]::Abs($pt.x - 0.01) -le 0.01 -and [Math]::Abs($pt.y - 0.01) -le 0.01) `
+        "manual $(@(Get-Marks (Read-Label) 'manual').Count)개 · 점 $(if ($pt) { "$($pt.x),$($pt.y)" }) · 상태바='$(NameOf $status)'"
+    $ptRow = Find-Row $list '✚ 점'
+    if ($ptRow) {
+        Click $ptRow.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReview')))
+        $menuOk = Invoke-MenuItem 'Mnu_ReviewClear'
+        $ok = WaitFor { @(Get-Marks (Read-Label) 'manual').Count -eq 1 -and $null -eq (Find-Row $list '✚ 점') } 3000
+        Check '칩 메뉴 → 0 · 표시 지우기: 점 행·표시가 사라짐' ($menuOk -and $ok -and (NameOf $reviewBtn) -eq '검수 2/2') "메뉴 $menuOk · manual $(@(Get-Marks (Read-Label) 'manual').Count)개 · 버튼 '$(NameOf $reviewBtn)'"
+    }
+    $null = $In::SetForegroundWindow($proc.MainWindowHandle)
+    Press-Key 0x1B
+    $ok = WaitFor { $null -eq (ById $root 'Txt_MarkHint') } 2000
+    Check 'Esc: 놓친 사고 표시를 그만둠 · 구역 편집이 돌아옴' ($ok -and $reviewBtn.Current.ItemStatus -eq '' -and $zoneAdd.Current.IsEnabled) "안내 $(if (ById $root 'Txt_MarkHint') { '남음' } else { '사라짐' }) · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 구역 [추가] 켜짐=$($zoneAdd.Current.IsEnabled)"
+
+    # 4e) 검수 끝 — 표시 안 한 차는 '아님'(unmarked 키가 빠진다). 다시 누르면 돌아온다
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $d = Read-Label; $null -ne $d -and $null -eq $d.unmarked -and $d.incident -eq $true } 3000
+    Check '[검수 끝]: 파일에서 unmarked 가 빠짐 · 버튼 상태 검수 끝' ($menuOk -and $ok -and $reviewBtn.Current.ItemStatus -eq '검수 끝') "메뉴 $menuOk · unmarked='$((Read-Label).unmarked)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)'"
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { (Read-Label).unmarked -eq 'unknown' } 3000
+    Check '[검수 끝]을 다시 누르면 unmarked unknown 이 돌아옴' ($menuOk -and $ok -and $reviewBtn.Current.ItemStatus -eq '') "메뉴 $menuOk · unmarked='$((Read-Label).unmarked)'"
+
     # 5) CSV
     Click (ById $root 'Btn_EventSave')
     $ok = WaitFor { Test-Path $csvFile } 3000
@@ -154,6 +315,9 @@ try {
     $incCsv = @($lines | Where-Object { $_ -match '^\d+,[\d:.]+,incident,\d+,(car|truck|bus|motorcycle|scooter|bicycle|pickup|responder),Z1,lane,(\d+),,,,$' })
     $dwellOk = $incCsv.Count -eq 1 -and [int]($incCsv[0] -split ',')[7] -ge 5000
     Check 'CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행' ($ok -and $dwellOk -and @($lines | Where-Object { $_ -match ',incident_end,' }).Count -eq 1) "incident $($incCsv.Count)행 · incident_end $(@($lines | Where-Object { $_ -match ',incident_end,' }).Count)행 · $(if ($incCsv.Count) { $incCsv[0] })"
+    # 사용자 표시(4d — 트럭 하나, 지운 점은 빠진다)는 user_mark 행 — 멈춤 시간 칸은 비고 열은 그대로
+    $userCsv = @($lines | Where-Object { $_ -match ',user_mark,' })
+    Check 'CSV: 사용자 표시는 user_mark 행 하나 (Z1 · lane · 열 수 그대로)' ($userCsv.Count -eq 1 -and $userCsv[0] -match '^\d+,[\d:.]+,user_mark,\d+,(car|truck|bus|motorcycle|scooter|bicycle|pickup|responder),Z1,lane,,,,,$') "user_mark $($userCsv.Count)행 · $($userCsv -join ' | ')"
 
     # 6) 시크: 다시 세어 선언하고, 선언 중에 다시 시크하면 '시크' 해소 행이 남는다
     Click (ById $root 'Btn_EventClear')
@@ -162,6 +326,12 @@ try {
     $s2 = Sample-Playback $root $range $count 2000 9300 20000
     $declared = @($s2 | Where-Object { $_.Indicator -eq $INC })
     Check '시크(2초) 뒤 다시 세어 8초 안에 유고 후보가 다시 선언됨' ($declared.Count -gt 0 -and $declared[0].Pos -ge 7000 -and $declared[0].Pos -le 9300) "처음 보인 위치 $(if ($declared.Count) { [int]$declared[0].Pos }) ms · 표본 $($s2.Count)개"
+    # 검수: 다시 선언된 후보(새 번호)엔 고른 '돌발'이 그대로 붙고(자리 · 멈춘 구간으로 같은 후보를 알아본다), 저장된 사용자 표시는 재생이 지나며 다시 행으로
+    $null = WaitFor { $null -ne (Find-Row $list $candPat) -and $null -ne (Find-Row $list $userPat) } 3000
+    $cRow = Find-Row $list $candPat
+    $uRow = Find-Row $list $userPat
+    Check '다시 선언된 후보 행에 고른 검수(돌발)가 이어지고 사용자 표시 행이 돌아옴' ((Get-Chip $cRow) -eq '돌발' -and (Get-Chip $uRow) -eq '돌발' -and (NameOf $reviewBtn) -eq '검수 2/2' -and @((Read-Label).marks).Count -eq 2) `
+        "후보 '$(if ($cRow) { NameOf $cRow })' 칩='$(Get-Chip $cRow)' · 표시 '$(if ($uRow) { NameOf $uRow })' · 버튼 '$(NameOf $reviewBtn)' · 파일 표시 $(@((Read-Label).marks).Count)개"
     $range.SetValue(2000)   # 선언돼 있는 중에 시크
     $ok = WaitFor { @(Get-LogItems $list | Where-Object { $_.Name -like '*관찰 끊김 (시크)*' }).Count -eq 1 } 5000
     Check '선언 중에 시크하면 관찰 끊김 (시크) 행이 남음' $ok "로그: $((Get-LogItems $list | ForEach-Object { $_.Name }) -join ' | ')"
@@ -196,6 +366,18 @@ try {
     $m = Get-TrackMarks $count
     Check '멈춘 채 구역을 지우면 그 자리에서 유고가 풀림 (헤더 표시·박스 강조 사라짐 · 관찰 끊김 (구역 변경) 행)' ($ok -and (NameOf $play) -eq '재생' -and [int]$range.Current.Value -eq $pausedAt) "재생 버튼='$(NameOf $play)' · 위치 $([int]$range.Current.Value) ms · 번호 '$(if ($m) { $m.Text })' · 유고 행: $(@(Get-LogItems $list | Where-Object { $_.Name -like '*유고*' } | ForEach-Object { $_.Name }) -join ' | ')"
     Check '멈춘 트럭의 박스는 그대로 (번호·정지는 남고 유고만 빠짐)' ($null -ne $m -and $marks.Incidents.Count -eq 1 -and $m.Stationary -contains $marks.Incidents[0]) "지우기 전 '$($marks.Text)' → 뒤 '$(if ($m) { $m.Text })'"
+
+    # 8) 같은 영상을 다시 열면 검수 파일을 읽는다 — 사유 없이 열리고, 저장된 사용자 표시는 재생이 그 시각을 지날 때 행으로 (구역은 7 에서 지웠다)
+    $fileBefore = Get-Content -Raw -Encoding utf8 $labelFile
+    Open-VideoFile $root $Video
+    $ok = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
+    Check '다시 열기: 검수 파일을 사유 없이 읽음' ($ok -and (NameOf $status) -notlike '*검수 파일을 읽지 못했습니다*') "상태='$(NameOf $status)'"
+    $list = Need $root 'EventList'
+    $ok = WaitFor { $null -ne (Find-Row $list $userPat) } 15000
+    $uRow = Find-Row $list $userPat
+    Click $play
+    Check '다시 열어 재생: 저장된 사용자 표시가 그 시각에 행으로 돌아옴 (칩 돌발) · 파일은 그대로' ($ok -and (Get-Chip $uRow) -eq '돌발' -and (Get-Content -Raw -Encoding utf8 $labelFile) -eq $fileBefore) `
+        "행 '$(if ($uRow) { NameOf $uRow })' · 칩='$(Get-Chip $uRow)' · 위치 $([int]$range.Current.Value) ms"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

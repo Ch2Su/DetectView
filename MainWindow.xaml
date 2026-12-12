@@ -157,6 +157,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
 
                 <Border Grid.Row="0" Background="Black" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
@@ -180,6 +181,17 @@
                                 Padding="9,4" CornerRadius="2" Background="{StaticResource BadgeBackBrush}"
                                 IsHitTestVisible="False" Visibility="Collapsed">
                             <TextBlock x:Name="Txt_SceneBadge" FontFamily="{StaticResource MonoFont}" FontSize="11" FontWeight="SemiBold"/>
+                        </Border>
+                        <!-- 놓친 사고 표시 (MainWindow.Review.cs — 검수): [검수] 메뉴로 켜면 멈춘 화면 전체가 마우스를 받는다(구역 편집보다 위).
+                             누른 자리의 박스(가장 작은 것)를 그 차로, 박스 밖이면 점으로 기록한다. 평소엔 숨김 -->
+                        <Border x:Name="MarkLayer" Background="Transparent" Cursor="Cross" Visibility="Collapsed"
+                                MouseLeftButtonDown="MarkLayer_MouseLeftButtonDown"/>
+                        <Border x:Name="MarkHint" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="8"
+                                Padding="9,4" CornerRadius="2" Background="{StaticResource BadgeBackBrush}"
+                                BorderBrush="{StaticResource AccentBrush}" BorderThickness="1"
+                                IsHitTestVisible="False" Visibility="Collapsed">
+                            <TextBlock x:Name="Txt_MarkHint" FontSize="12" Foreground="{StaticResource AccentBrush}"
+                                       Text="놓친 사고 표시 — 그 차를 누르세요 · 박스 밖은 점으로 · Esc: 그만"/>
                         </Border>
 
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" IsHitTestVisible="False">
@@ -232,7 +244,34 @@
                 <!-- ===== 구역 이벤트 로그 (MainWindow.Events.cs) =====
                      구역에 들어오고 나간 물체가 최근 순으로 쌓인다. 접어 두면 헤더 한 줄(기본), 펼치면 목록이 영상 칸을 그만큼 줄인다.
                      영상(파일)이 열려 있을 때만 보인다. [CSV 저장] 은 영상 옆 <영상>.events.csv. 시안: 영상 아래 접이식 로그 + 화면 + CSV 저장 버튼 -->
-                <Border x:Name="EventLogPanel" Grid.Row="2" Margin="0,8,0,0" Visibility="Collapsed"
+                <!-- ===== 판정 줄 (MainWindow.Review.cs — 2026-12-12 시안 '검수' 안 2, 사용자 선택) =====
+                     유고 후보를 [다시 보기]로 본 뒤 멈춘 자리에서 그 후보를 고른다. 고른 뒤에도 남아 [다음 후보]로 검수 전인 다음 후보를 잇달아 본다.
+                     재생하거나 [닫기]·Esc 로 닫힌다. 숫자 1 · 2 · 3 (0 은 지우기) -->
+                <Grid x:Name="ReviewStrip" Grid.Row="2" Margin="0,8,0,0" Visibility="Collapsed">
+                    <Border Background="{StaticResource SideBrush}" BorderBrush="{StaticResource EdgeBrush}" BorderThickness="1" CornerRadius="3"/>
+                    <Border HorizontalAlignment="Left" Width="3" Background="{StaticResource DangerBrush}" CornerRadius="3,0,0,3"/>
+                    <DockPanel Margin="11,5,5,5">
+                        <Button x:Name="Btn_ReviewClose" DockPanel.Dock="Right" Content="닫기" local:Ui.Glyph="&#xE711;" local:Ui.IconOnly="True"
+                                local:Ui.GlyphBrush="{StaticResource SubTextBrush}"
+                                Width="26" Height="26" Margin="6,0,0,0" Style="{StaticResource SideButton}"
+                                ToolTip="판정 줄을 닫습니다 (Esc) — 고른 것은 이미 저장됐습니다" Click="Btn_ReviewClose_Click"/>
+                        <Button x:Name="Btn_ReviewNext" DockPanel.Dock="Right" Content="다음 후보 ›" Style="{StaticResource ReviewStripButton}"
+                                Foreground="{StaticResource SubTextBrush}" Background="Transparent" BorderBrush="{StaticResource LineBrush}" Padding="8,0"
+                                Click="Btn_ReviewNext_Click"/>
+                        <Button x:Name="Btn_ReviewUnsure" DockPanel.Dock="Right" Content="판단 보류" Tag="3" Style="{StaticResource ReviewStripButton}"
+                                Foreground="{StaticResource WarnBrush}" ToolTip="판단 보류 — 화면만으로는 알 수 없음 (3). 학습에선 이 차를 빼고 본다"
+                                Click="Btn_ReviewVerdict_Click"/>
+                        <Button x:Name="Btn_ReviewIncident" DockPanel.Dock="Right" Content="돌발" Tag="2" Style="{StaticResource ReviewStripButton}"
+                                Foreground="{StaticResource DangerBrush}" ToolTip="돌발 — 이 차가 사고·고장 등으로 선 문제 차량 (2). 출동 차량이면 행의 칩 메뉴에서 고르세요"
+                                Click="Btn_ReviewVerdict_Click"/>
+                        <Button x:Name="Btn_ReviewNormal" DockPanel.Dock="Right" Content="정상 (오경보)" Tag="1" Style="{StaticResource ReviewStripButton}"
+                                Foreground="{StaticResource OkBrush}" ToolTip="정상 — 정체·신호대기 등 문제없이 선 차 (1). 학습에선 '아님'"
+                                Click="Btn_ReviewVerdict_Click"/>
+                        <TextBlock x:Name="Txt_ReviewQuestion" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                </Grid>
+
+                <Border x:Name="EventLogPanel" Grid.Row="3" Margin="0,8,0,0" Visibility="Collapsed"
                         Background="{StaticResource SideBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1" CornerRadius="3">
                     <Grid>
                         <Grid.RowDefinitions>
@@ -242,6 +281,7 @@
                         <Grid Margin="4">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
                                 <ColumnDefinition Width="Auto" />
@@ -261,18 +301,25 @@
                                        FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
                             <!-- VLM 설명 (MainWindow.Vlm.cs — docs/vlm-annotation.md): 유고 후보 행에 로컬 VLM(Ollama)의 단서·한 줄 설명을 붙인다. 기본 꺼짐.
                                  켜짐은 강조 바탕(Ui.IsActive), 상태(꺼짐 · 확인 중 · 켜짐)는 UIA ItemStatus — 글자(Content)는 바꾸지 않는다 -->
-                            <Button x:Name="Btn_EventVlm" Grid.Column="2" Margin="6,0,0,0"
+                            <!-- 검수 (MainWindow.Review.cs): 글자 '검수 N/M'(이 로그의 검수할 행 M 가운데 고른 N), 누르면 메뉴 —
+                                 놓친 사고 표시 · 검수 전 후보 다시 보기 · 검수 끝. 놓친 사고 표시 중엔 강조 바탕(Ui.IsActive), 검수 끝이면 초록 체크 -->
+                            <Button x:Name="Btn_Review" Grid.Column="2" Margin="6,0,0,0"
+                                    Content="검수" local:Ui.Glyph="&#xE7C1;"
+                                    Height="26" Style="{StaticResource SideButton}"
+                                    ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000"
+                                    Click="Btn_Review_Click"/>
+                            <Button x:Name="Btn_EventVlm" Grid.Column="3" Margin="6,0,0,0"
                                     Content="VLM 설명" local:Ui.Glyph="&#xE8BD;"
                                     Height="26" Style="{StaticResource SideButton}"
                                     ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000"
                                     Click="Btn_EventVlm_Click"/>
-                            <Button x:Name="Btn_EventSave" Grid.Column="3" Margin="6,0,0,0"
+                            <Button x:Name="Btn_EventSave" Grid.Column="4" Margin="6,0,0,0"
                                     Content="CSV 저장" local:Ui.Glyph="&#xE74E;"
                                     Height="26" Style="{StaticResource SideButton}"
                                     ToolTipService.ShowOnDisabled="True" ToolTipService.ShowDuration="60000"
                                     IsEnabled="False"
                                     Click="Btn_EventSave_Click"/>
-                            <Button x:Name="Btn_EventClear" Grid.Column="4" Margin="6,0,0,0"
+                            <Button x:Name="Btn_EventClear" Grid.Column="5" Margin="6,0,0,0"
                                     Content="비우기" local:Ui.Glyph="&#xE74D;" local:Ui.GlyphBrush="{StaticResource DangerBrush}"
                                     Height="26" Style="{StaticResource SideButton}"
                                     ToolTip="이벤트 목록을 비웁니다 (저장한 CSV 는 그대로)"
@@ -297,6 +344,14 @@
                                                     Style="{StaticResource SideButton}" ToolTipService.ShowDuration="60000"
                                                     ToolTip="이 후보 장면을 다시 봅니다 — 차가 멈추기 시작하기 2초 전부터 선언 2초 뒤까지 (이 동안의 이벤트는 로그에 쌓지 않음)"
                                                     Click="Btn_EventReplay_Click"/>
+                                            <!-- 검수 칩 — 유고 후보 · 사용자 표시 행에만 (MainWindow.Review.cs, 2026-12-12 시안 '검수' 안 2). [다시 보기] 왼쪽.
+                                                 글자(UIA 이름) '검수 전' · '정상' · '돌발' · '돌발 · 출동' · '보류', 누르면 메뉴. 행을 고른 채 1 · 2 · 3 · 0 도 된다 -->
+                                            <Button DockPanel.Dock="Right" Content="{Binding ReviewText}" Style="{StaticResource ReviewChip}"
+                                                    AutomationProperties.AutomationId="Btn_EventReview"
+                                                    Visibility="{Binding ReviewVisibility}" Margin="8,0,0,0"
+                                                    Foreground="{Binding ReviewFore}" Background="{Binding ReviewBack}" BorderBrush="{Binding ReviewEdge}"
+                                                    ToolTip="{Binding ReviewToolTip}"
+                                                    Click="Btn_EventReview_Click"/>
                                             <TextBlock Text="{Binding Time}" Width="58" VerticalAlignment="Center"
                                                        FontFamily="{StaticResource MonoFont}" FontSize="11" Foreground="{StaticResource SubTextBrush}"/>
                                             <TextBlock Text="{Binding LabelText}" Width="124" VerticalAlignment="Center"

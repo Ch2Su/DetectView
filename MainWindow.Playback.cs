@@ -770,6 +770,7 @@ namespace DetectView
                     string badgeTextNow = badgeText;
                     int viewShow = session?.ViewNow ?? 0;
                     int incidentNow = incidents.ActiveCount;
+                    bool replayingNow = replay != null;
 
                     await Dispatcher.InvokeAsync(() =>
                     {
@@ -777,6 +778,7 @@ namespace DetectView
 
                         MainImage.Source = resultImage;
                         FrameBoxes.Show(dets, width, height);   // 영상과 같은 디스패치에서 — 박스가 다른 프레임 위에 남지 않게
+                        if (!isCamera) NoteShownFrame(posMs, replayingNow);   // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs)
                         ShowSceneBadge(badgeNow, badgeTextNow);
                         if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
                         if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')

@@ -21,13 +21,17 @@
   - incident: 이 영상에 돌발이 보이는가. false 면 모든 트랙이 0(돌발 아님)
   - marks: 돌발 차량마다 표시 하나 — t 초의 화면에서 그 차 위의 점(x, y) 또는 그 차의 상자(box = x1, y1, x2, y2). 좌표는 프레임 0~1.
     점은 그 점을 품은 상자 가운데 가장 작은 트랙, 상자는 IoU 가 가장 큰 트랙(≥ 0.5)에 붙는다 — 사람이 차 앞에 서 있는 붐비는 장면은 상자가 안전하다.
-    role: subject(문제가 생긴 차량 — 사고·고장. 기본값) · responder(출동 차량) · both(검출기가 둘을 한 상자로 묶은 트랙 — 구난차에 실린 고장차 등) · unsure(돌발인지 모르겠는 차 — 그 트랙은 -1).
+    role: subject(문제가 생긴 차량 — 사고·고장. 기본값) · responder(출동 차량) · both(검출기가 둘을 한 상자로 묶은 트랙 — 구난차에 실린 고장차 등) · unsure(돌발인지 모르겠는 차 — 그 트랙은 -1)
+    · normal(멈췄지만 돌발이 아닌 차 — 정체·신호대기의 오경보. 그 트랙은 "unmarked": "unknown" 이어도 0 — 앱의 검수가 '정상'을 이렇게 쓴다, 2026-12-12 사용자 결정).
     subject · responder · both 는 모두 label 1 이고(사용자 결정 2026-12-12 — 출동 차량도 돌발로 둔다) role 칸에 따로 남는다(1 · 2 · 3 — 출동 차량을 빼고도 맞히는지 따로 보려고)
   - **돌발 차량을 다 표시해야 한다**(표시 안 한 차는 '돌발 아님' 0 으로 배운다). 다 표시했다고 못 하는 영상은 "unmarked": "unknown" — 표시 안 한 트랙이 모두 -1.
     incident 가 true 인데 marks 가 없어도 모든 트랙이 -1 이다(영상 단위 정답만 meta 에 남는다)
   - 같은 차의 트랙이 끊겼다 다시 잡히면(앞을 큰 차가 가리면 번호가 바뀐다 — test5 38.4초) 같은 구간 · 겹치지 않는 시간 · 같은 자리(가운데 상자끼리 IoU ≥ 0.5)의 트랙에도 같은 역할을 잇는다.
     안 이으면 돌발 차량의 뒷부분이 '돌발 아님'으로 들어간다
   - 표시가 어느 트랙에도 안 맞으면(검출기가 그 차를 못 봤다) 알리고, 그 점을 한 번이라도 품은 트랙은 -1 로 둔다(그 차의 조각일 수 있다)
+  - 앱(DetectView 의 검수 — 유고 후보 행에서 정상 · 돌발 · 판단 보류를 고르고 놓친 사고를 찍는다)이 영상 옆에 `<영상>.label.json` 으로 이 꼴을 쓴다.
+    표시마다 src(candidate 규칙의 후보 · manual 사용자가 찍은 차) · track · label · from 칸이 더 붙는데 여기선 읽지 않는다. 앱은 기본으로 "unmarked": "unknown" 을 쓰고
+    사용자가 [검수 끝]을 누르면 뺀다(그때 incident 는 돌발 표시가 하나라도 있는지)
   - 표시 안 한 트랙이라도 -1 로 두는 것: 표시한 자리에 겹쳐 있는 트랙(같은 차를 검출기가 두 상자로 내거나 다른 시각에 다시 잡은 것) · 돌발 영상에서 검출기가 출동 차량이라 한 트랙
     (사람은 한두 장면에만 표시한다 — 그 밖의 시각에 오가는 출동 차량은 보지 않았다)
 """
@@ -46,7 +50,7 @@ STATES = {"ok": 0, "moving": 1, "blank": 2}
 SAME_CAR_IOU = 0.5    # 끊긴 트랙을 같은 차로 잇는 문턱 (추적기의 RelinkIouThreshold 와 같은 값)
 MARK_BOX_IOU = 0.5    # 상자로 준 표시가 트랙에 붙는 문턱
 MARK_BOX_IOU_LOOSE = 0.3   # 트랙의 상자가 표시의 가운데를 품을 때의 문턱
-ROLE_ORDER = ("subject", "both", "responder", "unsure")   # 한 트랙에 표시가 여럿일 때 이기는 순서
+ROLE_ORDER = ("subject", "both", "responder", "unsure", "normal")   # 한 트랙에 표시가 여럿일 때 이기는 순서 (정상은 다른 표시가 없을 때만)
 ROLE_CODE = {"subject": 1, "responder": 2, "both": 3}       # role 칸의 값 (0 = 그 밖)
 INSIDE_IOS = 0.8      # 표시된 트랙의 상자 안에 이만큼 들어앉은 트랙은 '아님'으로 넣지 않는다(모름)
 MARK_STILL_S = 1.0    # 점 표시가 다른 시각의 트랙에 붙으려면 그 트랙이 이만큼은 이어 멈췄어야 한다
@@ -213,7 +217,7 @@ def make(a) -> None:
     grid_state = np.where(np.abs(fms[near] - grid) <= step / 2, np.array([f[2] for f in frames])[near], 3).astype(np.int8)
 
     label_doc = json.loads(a.label.read_text(encoding="utf-8")) if a.label else None
-    # 표시 → 트랙의 역할. 한 트랙에 표시가 여럿이면 앞선 역할이 이긴다(문제 차량 > 출동 차량 > 모름)
+    # 표시 → 트랙의 역할. 한 트랙에 표시가 여럿이면 앞선 역할이 이긴다(문제 차량 > 출동 차량 > 모름 > 정상)
     marked, missed = {}, []
     for m in sorted((label_doc or {}).get("marks", []), key=lambda m: ROLE_ORDER.index(m.get("role", "subject"))):
         tid = mark_track(obs, frames, fw, fh, m)
@@ -227,8 +231,11 @@ def make(a) -> None:
     #  · 표시한 자리에 있는 다른 트랙(같은 구간 · 가운데 상자가 표시의 가운데를 품는다 — 같은 차의 겹친 상자거나 다른 시각의 조각)
     #  · 못 맞춘 표시의 점을 한 번이라도 품은 트랙
     #  · 돌발 영상에서 검출기가 출동 차량이라 한 트랙(표시한 장면 밖에서 오가는 출동 차량 — 사람이 보지 않았다)
+    # 정상 표시(normal)는 넣지 않는다 — 그 자리의 다른 트랙(같은 차의 조각)이 '아님'이 되는 건 맞다
     shadow = set()
     for m in (label_doc or {}).get("marks", []):
+        if m.get("role") == "normal":
+            continue
         px, py = mark_point(m, fw, fh)
         seg = min(frames, key=lambda f: abs(f[0] - m["t"] * 1000))[1]
         for tid, o in obs.items():
@@ -236,6 +243,8 @@ def make(a) -> None:
             if o[0][7] == seg and mx <= px <= mx + mw and my <= py <= my + mh:
                 shadow.add(tid)
     for m in missed:
+        if m.get("role") == "normal":
+            continue
         px, py = mark_point(m, fw, fh)
         shadow |= {tid for tid, o in obs.items() if any(r[1] <= px <= r[1] + r[3] and r[2] <= py <= r[2] + r[4] for r in o)}
     # · 표시된 트랙의 상자 안에 거의 다 들어앉은 트랙(같은 차의 조각 — 구난차 상자 안에 따로 잡힌 실린 차, 차 옆에 붙어 선 사람)
@@ -248,8 +257,8 @@ def make(a) -> None:
             ix = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
             if other not in marked and o[0][7] == obs[tid][0][7] and bw * bh > 0 and ix / (bw * bh) >= INSIDE_IOS:
                 shadow.add(other)
-    if label_doc and label_doc.get("incident"):
-        shadow |= {tid for tid, o in obs.items() if majority([r[6] for r in o]) == "responder"}
+    # 출동 차량 트랙은 따로 — 사람이 '정상'이라 표시한 출동 차량은 그 표시대로 0
+    resp_shadow = {tid for tid, o in obs.items() if majority([r[6] for r in o]) == "responder"} if label_doc and label_doc.get("incident") else set()
     rest_unknown = label_doc is None or (label_doc.get("incident") and not label_doc.get("marks")) or label_doc.get("unmarked") == "unknown"
 
     keep = kept_tracks(obs, a.min_sec)
@@ -276,7 +285,9 @@ def make(a) -> None:
         cols["max_gap_s"].append(max_gap_s(o))
         role = marked.get(tid)
         cols["role"].append(ROLE_CODE.get(role, 0))
-        cols["label"].append(1 if role in ROLE_CODE else -1 if role == "unsure" or rest_unknown or tid in shadow else 0)
+        cols["label"].append(1 if role in ROLE_CODE else -1 if role == "unsure"
+                             else (-1 if tid in shadow else 0) if role == "normal"   # 정상 표시는 '모름'인 영상에서도 0 (돌발 표시의 그림자에 걸리면 -1)
+                             else -1 if rest_unknown or tid in shadow or tid in resp_shadow else 0)
 
     meta = {"video": head["video"], "fw": fw, "fh": fh, "fps": head["fps"], "from_ms": t0, "step_s": a.step, "min_sec": a.min_sec, "classes": CLASSES,
             "roles": ["", "subject", "responder", "both"], "clip_incident": None if label_doc is None else bool(label_doc.get("incident")), "clip_type": (label_doc or {}).get("type"),
@@ -289,6 +300,7 @@ def make(a) -> None:
                         max_gap_s=np.array(cols["max_gap_s"], np.float32), label=np.array(cols["label"], np.int8), role=np.array(cols["role"], np.int8), meta=json.dumps(meta, ensure_ascii=False))
     print(f"{out.name}: 트랙 {N}개(전체 {len(obs)}개 중 {a.min_sec}초 이상 · 같은 차 조각과 합쳐 그만큼) × {T}칸({a.step}초 간격) · 구역 {len(meta['zones'])}개 · "
           f"정답 {'없음' if label_doc is None else f'돌발 {sum(c == 1 for c in cols['label'])}(문제 차량 {cols['role'].count(1)} · 출동 차량 {cols['role'].count(2)}{f' · 둘이 한 상자 {n3}' if (n3 := cols['role'].count(3)) else ''}) · 아님 {sum(c == 0 for c in cols['label'])} · 모름 {sum(c == -1 for c in cols['label'])}'}"
+          + (f" · 정상 표시 {n_ok}" if (n_ok := sum(1 for tid in keep if marked.get(tid) == "normal")) else "")
           + (f" · 끊긴 트랙 {len(linked)}개 이음" if linked else "") + (f" · **못 맞춘 점 {len(missed)}개**" if missed else "")
           + (f" · **짧아서 빠진 정답 트랙 {dropped}**" if dropped else ""))
 

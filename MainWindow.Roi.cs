@@ -185,7 +185,8 @@ namespace DetectView
             bool viewKnown = ZoneLayer.ViewId > 0;   // 어느 뷰의 구역인지 알아야 그릴 수 있다 (화면 식별 2b)
             // 카메라가 돌아가는 중(또는 스트림이 끊긴) 화면은 어느 뷰의 구역을 그리는지 말할 수 없다 — 멈추기 전의 옛 뷰 번호가 남아 있어도 편집하지 못하게
             bool settled = _sceneBadge is not (SceneBadgeKind.Moving or SceneBadgeKind.Blank);
-            bool editable = file && !_isPlaying && !_sahiBusy && ZoneLayer.HasFrameSize && viewKnown && settled;
+            // 놓친 사고 표시 중엔 그 층(MarkLayer)이 마우스를 다 받아 구역을 못 그린다 — 구역 안내가 표시 안내와 겹쳐 '끌기: 점 추가'로 잘못 읽혔다 (MainWindow.Review.cs)
+            bool editable = file && !_isPlaying && !_sahiBusy && ZoneLayer.HasFrameSize && viewKnown && settled && !_markMode;
             ZoneLayer.Editable = editable;   // 끄면 그리던 것을 버리고 DraftingChanged 로 이 함수가 다시 불린다 — 값이 같아 안전하다
 
             bool drafting = ZoneLayer.Drafting;
@@ -197,6 +198,7 @@ namespace DetectView
 
             string why = !file ? "파일을 열면 구역을 편집할 수 있습니다"
                 : _sahiBusy ? "정밀 분석이 끝나면 구역을 편집할 수 있습니다"
+                : _markMode ? "놓친 사고 표시를 그만두면(Esc) 구역을 편집할 수 있습니다"
                 : !settled && !_isPlaying ? "카메라가 움직이는 동안은 구역을 편집할 수 없습니다 — 화면이 멈춘 곳으로 시크하세요"
                 : _isPlaying || viewKnown ? "일시정지하면 구역을 편집할 수 있습니다"
                 : "지금 화면이 어느 뷰인지 알아본 뒤 구역을 편집할 수 있습니다";
@@ -204,6 +206,7 @@ namespace DetectView
             Btn_ZoneDelete.ToolTip = editable ? (hasSel ? "고른 구역을 지웁니다" : "지울 구역을 목록이나 영상에서 고르세요") : why;
             ZoneList.ToolTip = editable ? null : why;
             ZoneKindSelector.ToolTip = editable ? (hasSel ? null : "구역을 고르면 유형을 바꿀 수 있습니다") : why;
+            UpdateReviewUi();   // 놓친 사고 표시도 멈춘 파일에서만 — 재생·SAHI·구역 그리기가 바뀌는 같은 때 (MainWindow.Review.cs)
         }
 
         private void Btn_ZoneAdd_Click(object sender, RoutedEventArgs e) => ZoneLayer.BeginAdd(_roiNewKind);

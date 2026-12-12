@@ -34,6 +34,14 @@ namespace DetectView
                 ZoneText = "";
                 ZoneBrush = LabelBrush;
             }
+            else if (e.Kind == ZoneEventKind.UserMark)
+            {
+                // 사용자가 찍은 차 — '✚ CAR #22' (박스 밖을 찍었으면 '✚ 점'). 규칙의 후보(빨강)와 가르게 강조색(파랑)
+                LabelText = e.Label.Length == 0 ? "✚ 점" : $"✚ {e.Label.ToUpperInvariant()}{(e.TrackId > 0 ? $" #{e.TrackId}" : "")}";
+                LabelBrush = RoiTheme.Res<Brush>("AccentBrush", Brushes.LightSkyBlue);
+                ZoneText = e.ZoneName;
+                ZoneBrush = RoiTheme.SolidOf(e.ZoneKind);
+            }
             else
             {
                 bool incident = e.Kind == ZoneEventKind.Incident;
@@ -48,17 +56,23 @@ namespace DetectView
                 ZoneEventKind.Incident => RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed),
                 ZoneEventKind.IncidentEnd when e.Note.Length == 0 => RoiTheme.Res<Brush>("OkBrush", Brushes.LightGreen),
                 ZoneEventKind.IncidentEnd => RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod),
+                ZoneEventKind.UserMark => RoiTheme.Res<Brush>("AccentBrush", Brushes.LightSkyBlue),
                 _ => RoiTheme.Res<Brush>("TextBrush", Brushes.White),
             };
             ActionText = e.ActionText;
             // 유고 후보 행만 옅은 빨강 바탕 · 왼쪽 막대 · 위아래 여백 · 굵은 글자 — 로그를 훑을 때 눈에 걸리게 (2026-12-01 시안 '작은 개선' a, 사용자 선택).
-            // 막대(3px) 만큼 왼쪽 여백을 줄여 글자 줄은 다른 행과 같다
+            // 막대(3px) 만큼 왼쪽 여백을 줄여 글자 줄은 다른 행과 같다. 사용자 표시 행도 같은 꼴에 파랑 (2026-12-12 시안 '검수')
             bool candidate = e.Kind == ZoneEventKind.Incident;
-            RowBack = candidate ? RoiTheme.Res<Brush>("IncidentRowBrush", Brushes.Transparent) : Brushes.Transparent;
-            RowEdge = candidate ? new Thickness(3, 0, 0, 0) : new Thickness(0);
-            RowPadding = candidate ? new Thickness(3, 4, 6, 4) : new Thickness(6, 0, 6, 0);
-            ActionWeight = candidate ? FontWeights.SemiBold : FontWeights.Normal;
+            bool userMark = e.Kind == ZoneEventKind.UserMark;
+            RowBack = candidate ? RoiTheme.Res<Brush>("IncidentRowBrush", Brushes.Transparent)
+                    : userMark ? RoiTheme.Res<Brush>("UserMarkRowBrush", Brushes.Transparent) : Brushes.Transparent;
+            RowEdge = candidate || userMark ? new Thickness(3, 0, 0, 0) : new Thickness(0);
+            RowEdgeBrush = candidate ? RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed)
+                         : userMark ? RoiTheme.Res<Brush>("AccentBrush", Brushes.LightSkyBlue) : Brushes.Transparent;
+            RowPadding = candidate || userMark ? new Thickness(3, 4, 6, 4) : new Thickness(6, 0, 6, 0);
+            ActionWeight = candidate || userMark ? FontWeights.SemiBold : FontWeights.Normal;
             ReplayVisibility = candidate ? Visibility.Visible : Visibility.Collapsed;
+            Reviewable = candidate || userMark;
             DisplayName = string.Join(" ", new[] { Time, LabelText, ZoneText, ActionText }.Where(s => s.Length > 0));
         }
 
@@ -73,6 +87,8 @@ namespace DetectView
         public FontWeight ActionWeight { get; }
         public Brush RowBack { get; }
         public Thickness RowEdge { get; }
+        /// <summary>왼쪽 막대 색 — 유고 후보 빨강 · 사용자 표시 파랑</summary>
+        public Brush RowEdgeBrush { get; }
         public Thickness RowPadding { get; }
         /// <summary>[다시 보기] 버튼 — 유고 후보 행에만 (MainWindow.Replay.cs)</summary>
         public Visibility ReplayVisibility { get; }
@@ -80,6 +96,48 @@ namespace DetectView
         public string DisplayName { get; }
 
         public override string ToString() => DisplayName;
+
+        // ---------- 검수 칩 (유고 후보 · 사용자 표시 행 — MainWindow.Review.cs, 2026-12-12 시안 '검수' 안 2) ----------
+
+        /// <summary>검수 칩이 붙는 행 (유고 후보 · 사용자 표시)</summary>
+        public bool Reviewable { get; }
+
+        /// <summary>이 행이 가리키는 검수 — 같은 차를 가리키는 행(시크 뒤 다시 선언된 후보)끼리 같은 객체를 나눠 쓴다. 고른 값(Role)은 그 객체에 있다</summary>
+        public ReviewMark? Review { get; private set; }
+
+        public Visibility ReviewVisibility => Reviewable ? Visibility.Visible : Visibility.Collapsed;
+
+        /// <summary>칩 글자 — "검수 전" · "정상" · "돌발" · "돌발 · 출동" · "보류" (UIA 이름이라 UI 테스트가 읽는다)</summary>
+        public string ReviewText => ReviewStore.RoleText(Review?.Role);
+
+        public Brush ReviewFore => Review?.Role switch
+        {
+            null => Res("SubTextBrush", Brushes.LightGray),
+            "normal" => Res("OkBrush", Brushes.LightGreen),
+            "unsure" => Res("WarnBrush", Brushes.Goldenrod),
+            _ => Res("DangerBrush", Brushes.IndianRed),
+        };
+        public Brush ReviewBack => Review?.Role switch
+        {
+            null => Brushes.Transparent,
+            "normal" => Res("ReviewOkBackBrush", Brushes.Transparent),
+            "unsure" => Res("ReviewWarnBackBrush", Brushes.Transparent),
+            _ => Res("ReviewDangerBackBrush", Brushes.Transparent),
+        };
+        public Brush ReviewEdge => Review?.Role == null ? Res("EdgeBrush", Brushes.SlateGray) : ReviewFore;
+
+        public string ReviewToolTip => Review?.Role == null
+            ? "검수 — 누르면 정상 (오경보) · 돌발 · 판단 보류를 고릅니다 (행을 고른 채 1 · 2 · 3, 0 은 지우기). 고른 것은 영상 옆 <영상>.label.json 에 바로 저장됩니다"
+            : $"검수: {ReviewStore.RoleLongText(Review.Role)} — 누르면 바꿉니다 (영상 옆 <영상>.label.json 에 저장됨)";
+
+        public void AttachReview(ReviewMark m)
+        {
+            Review = m;
+            Changed();
+        }
+
+        /// <summary>고른 값이 바뀌었다 (같은 검수를 나눠 쓰는 행 모두)</summary>
+        public void RefreshReview() => Changed();
 
         // ---------- VLM 줄 (유고 후보 행에만 — MainWindow.Vlm.cs, docs/vlm-annotation.md '두 줄 행') ----------
 
@@ -242,18 +300,26 @@ namespace DetectView
             {
                 var item = new EventListItem(e);
                 if (vlmJobs != null && vlmJobs.Any(j => ReferenceEquals(j.Event, e) && j.Epoch == _vlmEpoch)) item.SetVlmPending(VlmClient.Model);
-                _eventLog.Add(item);
-                if (e.Kind != ZoneEventKind.ViewChanged) _eventCount++;
-                _eventItems.Insert(0, item);
-                if (_eventItems.Count > s_maxEventRows) _eventItems.RemoveAt(_eventItems.Count - 1);
+                AddZoneEventRow(item);
             }
             UpdateEventPanel();
+        }
+
+        // 행 하나를 로그 · 목록에 넣는다 (구역 이벤트 · 사용자 표시 — MainWindow.Review.cs). 유고 후보 · 사용자 표시면 검수를 잇는다
+        private void AddZoneEventRow(EventListItem item)
+        {
+            _eventLog.Add(item);
+            if (item.Event.Kind != ZoneEventKind.ViewChanged) _eventCount++;
+            _eventItems.Insert(0, item);
+            if (_eventItems.Count > s_maxEventRows) _eventItems.RemoveAt(_eventItems.Count - 1);
+            AttachReviewTo(item);
         }
 
         // keepIncidentCount: [비우기] — 헤더의 '⚠ 유고 후보 N' 은 로그가 아니라 보이는 프레임의 판정 상태라 그대로 둔다. 소스를 내릴 땐 0 으로
         private void ClearZoneEvents(bool keepIncidentCount = false)
         {
             ForgetVlmWork();   // 기다리던 VLM 일·진행 중 요청을 버린다 — 붙일 행이 없어진다 (소스 전환·[비우기])
+            ForgetReviewRows();   // 검수는 파일(<영상>.label.json)에 이미 있다 — 행과 판정 줄만
             _eventItems.Clear();
             _eventLog.Clear();
             _eventCount = 0;
@@ -286,6 +352,7 @@ namespace DetectView
                 : $"이벤트 목록을 펼칩니다 — 구역에 들어오고 나간 물체가 최근 순으로 쌓입니다 (구역은 왼쪽 패널에서 그립니다). 목록엔 최근 {s_maxEventRows}행까지, [CSV 저장]은 처음부터 모두";
             Btn_EventSave.ToolTip = _eventLog.Count > 0 ? "영상을 연 뒤의 이벤트를 모두(목록에서 빠진 오래된 것까지) 영상 옆 <영상>.events.csv 로 저장합니다 (있으면 덮어씀)" : "저장할 이벤트가 없습니다";
             UpdateEventHint();
+            UpdateReviewUi();   // 헤더 '검수 N/M'
         }
 
         // 지금 뷰에 구역이 없으면 그 뷰에선 이벤트가 쌓일 수 없다 — 헤더에 그 까닭을, 펼친 목록이 비었으면 그리는 법을 보인다.
@@ -326,13 +393,14 @@ namespace DetectView
                 {
                     var ev = it.Event;
                     bool marker = ev.Kind == ZoneEventKind.ViewChanged;
+                    bool noZone = marker || ev.ZoneId <= 0;   // 사용자 표시(user_mark)는 구역 밖일 수 있다 · 박스 밖을 찍으면 번호·라벨도 없다
                     sb.Append(ev.Ms.ToString("0", CultureInfo.InvariantCulture)).Append(',')
                       .Append(it.Time).Append(',')
                       .Append(ev.CsvEvent).Append(',')
-                      .Append(marker ? "" : ev.TrackId.ToString(CultureInfo.InvariantCulture)).Append(',')
+                      .Append(marker || ev.TrackId <= 0 ? "" : ev.TrackId.ToString(CultureInfo.InvariantCulture)).Append(',')
                       .Append(marker ? "" : ev.Label).Append(',')
-                      .Append(marker ? "" : $"Z{ev.ZoneId}").Append(',')
-                      .Append(marker ? "" : RoiKinds.Key(ev.ZoneKind)).Append(',')
+                      .Append(noZone ? "" : $"Z{ev.ZoneId}").Append(',')
+                      .Append(noZone ? "" : RoiKinds.Key(ev.ZoneKind)).Append(',')
                       .Append(ev.Kind is ZoneEventKind.Exit or ZoneEventKind.Incident or ZoneEventKind.IncidentEnd ? ev.DwellMs.ToString("0", CultureInfo.InvariantCulture) : "").Append(',')
                       .Append(CsvText(ev.Note)).Append(',')
                       .Append(it.CsvVlm).Append(',')

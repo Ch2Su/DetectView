@@ -52,6 +52,7 @@ namespace DetectView
             _ = Task.Run(() => { try { ViewMatcher.WarmUp(); } catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"화면 식별 준비 실패: {ex.Message}"); } });
             InitEvents();
             InitVlm();
+            KeyDown += Window_ReviewKeyDown;   // 검수: 판정 줄의 1 · 2 · 3 · 0 · Esc, 놓친 사고 표시의 Esc (MainWindow.Review.cs)
             FrameBoxes.LegendTextChanged += ShowClassCounts;   // HUD 오버레이의 범례는 StartHud 에서 잇는다
             FrameBoxes.TrackTextChanged += ShowTrackMarks;
             Loaded += (_, _) => { RefreshCameras(); RefreshMonitors(); };
@@ -86,6 +87,7 @@ namespace DetectView
             DisposeCapture();
             CloseOverlay();
             ClearRoi();   // 구역은 열려 있던 영상의 것
+            ClearReview();   // 검수도 (이미 <영상>.label.json 에 있다)
             ClearZoneEvents();   // 이벤트 로그도 (남기려면 [CSV 저장])
             ShowSceneBadge(SceneBadgeKind.None);
             // 내린 소스의 실패 알림 깃발도 — '분석 중단'이 남으면 다음 소스(HUD·카메라)를 재개할 때 상태바가 내린 파일의 문구로 덮이고 툴팁이 지워졌다
@@ -112,6 +114,7 @@ namespace DetectView
             MainImage.Source = null;
             FrameBoxes.Clear();
             ClearRoi();   // 열기에 실패한 경우(구역을 읽은 뒤 실패)에도 구역이 남지 않게
+            ClearReview();
             ClearZoneEvents();
             ShowSceneBadge(SceneBadgeKind.None);
             PlaceholderText.Text = "파일을 열거나 카메라를 시작하세요";

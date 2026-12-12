@@ -28,27 +28,44 @@ namespace DetectView
 
         private void Btn_EventReplay_Click(object sender, RoutedEventArgs e)
         {
-            if ((sender as FrameworkElement)?.DataContext is EventListItem it) StartReplay(it.Event);
+            if ((sender as FrameworkElement)?.DataContext is EventListItem it)
+            {
+                EventList.SelectedItem = it;   // 끝나면 판정 줄이 이 행을 묻고, 숫자 키도 이 행에 간다 (MainWindow.Review.cs)
+                StartReplay(it);
+            }
         }
 
         private void EventList_MouseDoubleClick(object sender, MouseButtonEventArgs e)
         {
             // 버튼(다시 보기) 위의 두 번 누르기는 버튼이 이미 처리했다
             if (e.OriginalSource is DependencyObject src && ItemsControl.ContainerFromElement(EventList, src) is ListBoxItem { DataContext: EventListItem it })
-                StartReplay(it.Event);
+                StartReplay(it);
         }
 
         private void EventList_KeyDown(object sender, KeyEventArgs e)
         {
-            if (e.Key != Key.Enter || EventList.SelectedItem is not EventListItem it || it.Event.Kind != ZoneEventKind.Incident) return;
-            StartReplay(it.Event);
-            e.Handled = true;
+            if (EventList.SelectedItem is not EventListItem it) return;
+            if (e.Key == Key.Enter && it.Event.Kind == ZoneEventKind.Incident)
+            {
+                StartReplay(it);
+                e.Handled = true;
+                return;
+            }
+            e.Handled = HandleReviewKey(it, e.Key);   // 검수 1 · 2 · 3 · 0 (MainWindow.Review.cs)
+        }
+
+        // 행에서 다시 보기 — 끝나면 판정 줄이 그 행을 묻는다 (MainWindow.Review.cs)
+        private void StartReplay(EventListItem it)
+        {
+            if (!StartReplay(it.Event)) return;
+            _replayItem = it;
+            HideReviewStrip();
         }
 
         // [UI] 그 후보의 장면으로 옮기고 재생한다. 멈추기 시작한 때 = 선언 시각 − 선언 때까지 멈춘 시간(ZoneEvent.DwellMs)
-        private void StartReplay(ZoneEvent ev)
+        private bool StartReplay(ZoneEvent ev)
         {
-            if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _capture == null || _sahiBusy) return;
+            if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _capture == null || _sahiBusy) return false;
             double start = Math.Max(0, ev.Ms - ev.DwellMs - ReplayLeadMs);
             double end = ev.Ms + ReplayTailMs;
             if (_durationMs > 0) end = Math.Min(end, _durationMs);
@@ -65,6 +82,7 @@ namespace DetectView
             if (!_isPlaying) Btn_PlayPause_Click(Btn_PlayPause, new RoutedEventArgs());   // 멈춰 있었으면 재생 (끝·분석 중단 처리도 그 길로)
             bool hours = Math.Max(_durationMs, end) >= 3_600_000;
             ShowReplayNote($"다시 보기 — {FormatTime(start, hours, true)} ~ {FormatTime(end, hours, true)} (이 동안의 이벤트는 로그에 쌓지 않음)");
+            return true;
         }
 
         // [UI] 재생 루프가 다시 보기 구간 끝(선언 2초 뒤)에 닿아 재생을 멈췄다 (_playSignal 은 루프가 내렸다)
@@ -77,12 +95,14 @@ namespace DetectView
             if (!_isUserDraggingSlider && !SeekPending) UpdateTimeText(atMs);   // 멈췄다 — 0.1초까지
             ShowReplayNote($"다시 보기 끝 — {FormatTime(atMs, Math.Max(_durationMs, atMs) >= 3_600_000, true)} 에서 멈춤 (재생하면 여기서부터 다시 분석)");
             UpdateRoiUi();
+            ShowReviewStripFor(_replayItem);   // 본 자리에서 그 후보를 고른다 (판정 줄 — MainWindow.Review.cs)
         }
 
         // [UI] 다시 보는 중에 다른 곳으로 옮겼다 (루프가 다시 보기를 그만뒀다)
         private void OnReplayCancelled()
         {
             _replayActive = false;
+            _replayItem = null;
             ClearReplayNote();
         }
 

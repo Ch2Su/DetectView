@@ -60,10 +60,12 @@
 | `ViewIdentity.cs` † | 화면 식별 — `ViewMatcher`(ORB + RANSAC 호모그래피로 두 화면이 같은 카메라 자세인지)·`ViewRegistry`(아는 뷰를 알아보고 처음 보는 안정 화면은 새 뷰로 기억, 보조 기준 화면 `AddRecent`)·`ViewInfo`(번호 + 기준 화면 JPEG — 구역 파일에 들어감)·`OverlayMask`(화면 고정 글자 자리) |
 | `CameraPoseWatch.cs` † | 자세 지켜보기 — 뷰를 알아본 뒤 1초마다 ORB 로 카메라 자세를 보고, 천천히 하는 줌·팬이 뷰의 허용 범위를 벗어나면 Moved(멈춘 뒤 가로 960 SIFT 로 잰다) |
 | `ViewSession.cs` † | 파일 재생의 화면 식별 + 자세 지켜보기를 한곳에 — 언제 식별하고, 카메라가 움직였을 때 무엇을 배우고 버리는지. 재생 루프와 `TrackerCheck` 의 셀프 테스트 ⑬·`posewatch` 가 같은 것을 쓴다 |
-| `ZoneEvents.cs` † | 구역 진입·나감 이벤트(`ZoneEventDetector`) — 추적기를 거친 박스의 발 위치가 구역 안인지로 본다 |
+| `ZoneEvents.cs` † | 구역 진입·나감 이벤트(`ZoneEventDetector`) — 추적기를 거친 박스의 발 위치가 구역 안인지로 본다. 이벤트 `ZoneEvent`(유고 후보의 상자 `Box` — 프레임 0~1 `NormBox`, 사용자 표시 `UserMark` 도 같은 꼴) |
 | `IncidentRules.cs` † | 유고 규칙(`IncidentDetector`) — 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 이벤트는 `ZoneEvent`(Incident·IncidentEnd) |
 | `MainWindow.Events.cs` | 영상 아래 접이식 이벤트 로그(`EventLogPanel` — 목록·CSV 저장·비우기·`⚠ 유고 후보 N`)와 구역 스냅샷을 루프에 넘기는 `PublishZoneShapes`. 유고 후보 행의 VLM 둘째 줄(`EventListItem`) |
 | `MainWindow.Replay.cs` | 후보 장면 다시 보기 — 유고 후보 행에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 루프에 넘기고, 그동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`replay`·`replayDirty`) |
+| `MainWindow.Review.cs` | 검수 — 후보 행의 칩 · 다시 보기 뒤 판정 줄(`ReviewStrip`) · 숫자 키 · 머리줄 [검수] 메뉴 · 놓친 사고 표시(`MarkLayer` — 멈춘 화면에서 누른 차의 박스를 찾는다). 고를 때마다 `ReviewStore` 로 저장 (docs/incident-detection.md '유고 규칙'의 검수) |
+| `ReviewLabels.cs` | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 시크로 번호가 바뀐 같은 후보를 알아본다(`SameCandidate`) |
 | `MainWindow.Vlm.cs` | [VLM 설명] 토글·Ollama 확인·모델 올리고 내리기. 루프가 떼어 준 그림 영역을 큐에 넣고 작업 하나가 VLM 을 불러 그 행에 붙인다 |
 | `VlmAnnotator.cs` † | VLM 질문·스키마·요청 JSON·답 읽기(`VlmPrompt` — 실험 4차와 글자까지 같게)와 Ollama HTTP 호출(`OllamaVlmClient` — NVIDIA 가 둘 이상이면 앱과 다른 장에 올린다 `MainGpuFor`) |
 | `VlmCrop.cs` † | VLM 에 보낼 그림 — 실험(`make_cases.crop_around`)과 같은 3배 정사각 크롭·빨간 박스·긴 변 512·JPEG 90 |
