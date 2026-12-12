@@ -66,7 +66,7 @@ pwsh tests/ui/Test-Roi.ps1 -ExeDir publish   # 한 파일만
   목록은 보이는 행만 올라온다(가상화) — 행 수는 헤더 `이벤트 N건` 이나 [CSV 저장]으로 견준다. 오버레이 창은 UIA 로 믿을 만하게 안 보여 Win32 로 센다
 - **배속**: `Measure-PlaybackRate` — 슬라이더(영상 시각)가 벽시계 2초 동안 나아간 양. 슬라이더는 길이를 안 뒤에만 움직인다
 - **결함 주입**(Debug 빌드만 — `TestFaults.cs`, 환경 변수 `DETECTVIEW_TEST_FAULTS`): `hud-create-fail` · `hud-capture-lost` · `hud-detect-fail` · `file-detect-once` · `file-detect-fail` · `file-detect-step` ·
-  `file-detect-stuck` · `close-log` · `event-rows-2` · `trt-prep-fail` · 가짜 VLM `vlm-fake` · `vlm-down` · `vlm-absent`. Release 에선 훅이 컴파일되지 않아 그 단계는 [INFO] 로 건너뛴다.
+  `file-detect-stuck` · `file-show-late` · `close-log` · `event-rows-2` · `trt-prep-fail` · 가짜 VLM `vlm-fake` · `vlm-down` · `vlm-absent`. Release 에선 훅이 컴파일되지 않아 그 단계는 [INFO] 로 건너뛴다.
   결함은 **`Start-DetectView -Faults`** 로만 건다 — 환경 변수를 띄우는 순간만 그 값으로(빈 값이면 지운 채) 두고 곧바로 처음 값으로 되돌린다. 테스트에서 환경 변수를 직접 바꾸지 말 것
   (예전엔 테스트마다 직접 바꾸고 결함 없는 실행은 지우지 않아, 셸에 그 변수가 남아 있으면 결함 없는 실행에 섞였다 — 2026-12-12)
 - **스크립트는 UTF-8 BOM 으로 저장한다**(Windows PowerShell 5.1 이 한국어 문자열을 깨뜨리지 않게). pwsh 는 BOM 없이도 읽어서 도구가 다시 쓰며 BOM 을 빼먹어도 모르고 지나간다 —
@@ -202,7 +202,7 @@ VLM 설명(docs/vlm-annotation.md). 진짜 Ollama 없이 **Debug 빌드의 가�
 
 ### Test-FileDetectFault (test1 · test4 — Debug 만)
 
-파일 재생 중 검출(추론)이 실패할 때와 재생 중 창 닫기. Release(배포본)엔 결함 주입이 없어 통째로 [INFO] 로 건너뛴다. 앱을 다섯 번 띄운다.
+파일 재생 중 검출(추론)이 실패할 때와 재생 중 창 닫기 · 재생 중 [정밀 분석]. Release(배포본)엔 결함 주입이 없어 통째로 [INFO] 로 건너뛴다. 앱을 여섯 번 띄운다.
 
 - 첫 실행 — `file-detect-once`(영상 3초 넘어 한 프레임 실패): 그 프레임만 건너뛰고 이어 재생(멈추지 않고 상태바 그대로)
 - 같은 실행 — `file-detect-fail`(5초 넘어 12번 이어서 실패): 10번째에 멈추고(버튼 '재생') 상태바 `분석 중단 — 00:05.0 부터 검출이 계속 실패했습니다: …`(사유 전문은 툴팁) · 슬라이더는 실패가 시작된 5.0초로 ·
@@ -217,6 +217,10 @@ VLM 설명(docs/vlm-annotation.md). 진짜 Ollama 없이 **Debug 빌드의 가�
   알림 시각은 PTS 를 0.1초에서 버린 것이라 옮긴 값보다 0.1초 작게 찍힐 수 있어(7.4초 → `00:07.3`) 장마다 글자가 바뀌었는지만 본다
 - 다섯째 실행 — `close-log`: 재생 중(1.5초 넘어) 창을 닫으면(`CloseMainWindow` — 다른 테스트처럼 프로세스를 죽이지 않는다) 정리(`OnClosed`)가 끝까지 돌아 종료 코드 77.
   닫기 수정(`OnClosing` 의 `ShutdownMode`)만 뺀 빌드에선 종료 코드 0 으로 실패하는 것을 2026-12-12 에 봤다
+- 여섯째 실행 — `file-show-late`(영상 2초 넘은 프레임은 '들고 있기' 문을 지난 뒤 0.6초 늦게 나간다): 2.5초 넘어 한 프레임이 화면에 나온 0.25초 뒤(루프가 다음 프레임을 읽고 검출해 늦추는 중) [정밀 분석] → 끝나고 0.9초 뒤에도
+  검출 수 칸 `(SAHI)` · 추적 번호 없음 · 범례 합 = 검출 수 · 슬라이더가 완료 때 그대로, 상태바의 분석 위치(0.1초) = 슬라이더(화면에 보이던 프레임을 분석).
+  평소엔 그 틈이 수 ms 라 `Test-FilePlayback` 의 SAHI 검사에서 가끔만 걸렸다(2026-12-12 Run-All). 고치기 전 코드에 훅만 넣은 빌드에선 세 번 다 실패했다(검출 수 칸 `검출 12` · 번호 붙음 —
+  Run-All 때와 같은 모습). 프레임이 나오자마자 누르면 루프가 아직 문 앞이라 그 프레임을 들고 있어 고치기 전 빌드도 통과한다 — 0.25초 기다림을 빼지 말 것
 
 ### Test-ScreenHud (바탕화면 · test1)
 
@@ -328,6 +332,8 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-12 밤, 데스크탑 — 아래 판에서 그 SAHI 경쟁을 고친 판**(재생 루프의 '들고 있기' 문 — docs/playback.md): Debug `Run-All` **382 항목 모두 통과**(다시 돌린 파일 없음).
+  새 `Test-FileDetectFault` 8(`file-show-late`)은 고치기 전 코드에 훅만 넣은 빌드에서 세 번 다 실패하고(아래 판의 Run-All 실패와 같은 모습) 고친 빌드에서 세 번 다 통과했다. 배포본은 다시 만들지 않았다
 - **2026-12-12 밤, 데스크탑 — GPT-6.3 Astra 리뷰를 고친 판**(유고 유예 · 프레임 없는 파일 · VLM 내리기 알림 — 커밋 메시지): Debug `Run-All` **375 통과 · 2 실패**.
   실패 둘은 `Test-FilePlayback` 의 'SAHI → 클래스별 검출 수' · 'SAHI → 추적 번호 없음' — SAHI 결과가 곧이어 나온 재생 프레임(`검출 12` · 추적 번호 있음)으로 덮였다.
   고친 곳과 닿지 않는 경쟁으로 본다(재생 루프의 일시정지 문 — `MainWindow.Playback.cs` '기다리는 사이 … SAHI 로 멈췄으면' — 을 막 지난 프레임은 SAHI 결과 뒤에 화면에 나갈 수 있다). 그 파일만 다시 돌리니 모두 통과.

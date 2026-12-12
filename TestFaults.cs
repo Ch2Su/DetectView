@@ -28,6 +28,8 @@ namespace DetectView
     ///   file-detect-step  멈춘 채 옮긴 한 장(한 장 보기)의 검출이 한 번 예외 — 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault)
     ///   file-detect-stuck 파일의 검출이 영상 5.0초 이상이면 늘 예외(한 장 보기도 — 장치를 잃은 것처럼). 멈춘 채 실패한 한 장을 이어서 옮겨도 '분석 중단'으로 바뀌지 않는지,
     ///                     분석이 멈춘 뒤 다른 소스(HUD)로 바꾸면 그 알림이 남지 않는지(Test-FileDetectFault)
+    ///   file-show-late    파일 재생에서 영상 2.0초 이상인 프레임은 '들고 있기' 문(멈췄으면 보이지 않고 든다)을 지난 뒤 0.6초 늦게 화면에 나간다 —
+    ///                     그사이 누른 [정밀 분석]의 결과를 그 프레임이 덮지 않는지(Test-FileDetectFault 8 — 평소엔 수 ms 틈이라 가끔만 걸렸다)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -112,6 +114,16 @@ namespace DetectView
             }
             if (Has("file-detect-stuck") && posMs >= 5000)
                 throw new InvalidOperationException($"시험용 결함: 검출이 계속 실패 ({EnvVar}=file-detect-stuck)");
+#endif
+        }
+
+        /// <summary>[재생 루프] 재생 중인 파일 프레임이 '들고 있기' 문을 지나 화면에 나가기로 정해진 직후(한 장 보기 · 카메라는 부르지 않는다) — file-show-late.
+        /// 루프 스레드를 재우므로 그동안 화면 · 추적기 · _lastFrame 은 이 프레임 앞에 머문다</summary>
+        [Conditional("DEBUG")]
+        public static void FileShow(double posMs)
+        {
+#if DEBUG
+            if (Has("file-show-late") && posMs >= 2000) Thread.Sleep(600);
 #endif
         }
 

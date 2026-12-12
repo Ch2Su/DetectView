@@ -144,7 +144,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - 재생 속도는 **재생 시계**(`WaitUntilDueAsync` — 각 프레임을 그 영상 시각에 보인다)로 맞춘다. 프레임마다 '1/fps − 처리 시간'만큼 기다리기로 되돌리지 말 것(0.82·0.41배속이 났었다).
   루프는 프레임을 건너뛰지 않는다 — 처리가 늦으면 그만큼 느리게 돈다
 - **재생 루프는 EOF·카메라 유실에서 절대 `break` 하지 않는다**(`continue` 로 `_playSignal` 에 파킹). EOF 뒤 재생은 처음부터(`_atEof`)
-- 멈춘 채 시크의 한 장 보기(`_stepRequest`·`_stepping`)·SAHI 의 시크 대기(`WaitForStepFrameAsync`·`SeekPending`)·슬라이더 드래그 깃발(썸의 `DragStarted`/`DragCompleted`)은 경쟁을 고친 자리다 — 순서·조건을 바꾸기 전에 문서를 본다
+- 멈춘 채 시크의 한 장 보기(`_stepRequest`·`_stepping`)·SAHI 의 기다림(`WaitForStepFrameAsync` — 시크 대기 `SeekPending` · 재생 중 들고 있기 문을 지난 프레임의 `_stepping`)·슬라이더 드래그 깃발(썸의 `DragStarted`/`DragCompleted`)은 경쟁을 고친 자리다 — 순서·조건을 바꾸기 전에 문서를 본다
 - 메타데이터를 믿는(CFR 판정) 파일도 **위치는 프레임의 PTS** 다(앞 프레임보다 늘었을 때만 — 아니면 번호로 센 시각).
   PTS 가 번호로 센 시각과 이어서 어긋나면(평균 fps 는 정상인 VFR) 그 자리에서 VFR 경로(`_vfr` · `_seekByGrab`)로 넘기고 길이를 다시 잰다(`OnVfrDetectedAsync` — 번호 시각으로 되돌리지 말 것)
 - 검출(`ProcessFrame`)이 **10번 이어서 실패하면** 재생을 멈추고 상태바에 위치·사유(`OnAnalysisStopped` — 파일은 실패가 시작된 곳으로 되돌린다). 한 번은 그 프레임만 건너뛴다.

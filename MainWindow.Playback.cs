@@ -43,8 +43,9 @@ namespace DetectView
         // 한 장 보인 뒤 루프가 _playSignal.Reset() 을 부르게 짜면, 그사이 눌린 '재생'의 Set() 을 덮어써 재생이 멈춘다
         // (Test-FilePlayback 이 시크 직후 곧바로 재생을 누른다)
         private int _stepRequest;
-        // 한 장 보기·시크로 얻는 프레임을 처리 중 (재생 루프가 쓰고 SAHI 가 읽는다) — SAHI 가 시크 전 프레임을 분석하지 않게 끝나길 기다린다.
-        // 요청을 꺼내기 **전에** 세우고 루프 맨 위에서 내린다 (꺼낸 뒤 세우면 그 틈엔 요청도 처리 중도 없는 것으로 보인다)
+        // 화면에 보일 프레임을 처리 중 (재생 루프가 쓰고 SAHI 가 읽는다) — SAHI 가 화면에 나오기 전·뒤가 엇갈린 프레임을 분석하거나 결과가 덮이지 않게 끝나길 기다린다.
+        // 한 장 보기·시크는 요청을 꺼내기 **전에** 세우고(꺼낸 뒤 세우면 그 틈엔 요청도 처리 중도 없는 것으로 보인다), 재생 중 프레임은 '들고 있기' 문에서
+        // 멈췄는지 보기 **전에** 세운다(PlaybackLoop). 루프 맨 위에서 내린다
         private volatile bool _stepping;
 
         // ---------- 재생 시작/정지 ----------
@@ -122,7 +123,8 @@ namespace DetectView
         // (예전엔 1초 뒤 그냥 넘어가 옛 프레임을 분석했고, 늦게 나온 프레임과 SAHI 결과가 서로 덮었다)
         // 시크 대기도 본다: 재생 중이던 루프는 남은 한 장 보기 요청을 지운 뒤(루프 맨 위) 시크를 꺼낼 때에야 _stepping 을 세워서,
         // 그 사이에 보면 요청도 처리 중도 없는 것으로 보였다. ApplyPendingSeek 는 _stepping 을 세운 뒤 시크를 꺼내므로 SeekPending 을 먼저 읽는다.
-        // 파일일 때만 본다 — 시크 직후 카메라로 바꾸면 꺼낼 루프가 없는 시크 요청이 남는다(파일을 열 때만 비운다)
+        // 파일일 때만 본다 — 시크 직후 카메라로 바꾸면 꺼낼 루프가 없는 시크 요청이 남는다(파일을 열 때만 비운다).
+        // 재생 중 '들고 있기' 문을 지난 프레임도 _stepping 으로 기다린다 — 안 그러면 그 프레임이 SAHI 결과 뒤에 나가 결과를 덮었다(2026-12-12)
         private async Task<bool> WaitForStepFrameAsync(int gen, int timeoutMs)
         {
             var sw = Stopwatch.StartNew();
@@ -573,8 +575,17 @@ namespace DetectView
                         // 프레임을 분석한다 → 재개될 때까지 들고 있다가 보인다 (_lastFrame 도 아직 바꾸지 않았다).
                         // 단 시크로 얻은 프레임은 들고 있지 않는다 — 사용자가 옮긴 위치라 멈췄어도 보여야 하고, SAHI 도 이걸 기다린다
                         // (예전엔 재생 중 시크를 처리하는 사이 멈추면 화면은 시크 전 프레임에 남고 SAHI 는 시크 전 프레임을 분석했다)
-                        if (!_playSignal.IsSet && !seeked)
+                        // 멈췄는지 보기 **전에** '보일 프레임을 만드는 중'(_stepping)을 세운다. SAHI 는 _playSignal 을 내린 **뒤에** _stepping 을 읽으므로
+                        // (내리기도 아래 울타리도 전체 울타리) 둘 중 하나는 꼭 상대를 본다 — 루프가 멈춘 것을 보면 들고 있고, SAHI 가 _stepping 을 보면
+                        // 이 프레임이 화면에 나온 뒤(루프 맨 위에서 내린 뒤) 분석한다. 예전엔 이 문을 막 지난 프레임이 SAHI 결과보다 늦게 나가 결과를 덮었다
+                        // (화면은 다음 프레임 · 검출 수 칸은 번호 붙은 재생 값 — 2026-12-12 Run-All 의 Test-FilePlayback, Test-FileDetectFault 8 이 file-show-late 로 늘 재현)
+                        bool dropHeld = false, abort = false;
+                        while (!seeked)   // 시크로 얻은 프레임은 ApplyPendingSeek 가 _stepping 을 이미 세웠다
                         {
+                            _stepping = true;
+                            Interlocked.MemoryBarrier();   // volatile 쓰기 뒤 다른 곳 읽기는 앞당겨질 수 있다 — 세운 것이 '멈췄나' 읽기보다 먼저 보이게
+                            if (_playSignal.IsSet) break;
+                            _stepping = false;   // 들고 있는 동안은 보일 프레임이 아니다 — 그사이 누른 SAHI 는 기다리지 않고 지금 화면(_lastFrame)을 분석한다
                             // 들고 있는 동안에도 한 장 보기(멈춘 채 시크) 요청을 본다 — 그냥 Wait(ct) 하면 SAHI 로 멈춘 뒤의 시크가 화면에 안 나온다
                             try
                             {
@@ -585,13 +596,25 @@ namespace DetectView
                                     if (Volatile.Read(ref _stepRequest) == 1) break;
                                 }
                             }
-                            catch (OperationCanceledException) { break; }
-                            if (ct.IsCancellationRequested) break;
+                            catch (OperationCanceledException) { abort = true; break; }
+                            if (ct.IsCancellationRequested) { abort = true; break; }
                             // 멈춘 사이 위치를 옮겼다 → 옛 위치의 이 프레임은 버린다 (한 장 보기는 위로 돌아가 새 위치에서 읽는다)
-                            if (SeekPending || !_playSignal.IsSet) continue;
+                            if (SeekPending || !_playSignal.IsSet) { dropHeld = true; break; }
                             clockOriginMs = clock.Elapsed.TotalMilliseconds;
                             mediaOriginMs = posMs;
+                            // 재개됐다 — 위로 돌아가 다시 세우고 본다 (재개 직후에 누른 SAHI 와도 같은 짝맞춤이 필요하다)
                         }
+                        if (abort) break;
+                        if (dropHeld) continue;
+                        TestFaults.FileShow(posMs);   // 시험용: 문을 지난 프레임을 0.6초 늦게 내보낸다 (Debug + DETECTVIEW_TEST_FAULTS=file-show-late)
+                    }
+                    else if (isCamera)
+                    {
+                        // 카메라도 같은 짝맞춤 — 멈춘 뒤엔 이 프레임을 버린다(들고 있을 까닭이 없다: 재개하면 새 프레임이 온다. 맨 위에서 _stepping 을 내린다).
+                        // 한 장 보기(step)는 파일뿐이고 _stepping 을 이미 세웠다
+                        _stepping = true;
+                        Interlocked.MemoryBarrier();
+                        if (!_playSignal.IsSet) continue;
                     }
 
                     // 화면에 내보낼 프레임의 작은 흑백 그림 — 아래에서 buffer 를 맞바꾸기 전에 만든다 (맞바꾼 뒤 frame 은 옛 버퍼)

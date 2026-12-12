@@ -20,6 +20,9 @@
 #          HUD·카메라를 재개하면 상태바가 멈추기 전 파일의 문구로 덮이고 툴팁이 지워졌다)
 #   7) close-log(앱을 새로 띄움): 재생 중에 창을 닫으면(테스트의 다른 곳처럼 프로세스를 죽이지 않고 창 닫기로) 정리(OnClosed)가 끝까지 돌고 끝난다 — 종료 코드 77
 #      (2026-12-12 리뷰 — 예전엔 WPF 가 마지막 창이 닫힐 때 종료를 먼저 걸어, 정리가 재생 루프를 기다리는 사이 프로세스가 끝나 VLM 모델 내리기 등이 돌지 않았다)
+#   8) file-show-late(앱을 새로 띄움): 재생 중 [정밀 분석] — 루프가 '멈췄나'를 막 본 뒤 0.6초 늦게 내보내는 프레임이 SAHI 결과를 덮지 않는다:
+#      0.9초 뒤에도 검출 수 칸 '(SAHI)' · 추적 번호 없음 · 슬라이더가 분석한 프레임 위치 그대로 (2026-12-12 Run-All — 예전엔 그 프레임이 결과 뒤에 나가
+#      화면이 다음 프레임으로 넘어가고 검출 수가 번호 붙은 재생 값으로 덮였다. 평소엔 수 ms 틈이라 Test-FilePlayback 에서 가끔만 걸렸다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -223,6 +226,40 @@ try {
     Check '7) 재생 중에 창을 닫아도 정리가 끝까지 돌고 끝남 (종료 코드 77)' ($playing -and $exited -and $code -eq 77) `
         "재생 중 닫음=$playing · 종료 코드 $code · $([int]$sw.ElapsedMilliseconds) ms"
     if ($exited) { $proc = $null }
+
+    # 8) 재생 중 [정밀 분석] — '멈췄나'를 막 지난 프레임이 결과를 덮지 않는다 (file-show-late 가 그 틈을 0.6초로 늘린다)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-show-late'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $count = Need $root 'Txt_DetectionCount'
+    $sahi = Need $root 'Btn_Sahi'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    # 2초부터 프레임마다 문을 지난 뒤 0.6초씩 늦는다. 한 프레임이 화면에 나온 순간을 잡고 0.25초 뒤에 누른다 — 루프는 그사이 다음 프레임을 읽고 검출해(수십 ms)
+    # 문을 지나 늦추는 중이다. 곧바로 누르면 루프가 아직 문 앞이라 그 프레임을 들고 있어 경쟁이 안 난다(처음 짠 검사가 고치기 전 빌드에서도 통과했다)
+    $playing = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 2500 } 15000
+    $v0 = $range.Current.Value
+    $moved = WaitFor { $range.Current.Value -ne $v0 } 3000 20
+    Start-Sleep -Milliseconds 250
+    Click $sahi
+    $done = WaitFor { (NameOf $status) -like '정밀 분석 완료*' } 30000
+    $st = NameOf $status
+    $atDone = $range.Current.Value
+    Start-Sleep -Milliseconds 900   # 늦게 나가는 프레임이 있었다면 이미 나왔을 시간
+    $after = $range.Current.Value
+    $cnt = NameOf $count
+    $marks = $count.Current.ItemType
+    $cc = @{}
+    $sameCounts = Test-ClassCountsMatch $count $cc
+    # 분석한 프레임 위치(상태바, 0.1초)와 슬라이더 위치가 같아야 한다 — 화면에 보이던 프레임을 분석했다
+    $shown = if ($st -match '\((\d+):(\d+)\.(\d)\)$') { [int]$Matches[1] * 60000 + [int]$Matches[2] * 1000 + [int]$Matches[3] * 100 } else { -1 }
+    Check '8) 재생 중 [정밀 분석] → 늦게 나가는 프레임이 결과를 덮지 않음 (검출 수 (SAHI) · 추적 번호 없음 · 화면이 다음 프레임으로 안 넘어감)' `
+        ($playing -and $moved -and $done -and $cnt -like '*(SAHI)*' -and [string]::IsNullOrEmpty($marks) -and $sameCounts -and $after -eq $atDone) `
+        "상태='$st' · 검출='$cnt' 범례='$($cc.Counts.Text)' · 번호='$marks' · 슬라이더 완료 때 $([int]$atDone) ms → 0.9초 뒤 $([int]$after) ms"
+    Check '8) [정밀 분석]은 화면에 보이던 프레임을 분석 (상태바 위치 = 슬라이더, 0.1초 단위)' `
+        ($shown -ge 0 -and [Math]::Abs($shown - $after) -lt 100) "상태바 위치 $shown ms · 슬라이더 $([int]$after) ms"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }
