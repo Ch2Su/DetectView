@@ -266,6 +266,15 @@ def sheet(a) -> None:
         d.rectangle(box, fill=(0, 0, 0))
         d.text((x * k, y * k - 11 * k - 6), tag, fill=color, font=font)
         rows.append((tid, label, stat, (x + w / 2) / head["fw"], (y + h / 2) / head["fh"]))
+    # 맨 위에 영상 이름 띠 — 그림만 여러 장 받으면 어느 영상인지 알 수 없다
+    big = ImageFont.load_default(size=16 * k + 8)
+    title = f"{head['video']}   {a.t:g}s   " + (" ".join(f"#{r[0]}" for r in rows) or "(no stopped track)")
+    bar = Image.new("RGB", (img.width, 22 * k + 16), (0, 0, 0))
+    ImageDraw.Draw(bar).text((10, 4), title, fill=(255, 255, 255), font=big)
+    full = Image.new("RGB", (img.width, img.height + bar.height))
+    full.paste(bar, (0, 0))
+    full.paste(img, (0, bar.height))
+    img = full
     out = a.out or a.tracks.with_suffix(".sheet.png")
     img.save(out)
     print(f"{out.name}: {a.t}초 · {a.min_stat}초 이상 멈춘 트랙 {len(rows)}개 (빨강 = 출동 차량·라바콘 · 노랑 = 사람 · 초록 = 그 밖)")
