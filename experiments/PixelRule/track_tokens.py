@@ -6,11 +6,11 @@
 
   make <tracks.jsonl> [--label <label.json>] [--roi <영상.roi.json>] [--out <.npz>] [--step 0.5] [--min-sec 0.5]
   show <.npz> [--top 12]
-  sheet <tracks.jsonl> <프레임.png> --t <초> [--min-stat 3] [--out <.png>]     그 시각의 화면(`TrackerCheck frame`)에 오래 멈춘 트랙의 번호를 그린다 — 정답 점을 찍을 차를 고르려고
+  sheet <tracks.jsonl> <프레임.png> --t <초> [--min-stat 3] [--whole] [--out <.png>]     그 시각의 화면(`TrackerCheck frame`)에 오래 멈춘 트랙의 번호를 그린다 — 정답 점을 찍을 차를 고르려고
 
 만드는 것(.npz):
   traj  (N, T, 6)  트랙 × 시각 — [보였나, 가운데 x, 발 y, 폭, 높이, 멈춤] (좌표는 프레임 0~1. 발 = 상자 아래 가운데 — 앱의 구역 판정과 같은 점)
-  cls · track_id · seg · hits · first_s · last_s · stat_s(가장 길게 이어 멈춘 초) · label(1 돌발 · 0 아님 · -1 모름) · role(1 문제 차량 · 2 출동 차량 · 0 그 밖)  (N,)
+  cls · track_id · seg · hits · first_s · last_s · stat_s(가장 길게 이어 멈춘 초) · label(1 돌발 · 0 아님 · -1 모름) · role(1 문제 차량 · 2 출동 차량 · 3 둘이 한 상자 · 0 그 밖)  (N,)
   grid_s (T,) 각 칸의 시각 · grid_state (T,) 0 = 추적함 · 1 = 화면이 움직이는 중 · 2 = 검게 끊김 · 3 = 프레임 없음
   meta   JSON 글 — 영상 이름 · 크기 · 영상 단위 정답 · 구역(있으면)
 
@@ -19,8 +19,8 @@
   - incident: 이 영상에 돌발이 보이는가. false 면 모든 트랙이 0(돌발 아님)
   - marks: 돌발 차량마다 표시 하나 — t 초의 화면에서 그 차 위의 점(x, y) 또는 그 차의 상자(box = x1, y1, x2, y2). 좌표는 프레임 0~1.
     점은 그 점을 품은 상자 가운데 가장 작은 트랙, 상자는 IoU 가 가장 큰 트랙(≥ 0.5)에 붙는다 — 사람이 차 앞에 서 있는 붐비는 장면은 상자가 안전하다.
-    role: subject(문제가 생긴 차량 — 사고·고장. 기본값) · responder(출동 차량) · unsure(돌발인지 모르겠는 차 — 그 트랙은 -1).
-    subject 와 responder 는 둘 다 label 1 이고(사용자 결정 2026-12-12 — 출동 차량도 돌발로 둔다) role 칸에 따로 남는다(1 · 2 — 출동 차량을 빼고도 맞히는지 따로 보려고)
+    role: subject(문제가 생긴 차량 — 사고·고장. 기본값) · responder(출동 차량) · both(검출기가 둘을 한 상자로 묶은 트랙 — 구난차에 실린 고장차 등) · unsure(돌발인지 모르겠는 차 — 그 트랙은 -1).
+    subject · responder · both 는 모두 label 1 이고(사용자 결정 2026-12-12 — 출동 차량도 돌발로 둔다) role 칸에 따로 남는다(1 · 2 · 3 — 출동 차량을 빼고도 맞히는지 따로 보려고)
   - **돌발 차량을 다 표시해야 한다**(표시 안 한 차는 '돌발 아님' 0 으로 배운다). 다 표시했다고 못 하는 영상은 "unmarked": "unknown" — 표시 안 한 트랙이 모두 -1.
     incident 가 true 인데 marks 가 없어도 모든 트랙이 -1 이다(영상 단위 정답만 meta 에 남는다)
   - 같은 차의 트랙이 끊겼다 다시 잡히면(앞을 큰 차가 가리면 번호가 바뀐다 — test5 38.4초) 같은 구간 · 겹치지 않는 시간 · 같은 자리(가운데 상자끼리 IoU ≥ 0.5)의 트랙에도 같은 역할을 잇는다.
@@ -44,7 +44,11 @@ STATES = {"ok": 0, "moving": 1, "blank": 2}
 SAME_CAR_IOU = 0.5    # 끊긴 트랙을 같은 차로 잇는 문턱 (추적기의 RelinkIouThreshold 와 같은 값)
 MARK_BOX_IOU = 0.5    # 상자로 준 표시가 트랙에 붙는 문턱
 MARK_BOX_IOU_LOOSE = 0.3   # 트랙의 상자가 표시의 가운데를 품을 때의 문턱
-ROLE_ORDER = ("subject", "responder", "unsure")
+ROLE_ORDER = ("subject", "both", "responder", "unsure")   # 한 트랙에 표시가 여럿일 때 이기는 순서
+ROLE_CODE = {"subject": 1, "responder": 2, "both": 3}       # role 칸의 값 (0 = 그 밖)
+INSIDE_IOS = 0.8      # 표시된 트랙의 상자 안에 이만큼 들어앉은 트랙은 '아님'으로 넣지 않는다(모름)
+MARK_STILL_S = 1.0    # 점 표시가 다른 시각의 트랙에 붙으려면 그 트랙이 이만큼은 이어 멈췄어야 한다
+SHEET_WINDOW_S = 1.5  # 번호 그림에 그릴 트랙 — 그 시각 앞뒤 이만큼 안에 잡힌 것(깜빡이는 트랙도 보이게)
 MARK_WINDOW_S = 1.0   # 점을 찍은 시각 앞뒤로 이만큼 안의 관측에서 찾는다 (찍은 시각이 몇 프레임 어긋나도 되게)
 
 
@@ -84,7 +88,7 @@ def mark_point(m: dict, fw: int, fh: int) -> tuple:
 
 def mark_track(obs: dict, frames: list, fw: int, fh: int, m: dict) -> int | None:
     """표시 하나 → 트랙. 점이면 그 시각 언저리에 점을 품은 상자 가운데 가장 작은 트랙, 상자면 그 시각 언저리의 상자와 IoU 가 가장 큰 트랙(≥ MARK_BOX_IOU).
-    상자인데 그 시각에 트랙이 없으면(검출기가 그 순간 놓쳤다) 같은 구간에서 가운데 상자가 그 자리인 트랙 — 서 있는 차는 다른 시각에 잡혔을 수 있다"""
+    그 시각에 트랙이 없으면(검출기가 그 순간 놓쳤다) 같은 구간에서 가운데 상자가 그 자리인 트랙 — 서 있는 차는 다른 시각에 잡혔을 수 있다(점은 MARK_STILL_S 넘게 멈춘 트랙만)"""
     t = m["t"] * 1000
     px, py = mark_point(m, fw, fh)
     box = (m["box"][0] * fw, m["box"][1] * fh, (m["box"][2] - m["box"][0]) * fw, (m["box"][3] - m["box"][1]) * fh) if "box" in m else None
@@ -101,11 +105,19 @@ def mark_track(obs: dict, frames: list, fw: int, fh: int, m: dict) -> int | None
                 best = (v, tid)
         elif x <= px <= x + w and y <= py <= y + h and (best is None or -w * h > best[0]):
             best = (-w * h, tid)
-    if best is None and box:
+    if best is None:   # 그 시각엔 안 잡혔다 — 같은 구간에서 그 자리에 서 있던 트랙(검출이 깜빡이는 먼 차는 30초에 몇 번만 잡힌다)
         seg = min(frames, key=lambda f: abs(f[0] - t))[1]
         for tid, o in obs.items():
-            v = iou(box, median_box(o)) if o[0][7] == seg else 0
-            if v >= MARK_BOX_IOU and (best is None or v > best[0]):
+            if o[0][7] != seg:
+                continue
+            mb = median_box(o)
+            if box:
+                v = iou(box, mb)
+                ok = v >= MARK_BOX_IOU
+            else:
+                v = -mb[2] * mb[3]
+                ok = mb[0] <= px <= mb[0] + mb[2] and mb[1] <= py <= mb[1] + mb[3] and longest_run_s(o) >= MARK_STILL_S
+            if ok and (best is None or v > best[0]):
                 best = (v, tid)
     return best[1] if best else None
 
@@ -187,6 +199,16 @@ def make(a) -> None:
     for m in missed:
         px, py = mark_point(m, fw, fh)
         shadow |= {tid for tid, o in obs.items() if any(r[1] <= px <= r[1] + r[3] and r[2] <= py <= r[2] + r[4] for r in o)}
+    # · 표시된 트랙의 상자 안에 거의 다 들어앉은 트랙(같은 차의 조각 — 구난차 상자 안에 따로 잡힌 실린 차, 차 옆에 붙어 선 사람)
+    for tid, role in marked.items():
+        if role not in ROLE_CODE:
+            continue
+        ax, ay, aw, ah = median_box(obs[tid])
+        for other, o in obs.items():
+            bx, by, bw, bh = median_box(o)
+            ix = max(0.0, min(ax + aw, bx + bw) - max(ax, bx)) * max(0.0, min(ay + ah, by + bh) - max(ay, by))
+            if other not in marked and o[0][7] == obs[tid][0][7] and bw * bh > 0 and ix / (bw * bh) >= INSIDE_IOS:
+                shadow.add(other)
     if label_doc and label_doc.get("incident"):
         shadow |= {tid for tid, o in obs.items() if majority([r[6] for r in o]) == "responder"}
     rest_unknown = label_doc is None or (label_doc.get("incident") and not label_doc.get("marks")) or label_doc.get("unmarked") == "unknown"
@@ -211,11 +233,11 @@ def make(a) -> None:
         cols["last_s"].append((o[-1][0] - t0) / 1000)
         cols["stat_s"].append(longest_run_s(o))
         role = marked.get(tid)
-        cols["role"].append(ROLE_ORDER.index(role) + 1 if role in ("subject", "responder") else 0)
-        cols["label"].append(1 if role in ("subject", "responder") else -1 if role == "unsure" or rest_unknown or tid in shadow else 0)
+        cols["role"].append(ROLE_CODE.get(role, 0))
+        cols["label"].append(1 if role in ROLE_CODE else -1 if role == "unsure" or rest_unknown or tid in shadow else 0)
 
     meta = {"video": head["video"], "fw": fw, "fh": fh, "fps": head["fps"], "from_ms": t0, "step_s": a.step, "min_sec": a.min_sec, "classes": CLASSES,
-            "roles": ["", "subject", "responder"], "clip_incident": None if label_doc is None else bool(label_doc.get("incident")), "clip_type": (label_doc or {}).get("type"),
+            "roles": ["", "subject", "responder", "both"], "clip_incident": None if label_doc is None else bool(label_doc.get("incident")), "clip_type": (label_doc or {}).get("type"),
             "marks": len((label_doc or {}).get("marks", [])), "marks_missed": missed, "linked_tracks": sorted(linked), "zones": read_zones(a.roi) if a.roi else []}
     out = a.out or a.tracks.with_suffix(".npz")
     np.savez_compressed(out, traj=traj, grid_s=((grid - t0) / 1000).astype(np.float32), grid_state=grid_state,
@@ -223,7 +245,7 @@ def make(a) -> None:
                         hits=np.array(cols["hits"], np.int32), first_s=np.array(cols["first_s"], np.float32), last_s=np.array(cols["last_s"], np.float32),
                         stat_s=np.array(cols["stat_s"], np.float32), label=np.array(cols["label"], np.int8), role=np.array(cols["role"], np.int8), meta=json.dumps(meta, ensure_ascii=False))
     print(f"{out.name}: 트랙 {N}개(전체 {len(obs)}개 중 {a.min_sec}초 이상) × {T}칸({a.step}초 간격) · 구역 {len(meta['zones'])}개 · "
-          f"정답 {'없음' if label_doc is None else f'돌발 {sum(c == 1 for c in cols['label'])}(문제 차량 {cols['role'].count(1)} · 출동 차량 {cols['role'].count(2)}) · 아님 {sum(c == 0 for c in cols['label'])} · 모름 {sum(c == -1 for c in cols['label'])}'}"
+          f"정답 {'없음' if label_doc is None else f'돌발 {sum(c == 1 for c in cols['label'])}(문제 차량 {cols['role'].count(1)} · 출동 차량 {cols['role'].count(2)}{f' · 둘이 한 상자 {n3}' if (n3 := cols['role'].count(3)) else ''}) · 아님 {sum(c == 0 for c in cols['label'])} · 모름 {sum(c == -1 for c in cols['label'])}'}"
           + (f" · 끊긴 트랙 {len(linked)}개 이음" if linked else "") + (f" · **못 맞춘 점 {len(missed)}개**" if missed else ""))
 
 
@@ -240,7 +262,7 @@ def show(a) -> None:
     for i in order[:a.top]:
         seen = np.flatnonzero(traj[i, :, 0])
         p0, p1 = (traj[i, seen[0], 1:3], traj[i, seen[-1], 1:3]) if len(seen) else ((0, 0), (0, 0))
-        print(f"  #{z['track_id'][i]:<4} {z['seg'][i]:>2}  {meta['classes'][z['cls'][i]]:<10} {z['first_s'][i]:6.1f}~{z['last_s'][i]:<6.1f} {z['hits'][i]:5d} {z['stat_s'][i]:8.1f} {z['label'][i]:>4}{' 문제' if role[i] == 1 else ' 출동' if role[i] == 2 else '     '}  "
+        print(f"  #{z['track_id'][i]:<4} {z['seg'][i]:>2}  {meta['classes'][z['cls'][i]]:<10} {z['first_s'][i]:6.1f}~{z['last_s'][i]:<6.1f} {z['hits'][i]:5d} {z['stat_s'][i]:8.1f} {z['label'][i]:>4}{('     ', ' 문제', ' 출동', ' 둘다')[role[i]]}  "
               f"({p0[0]:.3f}, {p0[1]:.3f}) → ({p1[0]:.3f}, {p1[1]:.3f})  {len(seen)}")
 
 
@@ -254,7 +276,7 @@ def sheet(a) -> None:
     d, font = ImageDraw.Draw(img), ImageFont.load_default(size=11 * k + 4)
     t, rows = a.t * 1000, []
     for tid, o in sorted(obs.items()):
-        near = [r for r in o if abs(r[0] - t) <= 250]
+        near = o if a.whole else [r for r in o if abs(r[0] - t) <= SHEET_WINDOW_S * 1000]   # --whole: 그 시각에 안 보인 트랙도(가장 가까운 때의 상자로)
         stat = longest_run_s(o)
         if not near or stat < a.min_stat:
             continue
@@ -300,6 +322,7 @@ def main() -> None:
     h.add_argument("frame", type=Path)
     h.add_argument("--t", type=float, required=True)
     h.add_argument("--min-stat", type=float, default=3.0, help="이만큼(초) 이상 이어 멈춘 트랙만 그린다")
+    h.add_argument("--whole", action="store_true", help="그 시각 앞뒤가 아니라 영상 어디서든 멈춘 트랙을 다 그린다(화면이 고정된 영상)")
     h.add_argument("--out", type=Path)
     a = ap.parse_args()
     {"make": make, "show": show, "sheet": sheet}[a.cmd](a)
