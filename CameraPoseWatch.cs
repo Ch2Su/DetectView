@@ -165,6 +165,7 @@ namespace DetectView
         private readonly List<int> _standSpreads = [];  // 서 있는(제자리) 맞춤이 퍼진 칸 수(8×6) — 그 장면에서 '화면에 퍼짐'의 기준
         private int _level;                              // 평소 수준 — 다시 시작한 직후(앞 확인이 없을 때)에도 무너짐을 잰다. Start·Stop 으로 지우지 않는다(SetLevel)
         private bool _levelTrusted;                      // 평소 수준을 처음 화면과 SIFT 로 확인했다(또는 확인된 수준을 넘겨받았다) — 아니면 글자만 맞은 '제자리'가 평소일 수 있다
+        private bool _levelPending;                      // 평소 수준을 다시 모으는 중 — 인라이어가 몇 배로 뛰었거나(JumpRatio) 움직인 뒤 새 화면에서 이어 갈 때. _level 은 아직 앞 수준이다
         private int _peakTrusted;                        // 확인된 평소 수준 가운데 가장 큰 것(넘겨받은 것 포함) — 연기가 걷혔나를 잴 바탕(ClearRatio)
         private double _nextSceneCheckMs;                // 글자를 뺀 장면이 옮겨졌다고 처음 화면과 견줄 수 있는 다음 시각 (SceneCheckGapMs)
         private double _nextMs;
@@ -210,9 +211,11 @@ namespace DetectView
         /// <summary>지금 비교 기준의 자세 — 뷰 기준 화면 → 비교 기준 호모그래피 (복사본). 서 있는 화면을 보조 기준으로 더할 때 함께 넘긴다</summary>
         public double[] KeyPose => (double[])_keyPose.Clone();
 
-        /// <summary>평소 수준과 그것을 믿을 수 있는지 (ViewSession 이 뷰마다 기억했다 그 뷰로 돌아오면 넘겨준다)</summary>
+        /// <summary>평소 수준과 그것을 믿을 수 있는지 (ViewSession 이 뷰마다 기억했다 그 뷰로 돌아오면 넘겨준다).
+        /// 다시 모으는 중(_levelPending)엔 믿을 수 있다고 하지 않는다 — 확인(Trust)은 새 수준을 두고 한 것인데 _level 은 세 번 모을 때까지 앞 수준(글자만 맞은 '제자리'였을 수 있다)이라,
+        /// 그 2초 안에 시크·전환이 오면 ViewSession 이 낮은 수준을 '확인된 것'으로 기억해 다음 방문의 첫 확인이 글자만 맞아도 서 있다고 봤다(2026-12-12 리뷰 — 실패 재현은 못 만듦)</summary>
         public int Level => _level;
-        public bool LevelTrusted => _levelTrusted && _level > 0;
+        public bool LevelTrusted => _levelTrusted && !_levelPending && _level > 0;
 
         /// <summary>
         /// 다음 지켜보기의 평소 수준을 정한다(Start 전에) — 같은 뷰로 돌아오면 그 뷰에서 확인한 수준을, 처음 보는 뷰면 0(모름). 다른 뷰의 수준을 이어 쓰면 무늬가 다른 화면에서
@@ -222,6 +225,7 @@ namespace DetectView
         {
             _level = Math.Max(0, level);
             _levelTrusted = trusted && _level > 0;
+            _levelPending = false;
             _peakTrusted = _levelTrusted ? _level : 0;
         }
 
@@ -231,6 +235,7 @@ namespace DetectView
             if (_lastSeed <= 0) return;
             _level = _lastSeed;
             _levelTrusted = false;
+            _levelPending = false;
         }
 
         /// <summary>마지막 잰 Moved 의 움직이기 전 화면(가로 480 흑백)을 넘긴다 — 받은 쪽이 해제한다. 없으면 null</summary>
@@ -345,6 +350,7 @@ namespace DetectView
                 if (_history.Count >= 2 && a.Inliers > _o.JumpRatio * baseline)
                 {
                     _history.Clear();   // 늘어난 쪽이 진짜 평소 수준 — 지금부터 다시 모은다
+                    _levelPending = true;   // 그동안 _level 은 앞(글자만 맞았을 수 있는) 수준 — 아래 Trust 뒤에도 LevelTrusted 로 내보내지 않는다
                     _verifyWhenClear = false;   // 이 확인이 연기가 걷힌 뒤의 확인도 맡는다
                     var (moved, conclusive) = CheckAnchor(frame, probe, ms, ref taken, $"인라이어가 평소 {baseline} → {a.Inliers} 로 늘어 처음 화면과 견줌");
                     if (moved is { } m1) return m1;
@@ -541,6 +547,7 @@ namespace DetectView
             DisposeMoving();
             Rekey(frame, probe, pose, ms, ref taken);
             _history.Clear();
+            _levelPending = true;   // _level 은 움직이기 전 화면의 수준 — 새 화면에서 세 번 모을 때까지 (앞의 Trust 는 새 화면에서 잡을 수준을 믿는다는 뜻)
             // 새 화면의 평소 수준으로 시작한다 — 비워 두면 첫 확인이 아무 맞춤이나 '서 있음'으로 받아, 바로 이어진 움직임에서 글자만 맞은 수준이 평소가 됐다
             if (seed > 0) Remember(seed);
             _nextMs = ms + _o.CheckMs;
@@ -599,6 +606,7 @@ namespace DetectView
             if (_history.Count > _o.BaselineChecks) _history.RemoveAt(0);
             if (_history.Count < 3) return;
             _level = Baseline();
+            _levelPending = false;
             if (_levelTrusted) _peakTrusted = Math.Max(_peakTrusted, _level);
         }
 

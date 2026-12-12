@@ -421,7 +421,7 @@ namespace DetectView
     /// 알고 있는 뷰들 — 새 화면이 어느 뷰인지 알아보고, 처음 보는 화면은 새 뷰로 기억한다 (화면 식별 2b, 2026-11-03).
     /// 기준 화면은 JPEG 로 저장했다 읽은 것에서 서명을 만든다 — 구역 파일에 저장했다 다시 열어도 같은 서명이라 같은 결과가 나온다.
     /// <see cref="Identify"/>(ORB·매처를 쓴다)는 한 스레드(재생 루프)에서만, <see cref="Snapshot"/>·<see cref="Count"/> 는 어느 스레드에서나 부를 수 있다.
-    /// 앱에선 Dispose 하지 않는다 — 소스를 내릴 때 루프가 아직 Identify 중일 수 있어서(네이티브 객체라 가비지 수집이 알아서 해제)
+    /// 앱은 소스를 내릴 때 재생 루프가 끝났으면 Dispose 한다(MainWindow.DisposeViewRegistry). 루프가 아직 돌면 Identify 중일 수 있어 놓지 않고 종료자에 맡긴다
     /// </summary>
     internal sealed class ViewRegistry : IDisposable
     {

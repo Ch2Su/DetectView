@@ -19,9 +19,8 @@
 #       hud-capture-lost → 캡처를 새로 만들어 DXGI 로 이어 감(진단 값 '캡처 재연결' 1), 일시정지·재개로 화면을 바꾸면 다시 만든 캡처가
 #                          새 화면을 줌(F 증가 — 상태·FPS 칸만으로는 화면을 한 장도 못 받는 캡처도 '대기'로 통과한다) (이슈 #1)
 #       hud-detect-fail  → FPS 칸에 '검출 오류 …'(툴팁에 사유) → 풀리면 FPS/대기로 돌아옴 (이슈 #1)
-#   - 환경 변수 DETECTVIEW_TEST_FAULTS: 처음 값을 기억해 두고, 결함 없는 실행은 지운 채, 결함 실행은 그 결함만 둔 채 앱을 띄운 뒤
-#     매번 처음 값으로 되돌린다 (앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이
-#     결함 없는 실행에 섞이면 안 된다)
+#   - 결함은 Start-DetectView -Faults 로 건다(Common.ps1 — 환경 변수 DETECTVIEW_TEST_FAULTS 를 띄우는 순간만 바꾸고 되돌리며, 결함 없는 실행은 지운 채 띄운다.
+#     앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이 결함 없는 실행에 섞이면 안 된다)
 #   - 박스가 0개이던 상태에서 '박스 지움'을 보는 검사는 실패할 수 없어 [INFO] 로 보고한다 (HUD 대상 모니터에 검출할 물체가 없을 때 —
 #     hud-detect-fail 은 첫 검출부터 실패하므로 늘 [INFO])
 #   - 캡처가 GDI 로 떨어지면 실패가 아니라 [INFO] 로 사유를 보여 준다 (하이브리드 GPU 모드 등 환경 문제).
@@ -136,18 +135,8 @@ function Close-Dialog($Dlg) {
     $null = $Win32::PostMessageW([IntPtr]$Dlg.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)   # WM_CLOSE
 }
 
-# 결함 주입 환경 변수. 처음 값을 기억해 두고 앱을 띄울 때만 바꾼다 (머리말 참고)
-$OrigFaults = $env:DETECTVIEW_TEST_FAULTS
-function Set-TestFaults([string]$Value) {
-    if ($Value) { $env:DETECTVIEW_TEST_FAULTS = $Value }
-    else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue }
-}
-# 결함을 건 앱 띄우기 ('' = 결함 없이). 띄우고 나면 곧바로 처음 값으로 되돌린다 — 앱은 시작할 때 받은 환경만 본다
-function Start-WithFault([string]$Fault) {
-    Set-TestFaults $Fault
-    try { Start-DetectView $ExeDir }
-    finally { Set-TestFaults $OrigFaults }
-}
+# 결함을 건 앱 띄우기 ('' = 결함 없이) — 환경 변수는 Start-DetectView 가 띄우는 순간만 바꾸고 되돌린다 (머리말 참고)
+function Start-WithFault([string]$Fault) { Start-DetectView $ExeDir -Faults $Fault }
 
 $proc = $null
 try {
@@ -401,6 +390,5 @@ else {
     finally { Stop-DetectView $fp }
 }
 
-Set-TestFaults $OrigFaults   # 띄울 때마다 되돌렸지만, 끝에서 한 번 더 (위에서 예외로 빠져나왔어도 셸 값이 처음과 같게)
 Remove-TestVideos   # 앱은 위에서 모두 껐다
 Complete-Test

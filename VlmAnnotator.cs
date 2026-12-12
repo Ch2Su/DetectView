@@ -363,12 +363,28 @@ namespace DetectView
             catch (JsonException) { return "Ollama 답을 읽지 못함 (/api/tags)"; }
         }
 
+        // 실패(다시 부른 것까지)는 VlmException — 예전엔 상태 코드를 보지 않고 조용히 끝나, 순번을 버리고 다시 부른 것마저 실패해도(메모리 부족 500 등)
+        // 앱이 'Ollama 가 고른 GPU 에 올렸습니다'라고 알렸다(2026-12-12 리뷰)
         public async Task LoadAsync(CancellationToken ct)
         {
-            using (var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false))
-                if (!DropMainGpu(res)) return;
-            using var again = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false);
+            try
+            {
+                using (var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false))
+                {
+                    if (res.IsSuccessStatusCode) return;
+                    if (!DropMainGpu(res)) throw LoadFailed(res);
+                }
+                using var again = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false);
+                if (!again.IsSuccessStatusCode) throw LoadFailed(again);
+            }
+            catch (HttpRequestException ex)
+            {
+                throw new VlmException("Ollama 연결 안 됨", ex);
+            }
         }
+
+        private VlmException LoadFailed(HttpResponseMessage res) =>
+            new(res.StatusCode == HttpStatusCode.NotFound ? $"모델 {Model} 이 없음" : $"Ollama 오류 {(int)res.StatusCode}");
 
         public async Task<VlmObservation> ObserveAsync(byte[] jpeg, CancellationToken ct)
         {

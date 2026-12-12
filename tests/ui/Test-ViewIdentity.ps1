@@ -143,9 +143,10 @@ try {
 
     # 4) C(새 뷰) · B 로 다시(아는 뷰)
     $c = In-Range $s 22600 24200
-    Check 'C: 배지 ● 새 뷰 V3 · 구역 없음, 헤더 V3 · 0개' ((Share $c { $_.Badge -eq $NEW3 }) -ge 0.6 -and (Share (In-Range $s 23000 25900) { $_.Header -eq 'V3 · 0개' }) -ge 0.9) "배지 표본 $($c.Count)개 · 헤더 $(@((In-Range $s 23000 25900) | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
+    # 표본 수도 본다(B·A 와 같게) — 표본이 한두 개면 비율 검사가 우연히 맞는다(2026-12-12 리뷰)
+    Check 'C: 배지 ● 새 뷰 V3 · 구역 없음, 헤더 V3 · 0개' ($c.Count -ge 5 -and (Share $c { $_.Badge -eq $NEW3 }) -ge 0.6 -and (Share (In-Range $s 23000 25900) { $_.Header -eq 'V3 · 0개' }) -ge 0.9) "배지 표본 $($c.Count)개 · 헤더 $(@((In-Range $s 23000 25900) | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
     $b2 = In-Range $s 26600 28200
-    Check 'B 로 다시: 배지 ● 뷰 V2 · 아는 화면, 헤더 V2 · 0개' ((Share $b2 { $_.Badge -eq $KNOWN2 }) -ge 0.6 -and (Share (In-Range $s 27000 29600) { $_.Header -eq 'V2 · 0개' }) -ge 0.9) "배지 표본 $($b2.Count)개 · 헤더 $(@((In-Range $s 27000 29600) | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
+    Check 'B 로 다시: 배지 ● 뷰 V2 · 아는 화면, 헤더 V2 · 0개' ($b2.Count -ge 5 -and (Share $b2 { $_.Badge -eq $KNOWN2 }) -ge 0.6 -and (Share (In-Range $s 27000 29600) { $_.Header -eq 'V2 · 0개' }) -ge 0.9) "배지 표본 $($b2.Count)개 · 헤더 $(@((In-Range $s 27000 29600) | Group-Object Header | ForEach-Object { "$($_.Name)×$($_.Count)" }) -join ', ')"
 
     # 5) 로그 — 재생이 끝났으니 [CSV 저장] 으로 읽는다 (목록은 UIA 로 오래된 행이 안 보일 수 있다)
     $null = WaitFor { (NameOf $play) -eq '재생' } 8000

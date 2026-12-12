@@ -27,6 +27,7 @@ $given = @($Video, $PlainVideo)
 if (-not $Video) { $Video = Join-Path $RepoRoot 'publish\test4.mp4' }
 if (-not $PlainVideo) { $PlainVideo = Join-Path $RepoRoot 'publish\test1.mp4' }
 Confirm-TestVideos '구역 진입·나감 이벤트' @($Video, $PlainVideo) $given   # 기본 영상이 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
+$srcVideo = $Video   # 9) 가 새 임시 폴더에 다시 걸 원본 — 예전엔 거기서 publish\test4.mp4 를 박아 써서 -Video 를 무시했다(2026-12-12 리뷰)
 $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 구역 파일·CSV 를 원본 영상 옆이 아니라 거기에 쓰고 지운다 (Common.ps1 New-TestVideo)
 $PlainVideo = New-TestVideo $PlainVideo   # 새 폴더라 구역 파일이 없다 — 이 테스트의 전제
 $roiFile = "$Video.roi.json"
@@ -72,12 +73,13 @@ try {
     Check '펼치면 목록이 보임' $ok "헤더='$(NameOf $toggle)'"
     $list = ById $root 'EventList'
     $items = Get-LogItems $list
-    # 처음 1초 안에 '이미 안에 있음' 으로 잡힌 트랙 중 도는 구간(10.5초) 전까지 나가지 않은 것 = 멈춰 선 트럭 (같이 잡힌 지나가던 차는 곧 나간다)
+    # 처음 1초 안에 '이미 안에 있음' 으로 잡힌 트랙 중 아직 나가지 않은 것 = 멈춰 선 트럭 (같이 잡힌 지나가던 차는 곧 나간다).
+    # 도는 구간(10.5초)까지 남는지는 그 구간을 지난 뒤의 CSV 로 5)에서 본다 — 여기는 3초까지의 기록뿐이다
     # 차량 8종 — 로그 라벨은 그 순간의 클래스라 같은 트럭이 다른 차량 클래스로 잡힐 수 있다 (Test-Incident 머리말 4)
     $initial = @($items | Where-Object { $_.Name -match '^\d\d:\d\d\.\d (CAR|TRUCK|BUS|MOTORCYCLE|SCOOTER|BICYCLE|PICKUP|RESPONDER) #(\d+) Z1 차로 이미 안에 있음$' -and $_.Ms -le 1000 })
     $stays = @($initial | Where-Object { $id = [regex]::Match($_.Name, '#(\d+)').Groups[1].Value; @($items | Where-Object { $_.Name -match "#$id Z1 차로 나감" -and $_.Ms -lt 10500 }).Count -eq 0 })
     Check '구역이 있는 뷰(V1)엔 헤더에 0건 까닭이 없음' ($null -eq (ById $root 'Txt_EventHint')) ''
-    Check '멈춘 트럭이 Z1 차로 이미 안에 있음으로 기록되고 도는 구간까지 나가지 않음' ($initial.Count -ge 1 -and $stays.Count -ge 1) "처음 1초 안 '이미 안에 있음' $($initial.Count)건, 그중 남은 것 $($stays.Count)건: $((($items | Select-Object -Last 4).Name) -join ' | ')"
+    Check '멈춘 트럭이 Z1 차로 이미 안에 있음으로 기록되고 (3초까지) 나가지 않음' ($initial.Count -ge 1 -and $stays.Count -ge 1) "처음 1초 안 '이미 안에 있음' $($initial.Count)건, 그중 남은 것 $($stays.Count)건: $((($items | Select-Object -Last 4).Name) -join ' | ')"
 
     # 3) 도는 구간을 지나면 표시가 남고 그 뒤 이벤트는 없다
     $null = WaitFor { $range.Current.Value -ge 13500 } 15000
@@ -100,8 +102,14 @@ try {
     $lines = if ($ok) { @(Get-Content $csvFile -Encoding utf8) } else { @() }
     $ok2 = WaitFor { (NameOf $status) -like '이벤트 저장:*' } 3000
     Check 'CSV 저장: 영상 옆 events.csv, 헤더와 행 수' ($ok -and $lines.Count -ge 2 -and $lines[0] -eq 'ms,time,event,track,label,zone,zone_kind,dwell_ms,note,vlm,vlm_cues,vlm_desc' -and $lines.Count -eq $items.Count + 1) "줄 $($lines.Count) (항목 $($items.Count) + 헤더) · $((Split-Path $csvFile -Leaf))"
+    # 멈춘 트럭은 도는 구간(10.5초)까지 Z1 을 나가지 않는다 — 13.5초까지의 기록(CSV)으로 본다. 예전엔 3초 시점의 목록으로만 봐서 늘 맞았다(2026-12-12 리뷰).
+    # 앞 여섯 칸(ms,time,event,track,label,zone)엔 쉼표가 없다 — 뒤 칸(note · vlm_desc)은 따옴표 안에 쉼표가 있을 수 있어 앞만 쓴다
+    $rows = @($lines | Select-Object -Skip 1 | ForEach-Object { $f = $_.Split(','); [pscustomobject]@{ Ms = [double]$f[0]; Event = $f[2]; Track = $f[3]; Zone = $f[5] } })
+    $initIds = @($rows | Where-Object { $_.Event -eq 'initial' -and $_.Zone -eq 'Z1' -and $_.Ms -le 1000 } | ForEach-Object Track)
+    $stayIds = @($initIds | Where-Object { $id = $_; @($rows | Where-Object { $_.Track -eq $id -and $_.Event -in 'exit', 'lost' -and $_.Ms -lt 10500 }).Count -eq 0 })
+    Check 'CSV: 멈춘 트럭은 도는 구간(10.5초)까지 Z1 을 나가지 않음' ($stayIds.Count -ge 1) "처음 1초의 initial 트랙 [$($initIds -join ', ')] · 10.5초까지 남은 트랙 [$($stayIds -join ', ')]"
     Check 'CSV 내용: initial 행(Z1 · lane)과 view_changed 행' (@($lines | Where-Object { $_ -match '^\d+,[\d:.]+,initial,\d+,(car|truck|bus|motorcycle|scooter|bicycle|pickup|responder),Z1,lane,' }).Count -ge 1 -and @($lines | Where-Object { $_ -match ',view_changed,' }).Count -eq 1) "initial $(@($lines | Where-Object { $_ -match ',initial,' }).Count)행 · view_changed $(@($lines | Where-Object { $_ -match ',view_changed,' }).Count)행"
-    Check '저장 뒤 상태바 문구' ($ok2 -and (NameOf $status) -match "^이벤트 저장: test4\.mp4\.events\.csv \(${expect}건\)$") "상태='$(NameOf $status)'"
+    Check '저장 뒤 상태바 문구' ($ok2 -and (NameOf $status) -match "^이벤트 저장: $([regex]::Escape((Split-Path $csvFile -Leaf))) \(${expect}건\)$") "상태='$(NameOf $status)'"
 
     # 6) 시크하면 감지가 다시 시작한다 (멈췄던 것도 풀림)
     $before = (Get-LogItems $list).Count
@@ -125,7 +133,7 @@ try {
     $null = WaitFor { (NameOf $status) -eq '정지됨' } 5000
     Check '정지: 이벤트 패널이 사라짐' ($null -eq (ById $root 'Btn_EventToggle')) ''
     Open-VideoFile $root $PlainVideo
-    $ok = WaitFor { (NameOf $status) -like '파일:test1*' -or (NameOf $status) -eq '파일: test1.mp4' } 10000
+    $ok = WaitFor { (NameOf $status) -eq "파일: $(Split-Path $PlainVideo -Leaf)" } 10000
     $toggle = ById $root 'Btn_EventToggle'
     $null = WaitFor { $range.Current.Value -ge 4000 } 15000
     Check '구역 없는 영상: 4초 재생해도 이벤트 0건' ($ok -and (Header-Count $toggle) -eq 0 -and -not $save.Current.IsEnabled) "상태='$(NameOf $status)' 헤더='$(NameOf $toggle)'"
@@ -142,13 +150,10 @@ try {
     if ($ExeDir -like '*\bin\Debug\*') {
         Stop-DetectView $proc
         $proc = $null
-        $capVideo = New-TestVideo (Join-Path $RepoRoot 'publish\test4.mp4')
+        $capVideo = New-TestVideo $srcVideo
         Copy-Item -LiteralPath $roiFile -Destination "$capVideo.roi.json"   # 위와 같은 차로 구역
         $capCsv = "$capVideo.events.csv"
-        $origFaults = $env:DETECTVIEW_TEST_FAULTS
-        $env:DETECTVIEW_TEST_FAULTS = 'event-rows-2'   # 앱은 띄울 때만 읽는다 — 띄운 뒤 곧바로 되돌린다
-        try { $proc = Start-DetectView $ExeDir }
-        finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+        $proc = Start-DetectView $ExeDir -Faults 'event-rows-2'
         $root = $proc.Root
         $play   = Need $root 'Btn_PlayPause'
         $status = Need $root 'Txt_Status'

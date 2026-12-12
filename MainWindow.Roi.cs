@@ -44,7 +44,7 @@ namespace DetectView
         private bool _roiSyncing;                      // 목록·콤보를 코드로 맞추는 중 (SelectionChanged 가 되돌아오지 않게)
 
         // 알고 있는 뷰들 (화면 식별 2b — ViewIdentity.cs). 영상(파일)을 열 때 구역 파일의 뷰 목록으로 만들고 재생 루프가 식별·등록한다.
-        // 소스를 내릴 때 Dispose 하지 않는다 — 루프가 아직 Identify 중일 수 있고 네이티브 객체는 가비지 수집이 해제한다
+        // 소스를 내릴 때 재생 루프가 끝났으면 놓는다(DisposeViewRegistry — ClearRoi · OnClosed). 루프가 아직 돌면 Identify 중일 수 있어 종료자에 맡긴다
         private ViewRegistry? _viewRegistry;
         private int _shownViewId;                      // 지금 화면이 어느 뷰인지 (UI 가 알고 있는 값 — 루프가 프레임과 함께 알려 준다. 0 = 모름)
 

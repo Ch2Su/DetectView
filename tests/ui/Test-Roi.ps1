@@ -227,7 +227,7 @@ try {
     $ok = WaitFor { (NameOf $status) -like '구역 파일을 읽지 못했습니다*' } 10000
     $null = WaitFor { (NameOf $zcount) -eq 'V1 · 0개' } 5000
     Check '깨진 구역 파일: 상태바에 사유, 빈 구역으로 시작' ($ok -and (Get-ZoneNames $list).Count -eq 0 -and (NameOf $zcount) -eq 'V1 · 0개') "상태='$(NameOf $status)' 목록 $((Get-ZoneNames $list).Count)개"
-    Check '옛 파일은 .bad 로 복사해 둠' ((Test-Path "$roiFile.bad") -and (Get-Content -Raw "$roiFile.bad").Contains('깨진')) ''
+    Check '옛 파일은 .bad 로 복사해 둠' ((Test-Path "$roiFile.bad") -and (Get-Content -Raw -Encoding utf8 "$roiFile.bad").Contains('깨진')) ''
 
     # 8b) 형식은 맞는데 뷰의 기준 화면(ref)이 그림이 아닌 파일 (2026-11-25) — 예전엔 그대로 읽어 그 뷰가 영영 안 맞았다(구역이 주인 없이 남음). 깨진 파일과 같이 다룬다
     Click $stop

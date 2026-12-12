@@ -7,10 +7,19 @@
 #   3) 다시 재생 → 결함이 풀려(12번 뒤) 5초 구간부터 이어 분석한다: 슬라이더 5~7.5초, 상태바 '파일: …'
 #   4) file-detect-step(앱을 새로 띄움): 멈춘 채 9.5초로 옮긴 한 장의 검출이 실패 → 그 위치의 프레임을 박스 없이 보이고(검출 수 칸 '검출 실패') 상태바에 위치·사유,
 #      [정밀 분석]은 그 프레임(9초대 — 결과 시각은 0.1초까지, 2026-12-01)을 분석한다 (2026-11-28 GPT-6.2 Astra 리뷰 2번 — 예전엔 그 한 장을 건너뛰어 화면·SAHI 대상은 옮기기 전 프레임, 시각 표시만 새 위치였다).
-#      다음에 옮긴 한 장이 검출되면 상태바 알림은 걷힌다
+#      다음에 옮긴 한 장이 검출되면 검출 수 칸이 되돌아온다(상태바는 그사이 [정밀 분석]이 덮어 여기선 보지 않는다 — 5)
 #   5) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 유고 후보가 떠 있는 첫 화면(V1)에서 멈추고 카메라가 돈 뒤의 화면(15초)으로 옮긴 한 장의 검출이 실패해도
 #      그 화면의 뷰로 바뀌고(V1 의 구역 Z1·편집이 남지 않는다) 유고 후보는 '관찰 끊김 (시크)'로 끝난다 (2026-12-01 리뷰 1번 — 예전엔 'V1 · 1개'·'⚠ 유고 후보 1'·구역 편집이 그대로 남아
-#      새 화면을 보며 그린 구역이 V1 에 저장될 수 있었다)
+#      새 화면을 보며 그린 구역이 V1 에 저장될 수 있었다). 다음에 옮긴 한 장(16초)이 검출되면 실패 알림이 걷혀 상태바·툴팁이 앞 문구로 돌아온다(ClearFrameFailNote —
+#      2026-12-12 리뷰: 예전 검사는 4)에서 [정밀 분석]이 상태바를 먼저 덮어 이 길을 한 번도 지나지 않았다)
+#   6) file-detect-stuck(앱을 새로 띄움): 5초 넘으면 검출이 늘 실패(장치를 잃은 것처럼 — 한 장 보기도)
+#      가) 5초 전에 멈추고 실패하는 자리(5.3 · 5.6 … 8.0초)로 한 장씩 10번 옮긴다 → 장마다 그 위치의 실패 알림, '분석 중단'으로 바뀌어 첫 자리로 되돌아가지 않는다
+#          (2026-12-12 리뷰 — 예전엔 실패한 한 장도 재생 중 실패처럼 연속 실패로 세어, 10번째에 분석을 멈추고 첫 실패 자리로 되돌렸다)
+#      나) 다시 재생 → 10번 이어서 실패해 분석 중단
+#      다) [화면 HUD]로 바꾸고 일시정지·재개 → 상태바에 옛 파일의 문구가 되살아나지 않는다 (2026-12-12 리뷰 — 예전엔 '분석 중단' 깃발이 소스를 바꿔도 남아
+#          HUD·카메라를 재개하면 상태바가 멈추기 전 파일의 문구로 덮이고 툴팁이 지워졌다)
+#   7) close-log(앱을 새로 띄움): 재생 중에 창을 닫으면(테스트의 다른 곳처럼 프로세스를 죽이지 않고 창 닫기로) 정리(OnClosed)가 끝까지 돌고 끝난다 — 종료 코드 77
+#      (2026-12-12 리뷰 — 예전엔 WPF 가 마지막 창이 닫힐 때 종료를 먼저 걸어, 정리가 재생 루프를 기다리는 사이 프로세스가 끝나 VLM 모델 내리기 등이 돌지 않았다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -33,11 +42,8 @@ $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 원본 영�
 $name = Split-Path $Video -Leaf
 
 $proc = $null
-$origFaults = $env:DETECTVIEW_TEST_FAULTS
 try {
-    $env:DETECTVIEW_TEST_FAULTS = 'file-detect-once,file-detect-fail'   # 앱은 띄울 때만 읽는다 — 띄운 뒤 곧바로 되돌린다
-    try { $proc = Start-DetectView $ExeDir }
-    finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+    $proc = Start-DetectView $ExeDir -Faults 'file-detect-once,file-detect-fail'   # 환경 변수는 띄우는 순간만 바꾼다 (Common.ps1)
     $root = $proc.Root
     $status = Need $root 'Txt_Status'
     $play = Need $root 'Btn_PlayPause'
@@ -76,9 +82,7 @@ try {
     # 4) 멈춘 채 옮긴 한 장의 검출 실패 — 결함이 다른 앱을 새로 띄운다
     Stop-DetectView $proc
     $proc = $null
-    $env:DETECTVIEW_TEST_FAULTS = 'file-detect-step'
-    try { $proc = Start-DetectView $ExeDir }
-    finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+    $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
     $root = $proc.Root
     $status = Need $root 'Txt_Status'
     $play = Need $root 'Btn_PlayPause'
@@ -115,9 +119,7 @@ try {
         # Test-Incident 와 같은 차로 구역 — 0~10.5초에 멈춘 덤프트럭이 약 5.2초에 유고 후보, 10.5초에 카메라가 돌아 15초는 다른 화면
         '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
             Set-Content -Encoding utf8 "$incVideo.roi.json"
-        $env:DETECTVIEW_TEST_FAULTS = 'file-detect-step'
-        try { $proc = Start-DetectView $ExeDir }
-        finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+        $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
         $root = $proc.Root
         $status = Need $root 'Txt_Status'
         $play = Need $root 'Btn_PlayPause'
@@ -148,7 +150,79 @@ try {
         $ind = ById $root 'Txt_EventIncident'
         Check '유고 후보는 시크로 끝남 (헤더 표시 사라짐 · 관찰 끊김 (시크) 행)' ($null -eq $ind -and @($rows | Where-Object { $_ -like '*관찰 끊김 (시크)*' }).Count -eq 1) `
             "표시 '$(if ($ind) { NameOf $ind })' · 유고 행: $(@($rows | Where-Object { $_ -like '*유고*' }) -join ' | ')"
+        # 다음에 옮긴 한 장(결함은 한 번뿐)이 검출되면 실패 알림이 걷혀 상태바·툴팁이 앞 문구로 돌아온다 (ClearFrameFailNote)
+        $incName = Split-Path $incVideo -Leaf
+        $range.SetValue(16000)
+        $ok = WaitFor { (NameOf $count) -match '^검출 \d+$' -and (NameOf $status) -eq "파일: $incName" } 5000
+        $tip = $status.Current.HelpText
+        Check '다음 한 장이 검출되면 실패 알림이 걷힘 (상태바 · 툴팁)' ($ok -and [string]::IsNullOrEmpty($tip)) `
+            "상태='$(NameOf $status)' · 툴팁='$tip' · $(NameOf $count) · 위치 $([int]$range.Current.Value) ms"
     }
+
+    # 6) 검출이 늘 실패할 때(장치를 잃은 것처럼) — 멈춘 채 옮긴 한 장 · 분석 중단 뒤 소스 바꾸기
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-detect-stuck'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $count = Need $root 'Txt_DetectionCount'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $null = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 1000 } 10000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    $pausedAt = [int]$range.Current.Value
+    # 가) 실패하는 자리로 한 장씩 10번 — 장마다 새 위치의 알림이 뜰 때까지 기다린다(한꺼번에 옮기면 루프가 마지막 것만 보인다).
+    #     알림의 시각은 그 프레임의 PTS 를 0.1초에서 버린 것이라 옮긴 값보다 0.1초 작게 찍힐 수 있다(7.4초 → '00:07.3') — 글자가 바뀌었는지만 본다
+    $stepsOk = $pausedAt -lt 4500
+    $miss = ''
+    $prev = NameOf $status
+    for ($i = 1; $i -le 10 -and $stepsOk; $i++) {
+        $ms = 5000 + 300 * $i
+        $range.SetValue($ms)
+        if (WaitFor { $s = NameOf $status; $s -ne $prev -and $s -like '00:0?.? 프레임을 검출하지 못해 박스 없이 보입니다*' } 5000) { $prev = NameOf $status }
+        else { $stepsOk = $false; $miss = " · $i 번째($ms ms)에서 상태='$(NameOf $status)'" }
+    }
+    Start-Sleep -Milliseconds 800
+    $st = NameOf $status
+    Check '6) 멈춘 채 실패한 한 장을 10번 옮겨도 장마다 그 위치를 알리고 분석 중단으로 바뀌지 않음' `
+        ($stepsOk -and $st -like '00:0[78].? 프레임을 검출하지 못해*' -and [Math]::Abs($range.Current.Value - 8000) -le 50 -and (NameOf $count) -eq '검출 실패') `
+        ("멈춘 곳 $pausedAt ms · 마지막 상태='$st' · 위치 {0:N0} ms · {1}$miss" -f $range.Current.Value, (NameOf $count))
+    # 나) 다시 재생 — 재생 중 프레임은 10번 이어서 실패하면 멈춘다
+    Click $play
+    $ok = WaitFor { (NameOf $status) -like '분석 중단*' } 8000
+    Check '6) 다시 재생 → 이어서 실패해 분석 중단' ($ok -and (NameOf $status) -like '분석 중단 — 00:08.* 부터 검출이 계속 실패했습니다: 시험용 결함: 검출이 계속 실패 (*' -and (NameOf $play) -eq '재생') `
+        "상태='$(NameOf $status)' · 버튼 $(NameOf $play)"
+    # 다) HUD 로 바꾸고 일시정지·재개 — 파일의 '분석 중단' 이 되살아나지 않는다
+    Click (Need $root 'Btn_Screen')
+    $ok = WaitFor { (NameOf $status) -like '*캡처 *' } 10000
+    $hudSt = NameOf $status
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '일시정지' } 3000
+    Start-Sleep -Milliseconds 500
+    $st = NameOf $status
+    Check '6) 분석 중단 뒤 HUD 로 바꿔 일시정지·재개 → 상태바는 HUD 문구 그대로 (옛 파일 문구 없음)' `
+        ($ok -and $st -like '*캡처 *' -and $st -notlike '*파일:*' -and $st -notlike '*검출하지 못해*' -and $st -notlike '분석 중단*') "HUD 시작 때='$hudSt' · 재개 뒤='$st'"
+
+    # 7) 재생 중에 창 닫기 — 정리가 끝까지 돌았으면 종료 코드 77 (close-log)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'close-log'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $playing = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 1500 } 10000
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $null = $proc.CloseMainWindow()
+    $exited = $proc.WaitForExit(15000)
+    $code = if ($exited) { $proc.ExitCode } else { '(안 끝남)' }
+    Check '7) 재생 중에 창을 닫아도 정리가 끝까지 돌고 끝남 (종료 코드 77)' ($playing -and $exited -and $code -eq 77) `
+        "재생 중 닫음=$playing · 종료 코드 $code · $([int]$sw.ElapsedMilliseconds) ms"
+    if ($exited) { $proc = $null }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

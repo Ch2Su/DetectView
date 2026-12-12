@@ -132,7 +132,7 @@ pwsh tests/ui/Run-All.ps1
   | 필요한 영상 | 테스트 |
   |---|---|
   | 없음 | `Test-VfrPlayback`(`tests/ui/media` 의 표본) · `Test-ScreenHud`(마지막 'HUD → 파일 전환' 단계만 `test1`) |
-  | `test1.mp4` | `Test-FilePlayback` · `Test-NpuSwitch` · `Test-FileDetectFault`(마지막 단계만 `test4`) |
+  | `test1.mp4` | `Test-FilePlayback` · `Test-NpuSwitch` · `Test-FileDetectFault`(5단계만 `test4`) |
   | `test4.mp4` | `Test-Tracking` · `Test-Roi` · `Test-Incident` · `Test-VlmAnnotation` · `Test-ViewIdentity`(`test4` 조각을 이어 붙인 합성 영상) |
   | `test1` + `test4` | `Test-ZoneEvents` |
   | `test4` + `test5` | `Test-SceneChange` |

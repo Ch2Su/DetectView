@@ -50,6 +50,7 @@ namespace DetectView
         private bool _updatingSelector; // 코드에서 선택을 바꿀 땐 SelectionChanged 가 전환을 다시 부르지 않게
         private bool _inferenceClosed;  // 창이 닫힘 — 늦게 끝난 준비가 _yolo 를 되살리지 않게 (_yoloLock 안에서 읽고 쓴다)
         private string _gpuName = "GPU";
+        private string _trtGpuName = "GPU";     // TensorRT 가 고른 GPU 의 이름(PrepareTrtYoloAsync — 제목과 같다). DirectML 의 GPU(_gpuName)와 다른 장일 수 있다
 
         /// <summary>짝 모델 확인 결과. Ok 면 Quant(양자화 방식)·NpuModelMd5(캐시 키)가 차 있다</summary>
         private sealed record NpuModelCheck(bool Ok, string Message, string NpuModelPath, string? Quant = null, string? NpuModelMd5 = null);
@@ -118,9 +119,21 @@ namespace DetectView
             }
             ApplyTrtCheck(r.trt, r.trtError ?? (r.trt?.Ok == true ? r.catalogError : null), r.trtState);
             UpdateDeviceUi();
-            if (startDevice == InferenceDevice.Npu) await SwitchToAsync(InferenceDevice.Npu);
-            // 사용자가 확인을 기다리는 사이 이미 장치를 골랐으면(_wantDevice 가 GPU 가 아님 — 콤보는 확인 중에도 열려 있다) 그 선택을 따른다
-            // (콤보 선택은 UpdateDeviceUi 가 _wantDevice 를 따라 맞춘다)
+            if (startDevice == InferenceDevice.Npu)
+            {
+                // 확인에서 이미 못 쓴다고 나왔으면 준비를 다시 돌리지 않고 그 사유를 전환 실패로 보인다 — 예전엔 준비를 그대로 돌려
+                // 짝 확인을 한 번 더 하거나(짝 문제) 실행 공급자가 없다는 사유 대신 준비 도중의 다른 오류로 끝났다(2026-12-12 리뷰).
+                // 조용히 건너뛰지도 않는다 — --npu 로 띄운 사람은 NPU 로 도는 줄 안다
+                if (_npuAvailable == true) await SwitchToAsync(InferenceDevice.Npu);
+                else
+                {
+                    _deviceError = "--npu 로 띄웠지만 NPU 를 쓸 수 없어 GPU 로 돈다";
+                    _deviceErrorOf = InferenceDevice.Npu;   // 툴팁에 NPU 의 사유(_npuInfo)가 붙는다
+                    UpdateDeviceUi();
+                }
+            }
+            // 기본 장치: 쓸 수 있으면 TensorRT. 확인하는 동안 TensorRT·NPU 항목은 막혀 있어(UpdateDeviceUi — _trtAvailable · _npuAvailable 이 아직 null)
+            // 사용자가 고를 수 있는 건 GPU 뿐이고, 그건 지금 장치라 아무 일이 없다 — 아래 조건은 그 밖의 길(전환이 이미 시작됨 등)을 막는 안전망이다
             else if (startDevice == null && _trtAvailable == true && _wantDevice == InferenceDevice.Gpu && _onDevice == InferenceDevice.Gpu && _prepDevice == null)
                 await SwitchToAsync(InferenceDevice.TensorRt);
         }
@@ -310,7 +323,7 @@ namespace DetectView
             string now = _onDevice switch
             {
                 InferenceDevice.Npu => "지금: AMD NPU",
-                InferenceDevice.TensorRt => $"지금: {_gpuName} (TensorRT)",
+                InferenceDevice.TensorRt => $"지금: {_trtGpuName} (TensorRT)",
                 _ => $"지금: {_gpuName}",
             };
             // NPU 를 끝 줄에 둔다 — 장치가 둘이던 때와 같게 (테스트 기록의 '툴팁 끝'이 NPU 줄)

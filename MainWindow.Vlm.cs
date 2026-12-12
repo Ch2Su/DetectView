@@ -110,11 +110,18 @@ namespace DetectView
             CancellationToken token;
             lock (_vlmLock) token = _vlmCallCts.Token;   // 그 사이 끄면 같이 취소된다
             int? announced = (VlmClient as OllamaVlmClient)?.MainGpu;
+            string? failed = null;
             try { await VlmClient.LoadAsync(token); }
-            catch (Exception ex) { Debug.WriteLine($"VLM 모델 올리기 실패: {ex.Message}"); }
-            // 켤 때 알린 GPU 에 못 올려 순번을 버렸으면(OllamaVlmClient.DropMainGpu — Ollama 가 그 순번을 못 씀) 상태바의 'VLM 은 GPU n 에'를 바로잡는다
-            if (announced is int g && _vlmOn && !token.IsCancellationRequested && VlmClient is OllamaVlmClient { MainGpu: null })
-                Txt_Status.Text = $"VLM 설명 켜짐 — GPU {g} 에 올리지 못해 Ollama 가 고른 GPU 에 올렸습니다 (앱과 같은 GPU 면 재생이 느려질 수 있음)";
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+            catch (Exception ex) { failed = ex.Message; Debug.WriteLine($"VLM 모델 올리기 실패: {ex.Message}"); }
+            if (!_vlmOn || token.IsCancellationRequested) return;
+            bool dropped = announced is not null && VlmClient is OllamaVlmClient { MainGpu: null };   // 켤 때 알린 순번을 버렸다(OllamaVlmClient.DropMainGpu)
+            // 못 올렸으면 그대로 알린다 — 예전엔 실패를 삼킨 뒤 순번만 보고 'Ollama 가 고른 GPU 에 올렸습니다'라고 했다(2026-12-12 리뷰). 후보마다 다시 부르니 켠 채 둔다
+            if (failed != null)
+                Txt_Status.Text = $"VLM 설명 켜짐 — 모델을 미리 올리지 못했습니다{(dropped ? $" (GPU {announced} 에도, Ollama 가 고른 GPU 에도)" : "")}: {failed} — 후보가 나오면 다시 부릅니다";
+            // 켤 때 알린 GPU 에 못 올려 순번을 버렸으면(Ollama 가 그 순번을 못 씀) 상태바의 'VLM 은 GPU n 에'를 바로잡는다
+            else if (dropped)
+                Txt_Status.Text = $"VLM 설명 켜짐 — GPU {announced} 에 올리지 못해 Ollama 가 고른 GPU 에 올렸습니다 (앱과 같은 GPU 면 재생이 느려질 수 있음)";
         }
 
         private async Task UnloadVlmModelAsync()

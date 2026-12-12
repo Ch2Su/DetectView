@@ -8,7 +8,7 @@
 - 사용자가 RF-DETR(Roboflow — N·S·M·L 은 Apache 2.0, XL·2XL 은 PML 1.0)을 써 보자고 해 세 단계로 봤다: ① 학습 없이 COCO 사전학습 모델을 앱 런타임에서 돌려 노드 배치·속도·결과 일치 →
   ② 같은 데이터셋으로 파인튜닝해 같은 시험 분할에서 비교 → ③ 이길 때만 앱에 넣기
 - **RF-DETR 는 앱에 넣지 않았다.** 2026-11-06 사용자가 두 후보(RF-DETR-S FP16 — 새 추론 경로가 필요하다 · YOLO26m 640×384 — 지금 YOLO 경로 그대로) 중 **YOLO26m 640×384** 를 골랐다
-- 근거: 앱의 소스인 16:9 이미지에선 둘의 AP 가 같고(0.695 · 0.696) 속도도 같으며(9.1 · 9.14 ms), YOLO 쪽은 YoloDotNet · `YoloLetterbox` · NPU 짝을 그대로 쓴다.
+- 근거: 앱의 소스인 16:9 이미지에선 둘의 AP 가 같고(0.695 · 0.694) 속도도 같으며(9.1 · 9.14 ms), YOLO 쪽은 YoloDotNet · `YoloLetterbox` · NPU 짝을 그대로 쓴다.
   RF-DETR-S 의 전체 우위(0.742 대 0.708)는 16:9 가 아닌 이미지에서 나온다
 
 시험 분할 973장(RfDetrBench README 'YOLO 남은 여지' 표 — 파이썬 평가기 `step2/eval_test.py`: ONNX · 앱과 같은 전처리 · pycocotools. `session.Run` 은 DirectML 중앙값, RF-DETR 는 1단계 COCO 모델로 잰 값):

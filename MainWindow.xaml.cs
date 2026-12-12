@@ -25,6 +25,7 @@ namespace DetectView
     ///   MainWindow.Roi.cs       관심 구역 — 왼쪽 패널 '구역' 절 · 구역 파일 · 지금 뷰 (그리기는 RoiLayer.cs, 모델은 Roi.cs)
     ///   MainWindow.Scene.cs     화면 전환 · 뷰 배지
     ///   MainWindow.Events.cs    구역 이벤트·유고 후보 로그 패널 · CSV 저장
+    ///   MainWindow.Replay.cs    유고 후보 장면 다시 보기
     ///   MainWindow.Vlm.cs       유고 후보 행의 VLM 설명 (로컬 Ollama — 질문·호출은 VlmAnnotator.cs, 그림은 VlmCrop.cs)
     /// </summary>
     public partial class MainWindow : Window
@@ -87,6 +88,10 @@ namespace DetectView
             ClearRoi();   // 구역은 열려 있던 영상의 것
             ClearZoneEvents();   // 이벤트 로그도 (남기려면 [CSV 저장])
             ShowSceneBadge(SceneBadgeKind.None);
+            // 내린 소스의 실패 알림 깃발도 — '분석 중단'이 남으면 다음 소스(HUD·카메라)를 재개할 때 상태바가 내린 파일의 문구로 덮이고 툴팁이 지워졌다
+            // (2026-12-12 리뷰, Test-FileDetectFault 6)
+            _analysisStopped = false;
+            _frameFailNote = null;
         }
 
         // 소스 없음 상태로. 정지뿐 아니라 새 소스를 못 열었을 때도 쓴다 — 예전엔 이전 루프를 이미 내린 뒤 열기에 실패하면
@@ -185,7 +190,9 @@ namespace DetectView
 
             // 화면 HUD 는 앱 안에 영상을 그리지 않으므로 안내문을 계속 보여준다
             PlaceholderText.Visibility = (active && !screen) ? Visibility.Collapsed : Visibility.Visible;
-            if (!screen) Txt_Status.ToolTip = null;   // HUD 캡처 안내 툴팁은 HUD 모드에서만
+            // HUD 캡처 안내 툴팁은 HUD 모드에서만. 다만 실패 알림(분석 중단 · 검출하지 못한 한 장)이 아직 상태바에 있으면 그 사유 전문은 둔다 —
+            // 예전엔 VFR 파일의 길이 분석이 끝나며 부른 이 함수가 알림 글자는 둔 채 툴팁만 지웠다(2026-12-12 리뷰)
+            if (!screen && !FailNoteShowing()) Txt_Status.ToolTip = null;
 
             // 지금 소스 버튼을 켜 두고, 상태바 점은 소스가 있으면 초록 (색은 App.xaml)
             Ui.SetIsActive(Btn_LoadVideo, file);
@@ -303,29 +310,50 @@ namespace DetectView
         }
 
         // ---------- 종료 ----------
+        // 닫기가 정해지면 앱 종료를 OnClosed 끝으로 미룬다. 기본(OnLastWindowClose)이면 마지막 창이 닫힐 때 WPF 가 종료를 OnClosed 보다 먼저 걸어 두어,
+        // 재생 중에 닫으면 OnClosed 가 루프를 기다리는(await) 사이 디스패처가 끝나고 그 뒤 정리(VLM 모델 내리기 · 세션 해제 등)가 하나도 돌지 않은 채
+        // 프로세스가 끝났다(2026-12-12 리뷰 — 작은 WPF 재현으로 확인: await 뒤 줄이 찍히지 않는다). 그래서 종료는 OnClosed 의 finally 가 직접 건다
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel && Application.Current is { } app) app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+        }
+
         protected override async void OnClosed(EventArgs e)
         {
-            await StopPlaybackAsync();
-            DisposeCapture();
-            CloseOverlay();
-            DisposeViewRegistry();   // 뷰 등록부의 OpenCV 자원 (TearDownSourceAsync 는 ClearRoi 에서 — 정리 단계는 둘 다에)
-            ShutdownVlm();          // VLM 작업을 끝내고 올린 모델을 내린다 (MainWindow.Vlm.cs — 루프가 멈춘 뒤라 새 일은 없다)
-            _deviceTimer?.Stop();   // NPU 준비 경과 표시 (MainWindow.Npu.cs)
-
-            // SAHI 는 Task.Run 에서 돌고 위 StopPlaybackAsync 가 기다려 주지 않는다. 분석 중에 창을 닫으면
-            // 추론 도중 세션이 해제될 수 있으므로, 추론과 같은 락을 잡아 진행 중인 추론이 끝난 뒤 해제한다
-            // (다음 타일은 _yolo 가 null 이라 예외 → Btn_Sahi_Click 의 catch 가 받는다)
-            lock (_yoloLock)
+            int exitCode = 0;
+            try
             {
-                _yolo?.Dispose();
-                _yolo = null;
-                _inferenceClosed = true;   // 아직 도는 NPU 준비가 끝나도 _yolo 를 되살리지 않는다 (MainWindow.Npu.cs)
-                _letterbox.Dispose();      // 늦게 온 검출은 _yolo 가 null 이라 레터박스 버퍼에 닿기 전에 예외로 끝난다 (YoloLetterbox.Detect)
+                await StopPlaybackAsync();
+                DisposeCapture();
+                CloseOverlay();
+                DisposeViewRegistry();   // 뷰 등록부의 OpenCV 자원 (TearDownSourceAsync 는 ClearRoi 에서 — 정리 단계는 둘 다에)
+                ShutdownVlm();          // VLM 작업을 끝내고 올린 모델을 내린다 (MainWindow.Vlm.cs — 루프가 멈춘 뒤라 새 일은 없다)
+                _deviceTimer?.Stop();   // NPU 준비 경과 표시 (MainWindow.Npu.cs)
+
+                // SAHI 는 Task.Run 에서 돌고 위 StopPlaybackAsync 가 기다려 주지 않는다. 분석 중에 창을 닫으면
+                // 추론 도중 세션이 해제될 수 있으므로, 추론과 같은 락을 잡아 진행 중인 추론이 끝난 뒤 해제한다
+                // (다음 타일은 _yolo 가 null 이라 예외 → Btn_Sahi_Click 의 catch 가 받는다)
+                lock (_yoloLock)
+                {
+                    _yolo?.Dispose();
+                    _yolo = null;
+                    _inferenceClosed = true;   // 아직 도는 NPU 준비가 끝나도 _yolo 를 되살리지 않는다 (MainWindow.Npu.cs)
+                    _letterbox.Dispose();      // 늦게 온 검출은 _yolo 가 null 이라 레터박스 버퍼에 닿기 전에 예외로 끝난다 (YoloLetterbox.Detect)
+                }
+
+                _playSignal.Dispose();
+
+                base.OnClosed(e);
+#if DEBUG
+                exitCode = TestFaults.ClosedExitCode();   // 시험용: 정리가 끝까지 돌았으면 77 (DETECTVIEW_TEST_FAULTS=close-log — Test-FileDetectFault 7)
+#endif
             }
-
-            _playSignal.Dispose();
-
-            base.OnClosed(e);
+            finally
+            {
+                // 정리가 중간에 던져도 앱은 끝낸다 (OnClosing 이 자동 종료를 껐다)
+                Application.Current?.Shutdown(exitCode);
+            }
         }
     }
 }

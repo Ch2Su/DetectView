@@ -51,7 +51,7 @@ namespace DetectView
         /// </summary>
         public const double DefaultMinAreaRatio = 0.5;
 
-        /// <summary>클래스 묶음. 차량 7종은 "vehicle", 나머지는 라벨 그대로.</summary>
+        /// <summary>클래스 묶음. 차량 8종은 "vehicle", 나머지는 라벨 그대로.</summary>
         public static string GroupOf(string label) => VehicleLabels.Contains(label) ? "vehicle" : label;
 
         /// <summary>한 프레임 안의 두 박스가 한 물체의 중복 출력인지.</summary>

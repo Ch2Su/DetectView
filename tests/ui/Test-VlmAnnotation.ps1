@@ -32,19 +32,12 @@ $csvFile = "$Video.events.csv"
     Set-Content -Encoding utf8 $roiFile
 
 $IsDebugBuild = $ExeDir -like '*\bin\Debug\*'
-$OrigFaults = $env:DETECTVIEW_TEST_FAULTS
 $veh = '(CAR|TRUCK|BUS|MOTORCYCLE|SCOOTER|BICYCLE|PICKUP|RESPONDER)'   # 차량 8종 — 로그 라벨은 그 순간의 클래스라 같은 차라도 바뀔 수 있다 (Test-Incident 머리말 4)
 $IncPattern = "^\d\d:\d\d\.\d ⚠ $veh #(\d+) Z1 차로 유고 후보 — 차로 정차 \(높음\)$"
 $FakeStatus = '단서: 출동 차량, 차로 위 사람, 앞에 선 차 — 시험용 가짜 VLM 답 — 그림 512×512'
 
-# 결함(가짜 VLM)을 건 채 앱을 띄운다 — 환경 변수는 띄우는 순간만 바꾸고 되돌린다 (Test-ScreenHud 와 같은 방식)
-function Start-WithFault([string]$Fault) {
-    if ($Fault) { $env:DETECTVIEW_TEST_FAULTS = $Fault } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue }
-    try { Start-DetectView $ExeDir }
-    finally {
-        if ($OrigFaults) { $env:DETECTVIEW_TEST_FAULTS = $OrigFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue }
-    }
-}
+# 결함(가짜 VLM)을 건 채 앱을 띄운다 — 환경 변수는 Start-DetectView 가 띄우는 순간만 바꾸고 되돌린다 (Common.ps1)
+function Start-WithFault([string]$Fault) { Start-DetectView $ExeDir -Faults $Fault }
 
 # 앱을 띄워 영상을 열고 로그를 펼쳐 둔다 (펼쳐야 행이 UIA 에 보인다). 영상은 열자마자 재생된다 — 유고 후보는 약 5.2초
 function Open-Session([string]$Fault) {
@@ -161,7 +154,6 @@ try {
 catch { Check '예외' $false (Format-Error $_) }
 finally {
     if ($sess) { Stop-DetectView $sess.Proc }
-    if ($OrigFaults) { $env:DETECTVIEW_TEST_FAULTS = $OrigFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue }
     Remove-TestVideos
 }
 

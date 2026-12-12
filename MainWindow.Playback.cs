@@ -338,6 +338,7 @@ namespace DetectView
                     bool seeked = false;   // 이 프레임은 시크로 얻은 것 — 멈췄어도 들고 있지 않고 보인다 (아래)
                     bool vfrFound = false;   // 메타데이터를 믿은 파일이 이 프레임에서 VFR 로 드러났다
                     bool reseek = false;     // 그게 시크 직후라 grab 으로 다시 시크한다
+                    bool superseded = false; // grab 정밀화 도중 새 시크·정지가 와서 멈췄다 — 옛 목표로 가던 중간 프레임은 보이지도 검출하지도 않는다
 
                     // ★ lock 안에서는 await 금지 → 결과만 플래그로 받음
                     lock (_captureLock)
@@ -383,7 +384,7 @@ namespace DetectView
                                             // 멀리 가는 grab 은 수 초 걸릴 수 있다 (메타데이터를 못 믿는 파일(_seekByGrab)은 뒤로 갈 때 처음부터 따라간다).
                                             // 그 사이 새 시크(슬라이더를 끄는 중)가 오면 여기서 멈추고 다음 반복에서 새 목표로 간다 —
                                             // 옛 목표까지 다 따라가지 않도록. 정지·종료도 마찬가지 (StopPlaybackAsync 가 끝까지 기다리게 된다)
-                                            if (SeekPending || ct.IsCancellationRequested) break;
+                                            if (SeekPending || ct.IsCancellationRequested) { superseded = true; break; }
                                             if (!_capture.Grab()) break;
                                             grabbed = true;
                                             double next = _capture.Get(VideoCaptureProperties.PosMsec);
@@ -393,8 +394,16 @@ namespace DetectView
                                             posMs = next;
                                             if (stalled > 1000) break;
                                         }
-                                        // grab 을 안 했으면 frame 은 이미 Read 가 디코딩한 그 프레임이다 (다시 변환할 필요 없음)
-                                        if (grabbed) _capture.Retrieve(frame);
+                                        // grab 을 안 했으면 frame 은 이미 Read 가 디코딩한 그 프레임이다 (다시 변환할 필요 없음).
+                                        // 멈췄으면(superseded) 디코딩하지 않는다 — 예전엔 중간 프레임을 디코딩해 보이고 검출까지 한 뒤에야 새 시크로 갔다(2026-12-12 리뷰).
+                                        // 위치(_lastPosMs)는 따라간 곳 그대로 둔다 — 다음 시크가 앞으로 갈지 다시 열지를 그것으로 정한다
+                                        if (grabbed && !superseded && !_capture.Retrieve(frame))
+                                        {
+                                            // grab 한 프레임을 못 풀었다 — 그대로 두면 앞서 Read 가 푼 키프레임을 목표 시각으로 보인다. 다음 프레임을 한 번 더 읽고
+                                            // (위의 '한 번 더 시도'와 같다) 그것도 안 되면 끝으로 본다. 처음부터 끝으로 보지 않는 건 디코드가 한 번 삐끗한 곳을 '재생 완료'로 멈추지 않으려고
+                                            if (_capture.Read(frame) && !frame.Empty()) posMs = _capture.Get(VideoCaptureProperties.PosMsec);
+                                            else ended = true;
+                                        }
                                         _seekRefineTargetMs = -1;
                                     }
                                     _lastPosMs = posMs;
@@ -444,6 +453,9 @@ namespace DetectView
                         _ = Dispatcher.InvokeAsync(() => _ = OnVfrDetectedAsync(vfrGen));
                     }
                     if (reseek) continue;   // 이 프레임은 버리고 다음 반복이 grab 으로 시크한다
+                    // 새 시크가 왔다 — 다음 반복이 그것을 꺼낸다(멈춘 채면 그 시크가 건 한 장 보기로). 정지면 루프가 끝난다.
+                    // 실려 온 다시 보기(replayArm)는 버린다: 사용자가 그 뒤 다른 곳으로 옮겼다 (다시 누른 다시 보기면 새로 실려 온다)
+                    if (superseded) { replayArm = null; continue; }
 
                     if (ended)
                     {
@@ -494,17 +506,22 @@ namespace DetectView
                         // 한두 프레임은 건너뛰고 다음 프레임을 보인다. 이어서 실패하면(장치 제거·드라이버 오류 등) 멈추고 상태바에 위치·사유를 띄운다 —
                         // 예전엔 디버그 출력만 남기고 표시·기다림 없이 다음 프레임으로 넘어가, 마지막으로 그린 화면이 남은 채 파일 끝까지 내달려
                         // '재생 완료'로 끝났다(2026-11-28 ChatGPT 리뷰 6번). 파일은 실패가 시작된 곳으로 되돌려 둔다 — 다시 재생하면 그 구간부터 분석한다
-                        if (inferFails++ == 0) inferFailFromMs = posMs;
-                        if (inferFails >= InferFailLimit)
+                        if (!step)
                         {
-                            inferFails = 0;
-                            double at = inferFailFromMs;
-                            string why = ex.Message;
-                            await Dispatcher.InvokeAsync(() => OnAnalysisStopped(at, why));
+                            if (inferFails++ == 0) inferFailFromMs = posMs;
+                            if (inferFails >= InferFailLimit)
+                            {
+                                inferFails = 0;
+                                double at = inferFailFromMs;
+                                string why = ex.Message;
+                                await Dispatcher.InvokeAsync(() => OnAnalysisStopped(at, why));
+                                continue;
+                            }
+                            // 재생 중 프레임은 그대로 건너뛴다 — 곧 다음 프레임이 오고, 한 프레임만 박스 없이 보이면 깜박인다
                             continue;
                         }
-                        // 재생 중 프레임은 그대로 건너뛴다 — 곧 다음 프레임이 오고, 한 프레임만 박스 없이 보이면 깜박인다
-                        if (!step) continue;
+                        // 멈춘 채 옮긴 한 장의 실패는 연속 실패 수에 넣지 않는다 — 예전엔 재생 중 실패처럼 세어, 실패하는 자리로 한 장씩 열 번 옮기면 분석을 멈추고
+                        // 첫 한 장의 자리로 되돌렸다(사용자가 마지막으로 옮긴 위치가 취소됨 — 2026-12-12 리뷰, Test-FileDetectFault 6). 다시 재생해 실패가 이어지면 그때부터 센다
                         // 멈춘 채 옮긴 한 장은 검출 없이라도 그 위치의 프레임을 보인다 (2026-11-28 GPT-6.2 Astra 리뷰 2번). 예전엔 재생 중처럼 건너뛰어 화면과 [정밀 분석]의 대상(_lastFrame)이
                         // 옮기기 전 프레임에 남고 시각 표시만 새 위치였다 — 멈춰 있으니 다음 프레임도 안 와서 SAHI 가 옛 프레임을 분석했다(첫 프레임 전이면 '분석할 프레임이 없습니다' 창).
                         // 그 한 장도 아래의 같은 길로 내보낸다 — 시크 뒤 정리(유고 '시크' 해소)·화면 식별·구역 표시는 검출과 상관없다. 처음엔 그림만 따로 보내
@@ -815,7 +832,7 @@ namespace DetectView
             string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
             if (_mode == SourceMode.File)
             {
-                Txt_Status.Text = $"분석 중단 — {TimeSpan.FromMilliseconds(Math.Max(0, atMs)):mm\\:ss\\.f} 부터 검출이 계속 실패했습니다: {shortWhy}";
+                Txt_Status.Text = $"분석 중단 — {FormatTime(Math.Max(0, atMs), Math.Max(_durationMs, atMs) >= 3_600_000, tenths: true)} 부터 검출이 계속 실패했습니다: {shortWhy}";
                 _isPlaybackUpdatingSlider = true;
                 VideoSlider.Value = Math.Min(Math.Max(0, atMs), VideoSlider.Maximum);
                 _isPlaybackUpdatingSlider = false;
@@ -840,10 +857,14 @@ namespace DetectView
             if (_analysisStopped) return;   // '분석 중단' 알림(그 알림이 되돌린 위치의 한 장이 또 실패한 것)을 덮지 않는다
             if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
             string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
-            _frameFailNote = $"{TimeSpan.FromMilliseconds(Math.Max(0, posMs)):mm\\:ss\\.f} 프레임을 검출하지 못해 박스 없이 보입니다: {shortWhy}";
+            _frameFailNote = $"{FormatTime(Math.Max(0, posMs), Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)} 프레임을 검출하지 못해 박스 없이 보입니다: {shortWhy}";
             Txt_Status.Text = _frameFailNote;
             Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
         }
+
+        // [UI] 상태바에 실패 알림(분석 중단 · 검출하지 못한 한 장)이 아직 떠 있는가 — 그 사유 전문인 툴팁을 ApplyModeToUi 가 지우지 않게
+        private bool FailNoteShowing() =>
+            (_analysisStopped && Txt_Status.Text.StartsWith("분석 중단", StringComparison.Ordinal)) || (_frameFailNote != null && Txt_Status.Text == _frameFailNote);
 
         // [UI] 검출한 프레임이 나왔다 — 위 알림이 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다)
         private void ClearFrameFailNote()

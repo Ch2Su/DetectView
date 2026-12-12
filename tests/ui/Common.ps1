@@ -114,13 +114,21 @@ function Resolve-ExeDir([string]$ExeDir) {
 # 돌려주는 프로세스에는 WPF 트리까지 확인한 UIA 루트가 .Root 로 붙어 있다 — 루트는 이것을 쓴다($AE::FromHandle 로 다시 잡지 말 것 — Wait-AppRoot)
 # -Device: 'GPU'(기본) 면 --gpu 로 띄워 GPU(DirectML)에 머문다. 앱은 2026-12-06 부터 인자가 없으면 TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾼다 —
 #   테스트는 지난 기록과 같은 장치로 견주려고 GPU 로 띄운다. 'Default' 면 인자 없이 띄우고, 장치 확인과 (쓸 수 있으면) TensorRT 전환이 끝날 때까지 기다린다
-function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir, [ValidateSet('GPU', 'Default')][string]$Device = 'GPU') {
+# -Faults: 결함 주입(Debug 의 TestFaults.cs — 환경 변수 DETECTVIEW_TEST_FAULTS, 쉼표로 여럿). 앱은 띄울 때만 읽으므로 띄우는 순간만 이 값으로 두고(빈 값이면 지운 채)
+#   곧바로 처음 값으로 되돌린다 — 셸에 남아 있던 결함이 결함 없는 실행에 섞이지 않게. 결함은 이 인자로만 건다(예전엔 테스트마다 환경 변수를 직접 바꾸고
+#   결함 없는 실행은 지우지 않아, 셸에 그 변수가 있으면 결함 없는 실행에 섞였다 — 2026-12-12 리뷰)
+function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir, [ValidateSet('GPU', 'Default')][string]$Device = 'GPU', [string]$Faults = '') {
     $exe = Join-Path $ExeDir 'DetectView.exe'
     if (-not (Test-Path $exe)) { throw "실행 파일이 없습니다: $exe (먼저 빌드하세요)" }
-    Note '대상' "$exe ($((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm')))$(if ($Device -eq 'GPU') { ' · --gpu' } else { ' · 인자 없음(기본 장치)' })"
+    Note '대상' "$exe ($((Get-Item $exe).LastWriteTime.ToString('yyyy-MM-dd HH:mm')))$(if ($Device -eq 'GPU') { ' · --gpu' } else { ' · 인자 없음(기본 장치)' })$(if ($Faults) { " · 결함 $Faults" })"
 
-    $proc = if ($Device -eq 'GPU') { Start-Process $exe -ArgumentList '--gpu' -WorkingDirectory $WorkingDirectory -PassThru }
-            else { Start-Process $exe -WorkingDirectory $WorkingDirectory -PassThru }
+    $origFaults = $env:DETECTVIEW_TEST_FAULTS
+    if ($Faults) { $env:DETECTVIEW_TEST_FAULTS = $Faults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue }
+    try {
+        $proc = if ($Device -eq 'GPU') { Start-Process $exe -ArgumentList '--gpu' -WorkingDirectory $WorkingDirectory -PassThru }
+                else { Start-Process $exe -WorkingDirectory $WorkingDirectory -PassThru }
+    }
+    finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
     $null = $proc.Handle   # 핸들을 잡아 둔다 — 안 그러면 앱이 끝난 뒤 ExitCode 를 읽지 못한다
     # 앱이 그사이 끝나면(시작 중 예외) 20초를 다 기다리지 않고 종료 코드를 남긴다
     $ok = WaitFor { $proc.Refresh(); $proc.HasExited -or $proc.MainWindowTitle -like '*DirectML*' } 20000
@@ -139,13 +147,14 @@ function Start-DetectView([string]$ExeDir, [string]$WorkingDirectory = $ExeDir, 
         # 확인(콤보 툴팁의 '확인 중')이 끝나고 상태바 진행 표시가 사라질 때까지 — TensorRT 첫 엔진은 켜고 약 9초(데스크탑 · 1280×736, 12-08), 캐시 뒤 약 5초
         $combo = Need $root 'InferenceSelector'
         $sw = [Diagnostics.Stopwatch]::StartNew()
-        $null = WaitFor {
+        $ok = WaitFor {
             $h = $combo.Current.HelpText
             $d = ById $root 'Txt_Device'
             $proc.Refresh()
             $h -and $h -notmatch 'NPU 확인 중|TensorRT 확인 중' -and -not ($d -and (NameOf $d))
         } 90000 250
-        Note '기본 장치' "$([int]$sw.Elapsed.TotalSeconds)초 뒤 제목='$($proc.MainWindowTitle)'"
+        # 90초 안에 안 끝나면 실패로 센다 — 예전엔 기다린 결과를 버리고 적어 두기만 해, 뒤의 검사가 TensorRT 전환과 겹쳐 엉뚱한 배속 실패로 보일 수 있었다(2026-12-12 리뷰)
+        Check '기본 장치 확인·전환 끝' $ok "$([int]$sw.Elapsed.TotalSeconds)초 뒤 제목='$($proc.MainWindowTitle)'$(if (-not $ok) { " · 툴팁='$($combo.Current.HelpText)'" })"
     }
     return $proc
 }

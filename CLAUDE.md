@@ -277,7 +277,7 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
 - 모델은 늘 GPU(DirectML)로 먼저 연다(제목 `(DirectML)`). 그 뒤 확인에서 **TensorRT 를 쓸 수 있으면 TensorRT 로 바꾼다**(사용자 결정 — `InitInferenceDeviceAsync`):
   1280×736 모델은 DirectML 로 한 장 약 20 ms 라 60fps 영상이 0.4~0.56배속, TensorRT(FP16 짝 약 6 ms)면 0.7~1.0배속이다(30fps 는 둘 다 1배속).
   명령줄 `--gpu` 면 DirectML 에 머물고 `--npu` 면 NPU 로. **UI 테스트는 `--gpu` 로 띄운다**(`Start-DetectView` 기본 — 지난 기록과 같은 장치로 견주려고. 기본 장치는 `Test-NpuSwitch`·`Test-VfrPlayback` 이 `-Device Default` 로 본다).
-  확인 중에 사용자가 이미 장치를 골랐으면 그 선택을 따른다
+  확인하는 동안 TensorRT·NPU 항목은 막혀 있다(고를 수 있는 건 지금 장치인 GPU 뿐). `--npu` 인데 확인에서 못 쓴다고 나오면 준비하지 않고 GPU 에 머물며 실패로 알린다
 - 가속 장치는 **짝 모델**이 있고 지금 `best.onnx` 의 짝일 때만 쓴다 — NPU 는 `<이름>.npu.onnx`(`tools\Make-NpuModel.ps1` — A16W8·가중치 채널별 QDQ, 메타데이터 `npu_quant`·`npu_source_md5`),
   TensorRT 는 `<이름>.fp16.onnx`(`tools\Make-Fp16Model.ps1` — FP16, 입출력 FP32, 메타데이터 `fp16_source_md5`). 두 도구는 결과가 원본과 같은 파일이면 멈추고 임시 파일에 다 쓴 뒤 옮긴다.
   **FP32 를 NPU 에 넣지 말 것**(EP 의 BF16 변환이 실패하고 1.5시간 뒤 프로세스가 끝난다). **FP16 짝은 DirectML 로 못 연다**(그래프 융합 실패 — `best.onnx` 자리에 두면 앱이 안 뜬다)
@@ -318,6 +318,8 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
   루프 작업과 함께(`WhenAny`) 기다린다 — 루프가 알리지 않고 끝나거나 시작 전에 취소돼도 멈추지 않는다. 실패면 `TearDownSourceAsync` → `ResetToIdle("화면 캡처 시작 실패")` → 오류 창(메인 창이 주인).
   기다리는 사이 창이 닫혔으면(루프 토큰 취소) 아무것도 띄우지 않는다
 - `OnClosed` 는 `TearDownSourceAsync` 를 부르지 않고 같은 세 단계를 직접 부른다 — **정리 단계를 더할 땐 둘 다 고칠 것**.
+  앱 종료는 **`OnClosed` 의 finally 가 건다**(`OnClosing` 이 `ShutdownMode` 를 `OnExplicitShutdown` 으로) — 기본값으로 되돌리면 WPF 가 종료를 먼저 걸어 재생 중에 닫을 때
+  `await StopPlaybackAsync()` 뒤 정리(VLM 모델 내리기 · 세션 해제)가 하나도 돌지 않는다(`Test-FileDetectFault` 7 — 결함 `close-log` 의 종료 코드 77)
   뷰 등록부(`ViewRegistry` — OpenCV 기술자·매처)는 소스를 내릴 때 `DisposeViewRegistry` 로 놓는다(`ClearRoi` · `OnClosed` — 루프가 끝난 뒤에만, 돌고 있으면 종료자에 맡긴다)
 - 길이 분석(`ScanFrames`)·SAHI 타일 루프는 `_loadGeneration` 이 바뀌면 중간에 멈춘다
 - 버리는 추론 세션(전환 실패·취소 때 만든 것)도 `SwapYolo` 처럼 백그라운드에서 해제한다(세션 해제 0.5초쯤 UI 가 멈칫한다)

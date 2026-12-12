@@ -110,6 +110,7 @@ namespace DetectView
             var trtYolo = await Task.Run(() => new Yolo(YoloOptionsFor(
                 new WindowsMlExecutionProvider(check.ModelPath, prep.Device, prep.EpOptions))));
             Debug.WriteLine($"TensorRT 세션 {sw.Elapsed.TotalSeconds:F1}초 (캐시 {(prep.Cached ? "있음" : "없음")}, 키 {prep.CacheKey})");
+            _trtGpuName = prep.GpuName;   // 콤보 툴팁의 '지금:' 줄 — 예전엔 DirectML 의 GPU 이름을 썼다(GPU 가 둘이면 다른 장일 수 있다)
             return (trtYolo, $"DetectView — {DescribeModel(trtYolo)} — {prep.GpuName} (TensorRT · FP16)");
         }
 
@@ -142,9 +143,14 @@ namespace DetectView
             };
 
             // 제목의 GPU 이름 — DXGI 어댑터를 PCI ID 로 맞춘다 (EP 장치 정보엔 제조사뿐이다)
+            // 열거가 실패해도 준비는 잇는다 — 이름만 제조사로 (SelectBestGpu 와 같게. 예전엔 여기서 던지면 TensorRT 전환 전체가 실패했다)
             var hw = device.HardwareDevice;
-            string gpuName = GpuAdapters.Enumerate().FirstOrDefault(a => a.VendorId == hw.VendorId && a.DeviceId == hw.DeviceId).Name is { Length: > 0 } n
-                ? n : $"{hw.Vendor} GPU";
+            string gpuName = $"{hw.Vendor} GPU";
+            try
+            {
+                if (GpuAdapters.Enumerate().FirstOrDefault(a => a.VendorId == hw.VendorId && a.DeviceId == hw.DeviceId).Name is { Length: > 0 } n) gpuName = n;
+            }
+            catch (Exception ex) { Debug.WriteLine($"TensorRT GPU 이름 읽기 실패: {ex.Message}"); }
             return new(device, epOptions, cacheKey, HasFiles(keyDir), keyWarning, gpuName);
         }
     }

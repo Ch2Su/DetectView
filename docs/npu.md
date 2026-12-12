@@ -21,10 +21,11 @@
 
 - 모델은 **늘 GPU(DirectML)로 먼저 연다**. 그 뒤 `InitInferenceDeviceAsync` 가 스레드 풀에서 TensorRT·NPU 를 쓸 수 있는지만 본다(짝 모델은 장치마다 따로, EP 카탈로그 조회는 한 번 — 컴파일·엔진 만들기는 고를 때).
   쓸 수 없는 콤보(`InferenceSelector`) 항목은 막히고 **사유가 항목·콤보 툴팁**에 나온다(`ShowOnDisabled`). GPU 모델 로드가 실패했으면(`_yolo == null`) 확인 없이 둘 다 닫는다
-- **기본 장치** (2026-12-06 사용자 결정): 인자 없이 켜면 확인 뒤 **TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾼다** — 고른 장치·지금 장치가 GPU 이고 준비 중인 것이 없을 때만(그사이 사용자가 골랐으면 그 선택).
+- **기본 장치** (2026-12-06 사용자 결정): 인자 없이 켜면 확인 뒤 **TensorRT 를 쓸 수 있을 때 TensorRT 로 바꾼다** — 고른 장치·지금 장치가 GPU 이고 준비 중인 것이 없을 때만
+  (확인하는 동안 TensorRT·NPU 항목은 막혀 있어 사용자가 고를 수 있는 건 지금 장치인 GPU 뿐이다 — 조건은 그 밖의 길을 막는 안전망).
   엔진을 만드는 동안은 DirectML 이 돌고, 실패하면 GPU 에 머문다. 까닭: 지금 모델은 DirectML 로 60fps 영상이 0.4~0.56배속, TensorRT 로 0.7~1.0배속이다(docs/build-deploy.md '10클래스 YOLO26m 1280×736')
 - `--gpu` 면 DirectML 에 머문다 — **UI 테스트는 `--gpu` 로 띄운다**(`Start-DetectView -Device GPU` 기본 — 지난 기록과 같은 장치. 기본 장치는 `Test-NpuSwitch` 5)·`Test-VfrPlayback` 이 `-Device Default` 로 본다).
-  `--npu` 면 확인 뒤 NPU 를 고른다(바로가기용 — 자동 테스트 없음)
+  `--npu` 면 확인 뒤 NPU 를 고른다(바로가기용 — 자동 테스트 없음). 확인에서 못 쓴다고 나왔으면 준비를 다시 돌리지 않고 GPU 에 머물며 상태바 '추론 장치 전환 실패'(툴팁에 NPU 의 사유)
 
 ### 상태 기계
 

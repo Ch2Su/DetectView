@@ -418,7 +418,9 @@ try {
         if ($ColdCancel) {
             # 컴파일 도중 GPU 로 되돌리면: 컴파일이 끝나도 GPU 에 머물고, 다시 고르면 그 컴파일이 남긴 캐시로 수 초
             Check 'GPU 로 (취소 시험 준비)' ((Select-Device $root 'GPU') -and (Wait-Device $proc $root '\(DirectML\)$' 30).Ok) ''
-            Remove-Item (Join-Path $env:LOCALAPPDATA 'DetectView\npu_cache') -Recurse -Force -ErrorAction SilentlyContinue
+            # 캐시가 생길 수 있는 곳 모두(위 $cacheRoots — Claude 도구에서 띄우면 패키지 폴더로 돌려진다). 예전엔 %LOCALAPPDATA% 것만 지워, 돌려진 쪽에 캐시가 남아
+            # '캐시 없이 컴파일 시작'이 수 초 만의 '준비 중'으로 끝났다(2026-12-12 리뷰)
+            $cacheRoots | ForEach-Object { Remove-Item $_ -Recurse -Force -ErrorAction SilentlyContinue }
             $null = Select-Device $root 'NPU'
             $ok = WaitFor { (Get-DeviceStatus $root) -like 'NPU 컴파일 중*' } 30000
             Check '캐시 없이 컴파일 시작' $ok "상태바='$(Get-DeviceStatus $root)'"
@@ -595,10 +597,7 @@ try {
         Note '준비 중 장치 바꿈 + 앞 준비 실패' "Debug 빌드가 아니라 건너뜀 — 결함 주입(TestFaults.cs)은 Release 에선 컴파일되지 않는다 ($ExeDir)"
     }
     else {
-        $origFaults = $env:DETECTVIEW_TEST_FAULTS
-        $env:DETECTVIEW_TEST_FAULTS = 'trt-prep-fail'
-        try { $proc = Start-DetectView $ExeDir }
-        finally { if ($origFaults) { $env:DETECTVIEW_TEST_FAULTS = $origFaults } else { Remove-Item Env:DETECTVIEW_TEST_FAULTS -ErrorAction SilentlyContinue } }
+        $proc = Start-DetectView $ExeDir -Faults 'trt-prep-fail'
         $root = $proc.Root
         $null = Wait-DeviceCheck $root
         if (-not (Select-Device $root 'TensorRT')) {

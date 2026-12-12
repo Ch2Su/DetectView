@@ -26,10 +26,14 @@ namespace DetectView
     ///   file-detect-fail  파일 재생의 검출이 영상 5.0초 이상인 첫 프레임부터 12번 이어서 예외, 그 뒤 풀린다 — 10번째에 멈추고 상태바에 위치·사유,
     ///                     다시 재생하면 5.0초부터(Test-FileDetectFault)
     ///   file-detect-step  멈춘 채 옮긴 한 장(한 장 보기)의 검출이 한 번 예외 — 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault)
+    ///   file-detect-stuck 파일의 검출이 영상 5.0초 이상이면 늘 예외(한 장 보기도 — 장치를 잃은 것처럼). 멈춘 채 실패한 한 장을 이어서 옮겨도 '분석 중단'으로 바뀌지 않는지,
+    ///                     분석이 멈춘 뒤 다른 소스(HUD)로 바꾸면 그 알림이 남지 않는지(Test-FileDetectFault)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
+    ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
     /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
-    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)은 값을 돌려줘야 해서 #if DEBUG 로 감쌌다(부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs)
+    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)·닫을 때의 종료 코드(<see cref="ClosedExitCode"/>)는 값을 돌려줘야 해서 #if DEBUG 로 감쌌다
+    /// (부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs · MainWindow.xaml.cs)
     /// </summary>
     internal static class TestFaults
     {
@@ -85,7 +89,7 @@ namespace DetectView
 #endif
         }
 
-        /// <summary>[재생 루프] 파일 프레임 검출(ProcessFrame) 직전 — file-detect-once · file-detect-fail · file-detect-step (위 머리말).
+        /// <summary>[재생 루프] 파일 프레임 검출(ProcessFrame) 직전 — file-detect-once · file-detect-fail · file-detect-step · file-detect-stuck (위 머리말).
         /// posMs = 그 프레임의 영상 시각, step = 멈춘 채 옮긴 한 장(한 장 보기)인가</summary>
         [Conditional("DEBUG")]
         public static void FileDetect(double posMs, bool step)
@@ -106,6 +110,8 @@ namespace DetectView
                 s_fileFails++;
                 throw new InvalidOperationException($"시험용 결함: 검출 예외 ({EnvVar}=file-detect-fail)");
             }
+            if (Has("file-detect-stuck") && posMs >= 5000)
+                throw new InvalidOperationException($"시험용 결함: 검출이 계속 실패 ({EnvVar}=file-detect-stuck)");
 #endif
         }
 
@@ -128,6 +134,9 @@ namespace DetectView
 
         /// <summary>[UI] 진짜 Ollama 에 보낼 main_gpu — vlm-main-gpu-9 면 9(이 PC 엔 없는 순번), 없으면 null(앱이 고른다 — OllamaVlmClient.PickMainGpu)</summary>
         public static int? VlmMainGpu() => Has("vlm-main-gpu-9") ? 9 : null;
+
+        /// <summary>[UI] 창 정리(OnClosed)가 끝까지 돌았을 때의 종료 코드 — close-log 면 77, 없으면 0. 정리가 돌지 않고 끝나면 WPF 가 0 으로 끝낸다 (MainWindow.xaml.cs)</summary>
+        public static int ClosedExitCode() => Has("close-log") ? 77 : 0;
 
         /// <summary>[UI] 이벤트 목록에 둘 행 수 — event-rows-2 면 2, 없으면 null(평소 값). 목록이 넘쳐 오래된 행이 빠지는 길을 2000건 넘게 쌓지 않고 돌려 본다 (MainWindow.Events.cs)</summary>
         public static int? EventListRows() => Has("event-rows-2") ? 2 : null;
