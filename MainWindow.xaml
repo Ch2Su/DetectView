@@ -296,9 +296,13 @@
                                  [이벤트 N건] 버튼 오른쪽 끝에 얹는다 — 버튼 글자(UIA 이름 '이벤트 N건')는 그대로 -->
                             <TextBlock x:Name="Txt_EventHint" Grid.Column="0" Margin="0,0,10,0" HorizontalAlignment="Right" VerticalAlignment="Center"
                                        FontSize="12" Foreground="{StaticResource SubTextBrush}" IsHitTestVisible="False" Visibility="Collapsed"/>
-                            <!-- 풀리지 않은 유고 후보가 있을 때만 (IncidentRules.cs) — 로그를 접어 둬도 보이게 -->
-                            <TextBlock x:Name="Txt_EventIncident" Grid.Column="1" Margin="12,0,6,0" VerticalAlignment="Center"
-                                       FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
+                            <!-- 풀리지 않은 유고 후보가 있을 때만 (IncidentRules.cs) — 로그를 접어 둬도 보이게. 차로(빨강)와 갓길 정차(호박 — 2026-12-12 시안 '갓길 정차 알림' 안 2)를 따로 센다 -->
+                            <StackPanel Grid.Column="1" Margin="6,0,0,0" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock x:Name="Txt_EventIncident" Margin="6,0,6,0" VerticalAlignment="Center"
+                                           FontWeight="SemiBold" Foreground="{StaticResource DangerBrush}" Visibility="Collapsed"/>
+                                <TextBlock x:Name="Txt_EventShoulder" Margin="6,0,6,0" VerticalAlignment="Center"
+                                           FontWeight="SemiBold" Foreground="{StaticResource WarnBrush}" Visibility="Collapsed"/>
+                            </StackPanel>
                             <!-- VLM 설명 (MainWindow.Vlm.cs — docs/vlm-annotation.md): 유고 후보 행에 로컬 VLM(Ollama)의 단서·한 줄 설명을 붙인다. 기본 꺼짐.
                                  켜짐은 강조 바탕(Ui.IsActive), 상태(꺼짐 · 확인 중 · 켜짐)는 UIA ItemStatus — 글자(Content)는 바꾸지 않는다 -->
                             <!-- 검수 (MainWindow.Review.cs): 글자 '검수 N/M'(이 로그의 검수할 행 M 가운데 고른 N), 누르면 메뉴 —

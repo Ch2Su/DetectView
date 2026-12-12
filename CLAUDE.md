@@ -108,7 +108,7 @@ COCO-80에 없는 클래스처럼 보여도 **사용자가 의도한 것**이다
   모델을 바꿔 쓸 때의 안전장치다(COCO 80클래스 모델을 넣으면 6개 클래스만 남긴다). **빼면 그 검출이 통째로 사라진다**
 - `responder` = 출동 차량(소방·구급·경찰·도로공사 순찰·견인), `cone` = 라바콘
 - 클래스를 또 더하면 다섯 곳을 같이 고친다: 차량 묶음(`DuplicateBoxes` — responder 는 차라 넣고 cone 은 뺀다) · 범례 순서(`BoxLayer.LegendOrder`) · 박스 색(`Box.*`) · TrackerCheck 사본 둘.
-  UI 테스트의 차량 라벨 패턴(`Test-Incident`·`Test-VlmAnnotation` 의 `$veh`, `Test-Incident`·`Test-ZoneEvents` 의 CSV 패턴)도 함께
+  UI 테스트의 차량 라벨 패턴(`Test-Incident`·`Test-ShoulderStop`·`Test-VlmAnnotation` 의 `$veh`, `Test-Incident`·`Test-ShoulderStop`·`Test-ZoneEvents` 의 CSV 패턴)도 함께
 - responder 도 차량 묶음이라 차로에 5초 멈추면 유고 후보가 된다(사고 현장의 출동 차량도 '차로에 선 차'다 — 그 판정을 바꿀지는 정하지 않았다). cone 은 추적·구역 이벤트엔 들어가고 유고 판정엔 안 들어간다
 
 ### 3. 모델은 end-to-end NMS 내장
@@ -222,15 +222,18 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — 유고 규칙 (유고 감지 4단계)
 
 자세한 설명은 [docs/incident-detection.md](docs/incident-detection.md) '유고 규칙'. 요점:
-- `IncidentDetector`: 차량의 발이 **차로 구역** 안이고 `Stationary` 가 5초 이어지면 유고 후보다. 정지선·대기·무시 구역과 정체(같은 차로 구역에 자신 말고 정지 차량 3대 이상)는 빼고,
+- `IncidentDetector`: 차량의 발이 **차로·갓길 구역** 안이고 `Stationary` 가 5초 이어지면 유고 후보다 — 차로면 `차로 정차 (높음)`, 갓길이면 `갓길 정차 (낮음)`(이벤트의 `ZoneKind`.
+  2026-12-12 사용자 선택 — 예전엔 규칙이 갓길 구역을 안 봐서 갓길을 제대로 '갓길'로 그리면 갓길에 선 차를 놓쳤다). 발을 품은 차로·갓길 구역 가운데 **넓이가 가장 작은 것**이 이긴다
+  (차로 안에 따로 그린 갓길 = 갓길, 갓길까지 덮게 그린 차로 = 차로). 정지선·대기·무시 구역과 정체(같은 차로·갓길 구역에 자신 말고 정지 차량 3대 이상 — 구역마다 따로)는 빼고,
   **이미 선언한 것은 정체로 풀지 않는다**. 정체 제외를 바꾸는 안(끄기 · 세기 시작할 때만 · 가까운 차만 · 출동 차량 단서)은 정답 붙은 실제 영상으로 재 봤다 —
-  `experiments/PixelRule/README.md` '정체 제외 규칙'(앱은 그대로 — 바꿀지는 사용자, 다시 꺼내기 전에 그 표를 본다). 판정이 끊긴 것을 본 뒤 1초 안에 돌아오면 이어진 것으로 본다(유예는 끊긴 것을 **처음 본** 때부터 — 못 본 시간으로 유예를 써 버리지 않는다, 셀프 테스트 ⑪ 11). 멈춘 시간은 '차로 구역 안 정지'가 이어진 동안이라
-  나눠 그린 옆 차로 구역으로 발이 넘어가도 이어 센다(구역 번호는 멈추기 시작한 차로) — 차로마다 따로 세자는 제안은 경계에 멈춘 차를 놓쳐 받지 않았다(셀프 테스트 ⑪ 8·9)
+  `experiments/PixelRule/README.md` '정체 제외 규칙'(앱은 그대로 — 바꿀지는 사용자, 다시 꺼내기 전에 그 표를 본다). 판정이 끊긴 것을 본 뒤 1초 안에 돌아오면 이어진 것으로 본다(유예는 끊긴 것을 **처음 본** 때부터 — 못 본 시간으로 유예를 써 버리지 않는다, 셀프 테스트 ⑪ 11). 멈춘 시간은 '차로·갓길 구역 안 정지'가 이어진 동안이라
+  나눠 그린 옆 차로(갓길) 구역으로 발이 넘어가도 이어 센다(구역 번호·등급은 멈추기 시작한 구역) — 차로마다 따로 세자는 제안은 경계에 멈춘 차를 놓쳐 받지 않았다(셀프 테스트 ⑪ 8·9)
 - **못 본 시간은 정차로 세지 않는다**: 마지막으로 본 뒤 1.5초(`LostMs`) 넘게 지나 다시 보인 차는 — 그사이 감지기가 불렸든(그 차만 안 보임) 안 불렸든(검은 끊김·카메라가 움직이던 구간·VFR 공백) —
   다시 보인 때부터 센다(선언돼 있었으면 마지막으로 본 때로 '추적 끝' 해소). 추적기는 멈춘 트랙을 10초까지 같은 번호로 잇기 때문에 감지기 쪽에서 본다(셀프 테스트 ⑩ 11 · ⑪ 10)
 - 끝(움직임·차로 이탈 1초 · 추적 끝 · 화면 전환 · 시크 · 구역 변경)에는 꼭 끝 행을 남긴다 — 차가 움직였거나 차로를 벗어났으면 초록 `유고 해소 (다시 움직임)`, 그 밖은 결말을 모르는 채
   관찰이 끊긴 것이라 호박색 `관찰 끊김 (사유) — 확인 필요`(사용자 선택. CSV event 는 둘 다 `incident_end`, 사유는 note).
   선언된 박스는 `Det.Incident` 로 빨갛게(라벨 `TRUCK #6 유고 후보` — 검출 점수는 안 붙인다: 유고 확률로 읽혔다), 로그 헤더에 `⚠ 유고 후보 N`, 후보 행은 옅은 빨강 바탕.
+  갓길 정차는 같은 길에 **호박색으로 한 단계 낮게**(시안 '갓길 정차 알림' 안 2 — `Det.ShoulderStop` · `Box.ShoulderStop` · 라벨 `TRUCK #12 갓길 정차` · 헤더에 따로 `갓길 정차 N`(`Txt_EventShoulder`) · 행 `ShoulderRowBrush`).
   헤더 표시는 로그가 아니라 보이는 프레임의 판정 상태다 — 이벤트 [비우기]는 로그만 비우고 헤더는 두며, 소스를 내릴 때만 0 으로
 - **후보 장면 다시 보기**(`MainWindow.Replay.cs`): 후보 행의 [다시 보기]·두 번 누르기·Enter → 멈추기 시작 2초 전부터 선언 2초 뒤까지 재생하고 멈춘다.
   **다시 보는 동안의 이벤트는 로그에 쌓지 않는다**(시크하면 추적기가 새 번호를 붙여 같은 후보가 또 선언된다) — 구간은 시크에 실어 루프로 넘기고(`_replayPending` → `replayArm`),
@@ -355,7 +358,7 @@ pwsh tests/ui/Run-All.ps1
   원본 영상을 곧바로 열면 사용자의 구역 파일·복구본을 지울 수 있다. 새 테스트도 원본 경로를 앱에 넘기지 말 것
 - 요소는 **`x:Name`(UIA AutomationId)** 으로 찾고 [파일 열기]만 버튼 글자로 찾는다. 버튼 아이콘은 `Ui.Glyph` 로 그린다 — `Content` 를 문자열이 아닌 것으로 바꾸면 UIA 이름이 비어 버튼을 못 찾는다.
   툴팁도 문자열로(UIA HelpText). 상태 문구·버튼 글자·툴팁 문구·창 제목 형식도 검사 대상이다 — **이름·문구를 바꾸면 테스트도 같이 고칠 것**
-- 파일: `Test-FilePlayback`(재생·시크·SAHI·EOF·범례·번호) · `Test-Tracking` · `Test-Roi`(실제 마우스로 구역 편집) · `Test-SceneChange` · `Test-ZoneEvents` · `Test-Incident`(유고 후보·끝 행·다시 보기) ·
+- 파일: `Test-FilePlayback`(재생·시크·SAHI·EOF·범례·번호) · `Test-Tracking` · `Test-Roi`(실제 마우스로 구역 편집) · `Test-SceneChange` · `Test-ZoneEvents` · `Test-Incident`(유고 후보·끝 행·다시 보기) · `Test-ShoulderStop`(갓길 정차) ·
   `Test-VlmAnnotation`(가짜 VLM) · `Test-ViewIdentity` · `Test-CameraPose`(test6 줌아웃) · `Test-VfrPlayback` · `Test-FileDetectFault`(Debug 만) · `Test-ScreenHud` · `Test-NpuSwitch`
 - `Measure-Fps.ps1 -ExeDir <폴더> [-Device Default]` 는 테스트가 아니라 A/B 계측이다 — 실행 묶음끼리 수 FPS 흔들리니 기준선을 앞뒤로 두 번 잰다
 - 종료 코드 = 실패 건수(`Run-All` 은 0/1). 스크립트는 UTF-8 **BOM** 으로 저장한다(Windows PowerShell 5.1 이 한국어를 깨뜨리지 않게 — `Run-All` 이 첫머리에서 검사하고 `.editorconfig` 가 편집기에 알린다).

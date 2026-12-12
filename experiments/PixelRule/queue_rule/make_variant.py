@@ -23,12 +23,12 @@ def main() -> None:
         public bool OnsetOnly { get; init; }           // 정체는 세기 시작할 때만 본다 (센 뒤에 생긴 줄은 막지 않는다)
         public string Clue { get; init; } = "";        // 정체여도 막지 않는 단서: r = 자신이 출동 차량이거나 근처에 멈춘 출동 차량 · p = 근처에 사람
         public double ClueRadius { get; init; } = 5;""")
-    src = sub(src, """                bool queue = lane != null && stationaryIn.GetValueOrDefault(lane.Id) - 1 >= _o.QueueOthers;
+    src = sub(src, """                bool queue = road != null && stationaryIn.GetValueOrDefault(road.Id) - 1 >= _o.QueueOthers;
                 bool holds = cond && (declared || !queue);""", """                bool queue = _o.Mode switch
                 {
                     "off" => false,
-                    "local" => lane != null && LocalOthers(d, lane, cands) >= _o.QueueOthers,
-                    _ => lane != null && stationaryIn.GetValueOrDefault(lane.Id) - 1 >= _o.QueueOthers,
+                    "local" => road != null && LocalOthers(d, road, cands) >= _o.QueueOthers,
+                    _ => road != null && stationaryIn.GetValueOrDefault(road.Id) - 1 >= _o.QueueOthers,
                 };
                 if (queue && _o.Clue.Length > 0 && ClueNear(d, dets)) queue = false;
                 bool counting = s != null && s.Since >= 0;
@@ -49,13 +49,13 @@ def main() -> None:
             return false;
         }
 
-        private int LocalOthers(Det d, ZoneShape lane, List<(Det D, ZoneShape? Lane, bool Cond)> cands)
+        private int LocalOthers(Det d, ZoneShape road, List<(Det D, ZoneShape? Road, bool Cond)> cands)
         {
             double fx = d.X + d.W / 2, fy = d.Y + d.H, r = Math.Max(d.W, d.H) * _o.Radius;
             int n = 0;
             foreach (var (o, ol, _) in cands)
             {
-                if (o.TrackId == d.TrackId || !o.Stationary || ol == null || ol.Id != lane.Id) continue;
+                if (o.TrackId == d.TrackId || !o.Stationary || ol == null || ol.Id != road.Id) continue;
                 double dx = o.X + o.W / 2 - fx, dy = o.Y + o.H - fy;
                 if (dx * dx + dy * dy <= r * r) n++;
             }

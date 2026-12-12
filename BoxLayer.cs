@@ -20,8 +20,10 @@ namespace DetectView
     internal sealed class BoxLayer : FrameworkElement
     {
         private const string DefaultLegendTitle = "검출";
-        // 유고 후보(Det.Incident) 박스는 클래스 색 대신 이 키의 붓(App.xaml Box.Incident)으로 그린다 — 라벨 이름과 겹치지 않는 키
+        // 유고 후보(Det.Incident) 박스는 클래스 색 대신 이 키의 붓(App.xaml Box.Incident)으로 그린다 — 라벨 이름과 겹치지 않는 키.
+        // 갓길 정차(Det.ShoulderStop — 한 단계 낮은 후보)는 Box.ShoulderStop(호박)
         private const string IncidentKey = "\u0001incident";
+        private const string ShoulderKey = "\u0001shoulder";
         // 범례 줄 순서: 도로 CCTV 에서 흔한 것부터 (App.xaml 의 Box.* 순서와 같게), 목록에 없는 라벨은 그 뒤 이름순.
         // pickup(2026-11-08 8클래스 모델)은 드물지만 truck 과 헷갈리는 것이라 truck 바로 아래에, 출동 차량 responder(12-06 10클래스)는 그 아래, 차가 아닌 라바콘 cone 은 맨 끝에 둔다.
         // 개수순으로 줄을 세우면 재생 중 개수가 엇갈릴 때마다 줄이 자리를 바꿔 읽기 어렵다
@@ -118,7 +120,7 @@ namespace DetectView
             foreach (var d in _dets) if (d.Incident) { any = true; break; }
             if (!any) return;
             var plain = new List<Det>(_dets.Count);
-            foreach (var d in _dets) plain.Add(d.Incident ? d with { Incident = false } : d);
+            foreach (var d in _dets) plain.Add(d.Incident ? d with { Incident = false, ShoulderStop = false } : d);
             Set(plain, _sx, _sy, _legendTitle);
         }
 
@@ -158,7 +160,7 @@ namespace DetectView
                 sb ??= new StringBuilder();
                 sb.Append(sb.Length > 0 ? " · #" : "#").Append(d.TrackId);
                 if (d.Stationary) sb.Append(" 정지");
-                if (d.Incident) sb.Append(" 유고");
+                if (d.Incident) sb.Append(d.ShoulderStop ? " 갓길" : " 유고");   // UI 테스트가 읽는다 (Common.ps1 Get-TrackMarks)
             }
             return sb?.ToString() ?? "";
         }
@@ -170,9 +172,12 @@ namespace DetectView
             if (d.TrackId <= 0) return $"{name} {d.Conf:0.00}";
             // 유고 후보 — 정지는 당연해서 '정지' 대신 '유고 후보'. 검출 점수는 붙이지 않는다: '유고?' 바로 뒤의 0.95 가 유고일 확률로 읽혔다
             // (2026-12-01 셋째 리뷰 — 시안 '후보 라벨' 안 2, 사용자 선택. 예전 'TRUCK #6 유고? 0.95')
-            if (d.Incident) return $"{name} #{d.TrackId} 유고 후보";
+            if (d.Incident) return d.ShoulderStop ? $"{name} #{d.TrackId} 갓길 정차" : $"{name} #{d.TrackId} 유고 후보";
             return d.Stationary ? $"{name} #{d.TrackId} 정지 {d.Conf:0.00}" : $"{name} #{d.TrackId} {d.Conf:0.00}";
         }
+
+        // 박스·라벨의 붓을 고르는 키 — 유고 후보는 클래스 색 대신 등급의 색
+        private static string PaintKey(Det d) => !d.Incident ? d.Label : d.ShoulderStop ? ShoulderKey : IncidentKey;
 
         private static (string Label, int Count)[] CountByLabel(IReadOnlyList<Det> dets)
         {
@@ -208,7 +213,7 @@ namespace DetectView
             for (int i = 0; i < dets.Count; i++)
             {
                 Det a = dets[i], b = _dets[i];
-                if (a.Label != b.Label || a.TrackId != b.TrackId || a.Stationary != b.Stationary || a.Incident != b.Incident
+                if (a.Label != b.Label || a.TrackId != b.TrackId || a.Stationary != b.Stationary || a.Incident != b.Incident || a.ShoulderStop != b.ShoulderStop
                     || Math.Abs(a.X - b.X) * sx >= 0.5 || Math.Abs(a.Y - b.Y) * sy >= 0.5
                     || Math.Abs(a.W - b.W) * sx >= 0.5 || Math.Abs(a.H - b.H) * sy >= 0.5
                     || Math.Round(a.Conf, 2) != Math.Round(b.Conf, 2))
@@ -247,7 +252,7 @@ namespace DetectView
             for (int i = 0; i < dets.Count; i++)
             {
                 var d = dets[i];
-                string key = d.Incident ? IncidentKey : d.Label;
+                string key = PaintKey(d);
                 var paint = theme.For(key);
                 var (x0, y0, x1, y1) = BoxEdges(d, sx, sy, ox, oy, ppd);
 
@@ -276,7 +281,7 @@ namespace DetectView
             for (int i = 0; i < dets.Count; i++)
             {
                 var d = dets[i];
-                var paint = theme.For(d.Incident ? IncidentKey : d.Label);
+                var paint = theme.For(PaintKey(d));
                 var (x0, y0, x1, y1) = BoxEdges(d, sx, sy, ox, oy, ppd);
 
                 // 라벨: 상자 위 (위에 자리가 없으면 아래, 그것도 없으면 상자 안 위쪽).
@@ -475,6 +480,7 @@ namespace DetectView
             {
                 if (_paints.TryGetValue(label, out var p)) return p;
                 var c = label == IncidentKey ? Res("Box.Incident", Color.FromRgb(0xF8, 0x71, 0x71))
+                    : label == ShoulderKey ? Res("Box.ShoulderStop", Color.FromRgb(0xFB, 0xBF, 0x24))
                     : Application.Current?.TryFindResource("Box." + label) is Color color ? color : _other;
                 // 라벨 글자·막대는 클래스 색 그대로(읽혀야 해서), 테두리·꺾쇠는 영상이 비쳐 보이게 옅게
                 var faint = Color.FromArgb((byte)Math.Round(c.A * _frameOpacity), c.R, c.G, c.B);

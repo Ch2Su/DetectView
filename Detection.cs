@@ -22,6 +22,9 @@ namespace DetectView
 
         /// <summary>유고 후보로 선언된 물체 (IncidentRules.cs) — 화면에서 박스를 빨갛게 강조한다. 추적하지 않은 검출은 false</summary>
         public bool Incident { get; init; }
+
+        /// <summary>그 유고 후보가 갓길 정차(낮음)다 — <see cref="Incident"/> 와 함께만 참. 박스를 빨강 대신 호박색으로, 라벨은 '갓길 정차' (2026-12-12 시안 '갓길 정차 알림' 안 2)</summary>
+        public bool ShoulderStop { get; init; }
     }
 
     /// <summary>

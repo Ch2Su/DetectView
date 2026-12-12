@@ -961,7 +961,7 @@ int SelfTest()
               $"감지기가 불리지 않은 공백: 3초 → {string.Join(" · ", gap3.Select(Ev))} (initial · 1967 추적 끝 · 5000 진입 이어야) / 1초 → {gap1.Count}건 (1 이어야)");
     }
 
-    // ⑪ 유고 규칙 (2026-11-03): IncidentRules.cs — 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 정지(Det.Stationary)는 추적기가 정하므로 여기선 값으로 준다
+    // ⑪ 유고 규칙 (2026-11-03): IncidentRules.cs — 차로(·갓길 — 12)에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 정지(Det.Stationary)는 추적기가 정하므로 여기선 값으로 준다
     {
         ZoneShape Rc(int id, RoiKind k, double x0, double y0, double x1, double y1) => new(id, k, [new(x0, y0), new(x1, y0), new(x1, y1), new(x0, y1)]);
         ZoneShape[] zs = [Rc(1, RoiKind.Lane, 0.30, 0.40, 0.70, 0.90), Rc(2, RoiKind.Shoulder, 0.80, 0.40, 1.00, 0.90), Rc(3, RoiKind.Stopline, 0.40, 0.80, 0.60, 0.85), Rc(4, RoiKind.Ignore, 0.30, 0.40, 0.50, 0.50)];
@@ -983,17 +983,17 @@ int SelfTest()
         Check(one.Count == 2 && one[0] is { Kind: ZoneEventKind.Incident } && Near(one[0].Ms, 5000, 40) && one[1] is { Kind: ZoneEventKind.IncidentEnd } && Near(one[1].Ms, 239 * 1000 / 30.0, 40) && Near(one[1].DwellMs, 7967, 80) && d1.ActiveCount == 0,
               $"차로에 혼자 멈춘 차: {string.Join(" · ", one.Select(Ie))} (손계산 5000 · 멈춤 끝 7967)");
 
-        // 2) 후보가 아닌 것들: 갓길·차로 밖 · 정지선·대기 구역 안 · 무시 구역 안 · 사람 · 움직이는 차 · 구역 없음
+        // 2) 후보가 아닌 것들: 차로·갓길 밖 · 정지선·대기 구역 안 · 무시 구역 안 · 사람 · 움직이는 차 · 구역 없음 (갓길 안은 2026-12-12 부터 '갓길 정차' — 12)
         int Count(Func<int, Det[]> make, ZoneShape[]? zones = null) => IncRun(make, 300, new IncidentDetector(), zones).Count;
-        int shoulder = Count(i => [V(1, 0.9, 0.7)]);
+        int outside = Count(i => [V(1, 0.75, 0.7)]);   // 차로(0.30~0.70)와 갓길(0.80~1.00) 사이
         int stopline = Count(i => [V(1, 0.5, 0.82)]);
         int ignore = Count(i => [V(1, 0.4, 0.45)]);
         int person = Count(i => [V(1, 0.5, 0.7, label: "person")]);
         int moving = Count(i => [V(1, 0.5, 0.7, still: false)]);
         int noZones = Count(i => [V(1, 0.5, 0.7)], zones: []);
         int onlyShoulderZone = Count(i => [V(1, 0.5, 0.7)], zones: [zs[1]]);
-        Check(shoulder == 0 && stopline == 0 && ignore == 0 && person == 0 && moving == 0 && noZones == 0 && onlyShoulderZone == 0,
-              $"후보 아님: 갓길 {shoulder} · 정지선·대기 안 {stopline} · 무시 안 {ignore} · 사람 {person} · 움직이는 차 {moving} · 구역 없음 {noZones} · 차로 구역 없음 {onlyShoulderZone} (모두 0 이어야)");
+        Check(outside == 0 && stopline == 0 && ignore == 0 && person == 0 && moving == 0 && noZones == 0 && onlyShoulderZone == 0,
+              $"후보 아님: 차로·갓길 밖 {outside} · 정지선·대기 안 {stopline} · 무시 안 {ignore} · 사람 {person} · 움직이는 차 {moving} · 구역 없음 {noZones} · 갓길 구역뿐이고 그 밖 {onlyShoulderZone} (모두 0 이어야)");
 
         // 3) 줄지어 선 정체: 같은 차로 구역에 정지한 차 4대(서로 자신 말고 3대 이상)는 후보가 아니다. 단 이미 선언한 뒤 뒤로 차가 밀려도 풀지 않는다
         var queue = IncRun(i => [V(1, 0.40, 0.55), V(2, 0.45, 0.60), V(3, 0.50, 0.65), V(4, 0.55, 0.70)], 300, new IncidentDetector());
@@ -1083,6 +1083,44 @@ int SelfTest()
               && reappearOut.Count == 2 && activeBefore == 1 && reappearOut[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "" } && Near(reappearOut[1].Ms, 6000, 40),
               $"1.2초 가려졌다 다시 보인 첫 프레임만 차로 밖 → {string.Join(" · ", reappear.Select(Ie))} (5000 선언뿐이어야) / " +
               $"다시 보인 뒤 계속 밖 → 8.13초에 아직 후보 {activeBefore}건 · {string.Join(" · ", reappearOut.Select(Ie))} (본 때부터 1초 뒤 해소 — 끝 시각 6000)");
+
+        // 12) 갓길 정차 (2026-12-12 사용자 선택 — 시안 '갓길 정차 알림' 안 2 · 5초): 갓길 구역에 멈춘 차도 5초에 선언하되 등급이 낮다(이벤트의 구역 유형이 갓길 → '갓길 정차 (낮음)').
+        //     예전엔 갓길 구역을 그려도 규칙이 보지 않아, 갓길에 선 차를 잡으려면 차로 구역이 갓길을 덮게 그려야 했다(제대로 '갓길'로 그리면 놓쳤다)
+        string Sh(ZoneEvent e) => $"{Ie(e)} {RoiKinds.Name(e.ZoneKind)} '{e.ActionText}'";
+        var d12 = new IncidentDetector();
+        var sh = IncRun(i => [V(1, 0.9, 0.7, still: i < 240)], 200, d12);
+        int shLane = d12.ActiveCountOf(RoiKind.Lane), shShoulder = d12.ActiveCountOf(RoiKind.Shoulder);
+        RoiKind? shKind = d12.ActiveKind(1);
+        sh.AddRange(IncRun(i => [V(1, 0.9, 0.7, still: i < 240)], 130, d12, from: 200));
+        var d12b = new IncidentDetector();
+        IncRun(i => [V(1, 0.9, 0.7)], 200, d12b);
+        var shReset = d12b.Reset();
+        Check(sh.Count == 2 && sh[0] is { Kind: ZoneEventKind.Incident, ZoneId: 2, ZoneKind: RoiKind.Shoulder } && Near(sh[0].Ms, 5000, 40) && sh[0].ActionText == "갓길 정차 (낮음)"
+              && sh[1] is { Kind: ZoneEventKind.IncidentEnd, ZoneKind: RoiKind.Shoulder, Note: "" } && sh[1].ActionText.StartsWith("갓길 정차 해소 (다시 움직임)")
+              && shLane == 0 && shShoulder == 1 && shKind == RoiKind.Shoulder && d12.ActiveKind(1) == null
+              && shReset.Count == 1 && shReset[0] is { Kind: ZoneEventKind.IncidentEnd, ZoneKind: RoiKind.Shoulder } && shReset[0].ActionText.StartsWith("관찰 끊김 (시크·구역 변경)"),
+              $"갓길에 혼자 멈춘 차: {string.Join(" · ", sh.Select(Sh))} · 6.7초에 차로 {shLane} · 갓길 {shShoulder} · 등급 {shKind} / Reset → {string.Join(" · ", shReset.Select(Sh))} " +
+              "(5000 Z2 갓길 '갓길 정차 (낮음)' → 해소 · 차로 0 · 갓길 1 · 끝 행도 갓길이어야)");
+        //     차로·갓길 구역이 겹치면 발을 품은 것 가운데 넓이가 가장 작은 것 — 차로 안에 따로 그린 갓길은 갓길, 갓길까지 덮게 그린 차로(갓길 구역 없음)는 차로
+        ZoneShape[] nested = [Rc(1, RoiKind.Lane, 0.30, 0.40, 1.00, 0.90), Rc(2, RoiKind.Shoulder, 0.80, 0.40, 1.00, 0.90)];
+        var inner = IncRun(i => [V(1, 0.9, 0.7), V(2, 0.5, 0.7)], 200, new IncidentDetector(), zones: nested);
+        var wide = IncRun(i => [V(1, 0.9, 0.7)], 200, new IncidentDetector(), zones: [nested[0]]);
+        var inShoulder = inner.FirstOrDefault(e => e.TrackId == 1);
+        var inLane = inner.FirstOrDefault(e => e.TrackId == 2);
+        Check(inner.Count == 2 && inShoulder is { ZoneId: 2, ZoneKind: RoiKind.Shoulder } && inLane is { ZoneId: 1, ZoneKind: RoiKind.Lane }
+              && wide.Count == 1 && wide[0] is { ZoneId: 1, ZoneKind: RoiKind.Lane },
+              $"차로 안에 그린 갓길: {string.Join(" · ", inner.Select(Sh))} (#1 Z2 갓길 · #2 Z1 차로 이어야) / 갓길까지 덮은 차로뿐 → {string.Join(" · ", wide.Select(Sh))} (Z1 차로 이어야)");
+        //     정체는 구역마다 따로 센다 — 차로 안에 그린 갓길에 3대(서로 자신 말고 2대) + 차로에 1대면 넷 다 후보, 갓길에 4대면 갓길의 정체라 후보 없음
+        var mixed = IncRun(i => [V(1, 0.84, 0.55), V(2, 0.88, 0.65), V(3, 0.92, 0.75), V(4, 0.6, 0.7)], 200, new IncidentDetector(), zones: nested);
+        var shQueue = IncRun(i => [V(1, 0.82, 0.5), V(2, 0.86, 0.6), V(3, 0.9, 0.7), V(4, 0.94, 0.8)], 200, new IncidentDetector(), zones: nested);
+        Check(mixed.Count == 4 && mixed.Count(e => e.ZoneKind == RoiKind.Shoulder) == 3 && mixed.Single(e => e.TrackId == 4).ZoneKind == RoiKind.Lane && shQueue.Count == 0,
+              $"정체는 구역마다: 갓길 3대 + 차로 1대 → {string.Join(" · ", mixed.Select(Sh))} (넷 다 — 갓길 셋 · 차로 하나) / 갓길 4대 → {shQueue.Count}건 (0 이어야)");
+        //     멈춘 채 발이 차로↔갓길 경계를 넘어가면(박스 떨림) 이어 세고, 등급·구역은 멈추기 시작한 쪽 (나눠 그린 차로끼리 — 8 — 와 같다)
+        var laneToShoulder = IncRun(i => [V(1, i < 90 ? 0.78 : 0.82, 0.7)], 200, new IncidentDetector(), zones: nested);
+        var shoulderToLane = IncRun(i => [V(1, i < 90 ? 0.82 : 0.78, 0.7)], 200, new IncidentDetector(), zones: nested);
+        Check(laneToShoulder.Count == 1 && laneToShoulder[0] is { ZoneId: 1, ZoneKind: RoiKind.Lane } && Near(laneToShoulder[0].Ms, 5000, 40)
+              && shoulderToLane.Count == 1 && shoulderToLane[0] is { ZoneId: 2, ZoneKind: RoiKind.Shoulder } && Near(shoulderToLane[0].Ms, 5000, 40),
+              $"멈춘 채 3초에 경계를 넘음: 차로→갓길 → {string.Join(" · ", laneToShoulder.Select(Sh))} (5000 Z1 차로) / 갓길→차로 → {string.Join(" · ", shoulderToLane.Select(Sh))} (5000 Z2 갓길)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우

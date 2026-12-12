@@ -284,7 +284,7 @@ namespace DetectView
                 {
                     if (ct.IsCancellationRequested) return;
                     if (!quiet) AddZoneEvents(ends);
-                    ShowIncidentCount(0);
+                    ShowIncidentCount(0, 0);
                     FrameBoxes.ClearIncidents();   // 박스는 그대로, 빨간 강조·라벨의 '유고 후보'만 걷는다
                 });
             }
@@ -756,9 +756,10 @@ namespace DetectView
                                 if (ie.Count > 0) (frameEvents ??= []).AddRange(ie);
                                 // VLM 설명: 유고 후보가 나온 이 프레임의 그림 영역만 떼어 둔다 — 행을 넣는 디스패치 뒤에 큐에 넣고 기다리지 않는다
                                 if (ie.Count > 0 && _vlmOn && replay == null) vlmJobs = PrepareVlmJobs(ie, dets);   // 다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다
-                                // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 '유고 후보'가 붙는다)
+                                // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 '유고 후보'가 붙는다 — 갓길 정차는 호박색 '갓길 정차')
                                 if (incidents.ActiveCount > 0)
-                                    dets = dets.Select(d => d.TrackId > 0 && incidents.IsActive(d.TrackId) ? d with { Incident = true } : d).ToList();
+                                    dets = dets.Select(d => d.TrackId > 0 && incidents.ActiveKind(d.TrackId) is RoiKind k
+                                        ? d with { Incident = true, ShoulderStop = k == RoiKind.Shoulder } : d).ToList();
                             }
                             catch (Exception ex) { Debug.WriteLine($"구역 이벤트 오류: {ex.Message}"); zoneEvents.Reset(); incidents.Reset("오류"); }
                         }
@@ -769,7 +770,7 @@ namespace DetectView
                     var badgeNow = badge;
                     string badgeTextNow = badgeText;
                     int viewShow = session?.ViewNow ?? 0;
-                    int incidentNow = incidents.ActiveCount;
+                    int incidentNow = incidents.ActiveCountOf(RoiKind.Lane), shoulderNow = incidents.ActiveCountOf(RoiKind.Shoulder);
                     bool replayingNow = replay != null;
 
                     await Dispatcher.InvokeAsync(() =>
@@ -782,7 +783,7 @@ namespace DetectView
                         ShowSceneBadge(badgeNow, badgeTextNow);
                         if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
                         if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
-                        ShowIncidentCount(incidentNow);
+                        ShowIncidentCount(incidentNow, shoulderNow);
                         if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
 
                         // 시크가 대기 중이면 이 프레임은 이전 위치의 것 → 진행 표시를 되돌리지 않는다

@@ -39,7 +39,8 @@ if (args.Length > 3)
                 {
                     "lane" => RoiKind.Lane,
                     "stopline" => mode == "road" ? null : RoiKind.Stopline,
-                    "shoulder" => mode == "lane+stop" ? RoiKind.Ignore : null,   // 앱의 갓길 구역은 규칙에 안 걸려 도로 구역 안에서 빼려면 무시 구역으로 둔다
+                    // lane+stop 은 갓길에 선 차를 빼고 잰다 — 무시 구역으로 둔다(갓길 구역으로 두면 2026-12-12 부터 앱이 '갓길 정차'로 선언한다). road 모드의 차로 구역은 갓길까지 덮는다
+                    "shoulder" => mode == "lane+stop" ? RoiKind.Ignore : null,
                     _ => throw new ArgumentException($"구역 유형을 모름: {kind}"),
                 };
                 if (k is { } kk) list.Add(new ZoneShape(list.Count + 1, kk, pts));

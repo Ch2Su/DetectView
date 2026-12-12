@@ -24,6 +24,7 @@ CCTV 영상에서 차로에 멈춰 선 차량(유고 후보)을 찾아 주는 �
   천천히 하는 줌·팬으로 뷰를 벗어나는 것도 알아채고, 영상에 덧씌운 고정 글자(지명·방향 등)는 맞춤에서 뺍니다.
 - **구역 진입·나감 로그** — 물체가 구역에 들고 날 때마다 영상 아래 이벤트 로그에 한 줄(`00:11.2 CAR #40 Z1 차로 진입`)이 쌓이고, [CSV 저장]으로 영상 옆 `<영상>.events.csv` 에 남깁니다.
 - **유고 후보** — 차량이 차로 구역에 멈춘 채 5초 넘게 있으면 박스가 빨갛게(`TRUCK #14 유고 후보`) 바뀌고 로그에 행이 남습니다. 정지선·대기 구역의 정차와 줄지어 선 정체는 빼고 봅니다.
+  갓길 구역에 멈춘 차는 한 단계 낮은 `갓길 정차`로 호박색 박스·행이 되고 머리줄에서 따로 셉니다.
   차가 다시 움직이면 `유고 해소`, 카메라가 돌아가 더 지켜볼 수 없으면 `관찰 끊김 — 확인 필요` 행이 남습니다. 후보 행의 [다시 보기]로 그 장면(멈추기 2초 전 ~ 후보가 된 2초 뒤)을 다시 볼 수 있습니다.
 - **VLM 설명 (선택, 기본 꺼짐)** — 켜면 유고 후보마다 이 PC 의 로컬 VLM([Ollama](https://ollama.com) `qwen3.5:4b`)이 그 차 주변 그림을 보고 단서(출동 차량 · 경광등 · 차로 위 사람 · 앞에 선 차 …)와 한 줄 설명을 붙입니다.
   참고용이라 유고 판정은 바꾸지 않고, 그림은 PC 밖으로 나가지 않습니다.
@@ -133,7 +134,7 @@ pwsh tests/ui/Run-All.ps1
   |---|---|
   | 없음 | `Test-VfrPlayback`(`tests/ui/media` 의 표본) · `Test-ScreenHud`(마지막 'HUD → 파일 전환' 단계만 `test1`) |
   | `test1.mp4` | `Test-FilePlayback` · `Test-NpuSwitch` · `Test-FileDetectFault`(5단계만 `test4`) |
-  | `test4.mp4` | `Test-Tracking` · `Test-Roi` · `Test-Incident` · `Test-VlmAnnotation` · `Test-ViewIdentity`(`test4` 조각을 이어 붙인 합성 영상) |
+  | `test4.mp4` | `Test-Tracking` · `Test-Roi` · `Test-Incident` · `Test-ShoulderStop` · `Test-VlmAnnotation` · `Test-ViewIdentity`(`test4` 조각을 이어 붙인 합성 영상) |
   | `test1` + `test4` | `Test-ZoneEvents` |
   | `test4` + `test5` | `Test-SceneChange` |
   | `test6.mp4` | `Test-CameraPose` |

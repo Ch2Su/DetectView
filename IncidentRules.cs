@@ -8,27 +8,34 @@ namespace DetectView
     internal sealed record IncidentOptions
     {
         /// <summary>
-        /// 차로에서 '정지'가 이만큼(ms) 이어지면 유고 후보 — '정지' 판정(추적기: 1초 동안 거의 안 움직임, 관측이 짧으면 0.2초부터) 위에 더하는 값이다.
-        /// 사용자가 5초를 골랐다 (3·5·10초 중): 신호대기 안의 정지를 덜 잡고 사고 차량을 너무 늦게 잡지도 않는 중간값
+        /// 차로(또는 갓길)에서 '정지'가 이만큼(ms) 이어지면 유고 후보 — '정지' 판정(추적기: 1초 동안 거의 안 움직임, 관측이 짧으면 0.2초부터) 위에 더하는 값이다.
+        /// 사용자가 5초를 골랐다 (3·5·10초 중): 신호대기 안의 정지를 덜 잡고 사고 차량을 너무 늦게 잡지도 않는 중간값.
+        /// 갓길 정차도 같은 값이다(2026-12-12 사용자 선택 — 고속도로 갓길은 비상 때만 서는 곳이라 더 기다릴 까닭이 적다)
         /// </summary>
         public double HoldMs { get; init; } = 5000;
         /// <summary>정지 판정이 끊기거나 구역을 벗어나도 이 시간(ms) 안에 돌아오면 이어진 것으로 본다 — 박스 떨림·잠깐의 판정 흔들림을 흡수</summary>
         public double GraceMs { get; init; } = 1000;
         /// <summary>추적이 이만큼(ms) 끊기면 '추적 끝' (이보다 짧은 가림은 추적기가 이어 준다)</summary>
         public double LostMs { get; init; } = 1500;
-        /// <summary>같은 차로 구역에 (자신 말고) 정지한 차량이 이만큼 이상이면 줄지어 선 정체로 보고 유고 후보로 치지 않는다 — 단 이미 선언한 것은 풀지 않는다</summary>
+        /// <summary>같은 차로(갓길) 구역에 (자신 말고) 정지한 차량이 이만큼 이상이면 줄지어 선 정체로 보고 유고 후보로 치지 않는다 — 단 이미 선언한 것은 풀지 않는다.
+        /// 갓길 구역은 그 구역 안에서 따로 센다(IC 출구 갓길에 선 줄)</summary>
         public int QueueOthers { get; init; } = 3;
     }
 
     /// <summary>
-    /// 유고 규칙 (유고 감지 4단계, 2026-11-03) — 순수 알고리즘. 지금 규칙은 하나다(사용자가 고름): <b>차로 구역에 멈춘 차량</b>.
+    /// 유고 규칙 (유고 감지 4단계, 2026-11-03) — 순수 알고리즘. 규칙은 하나다(사용자가 고름): <b>도로 구역에 멈춘 차량</b> — 등급은 멈춘 구역이 정한다.
     /// 추적기를 거친 차량 박스(<see cref="DuplicateBoxes.GroupOf"/> 가 vehicle — car·truck·bus·motorcycle·scooter·bicycle·pickup·responder)가
-    /// <see cref="Det.Stationary"/> 인 채 발 위치(박스 아래 가운데, 프레임 0~1 좌표)가 차로 구역 안에서 <see cref="IncidentOptions.HoldMs"/> 이어지면 유고 후보를 선언한다.
+    /// <see cref="Det.Stationary"/> 인 채 발 위치(박스 아래 가운데, 프레임 0~1 좌표)가 차로·갓길 구역 안에서 <see cref="IncidentOptions.HoldMs"/> 이어지면 유고 후보를 선언한다 —
+    /// 차로면 '차로 정차 (높음)', 갓길이면 '갓길 정차 (낮음)'(이벤트의 <see cref="ZoneEvent.ZoneKind"/>).
     /// <list type="bullet">
-    /// <item>제외: 발이 무시 구역 안, 발이 정지선·대기 구역 안(신호대기), 같은 차로 구역에 정지한 차량이 자신 말고 <see cref="IncidentOptions.QueueOthers"/> 대 이상(줄지어 선 정체)</item>
+    /// <item>갓길(2026-12-12 사용자 선택 — 시안 '갓길 정차 알림' 안 2): 예전엔 갓길 구역을 그려도 규칙이 보지 않아, 갓길에 선 차를 잡으려면 차로 구역이 갓길을 덮게 그려야 했다
+    /// (갓길을 제대로 '갓길'로 그리면 오히려 놓쳤다). 정답 붙은 ITS 영상에서 문제 차량이 있는 영상 11개 중 7개가 갓길·도류대 정차였다(experiments/PixelRule/README.md '구역을 그려서')</item>
+    /// <item>발을 품은 차로·갓길 구역이 여럿이면 넓이가 가장 작은 것 — 차로 구역 안에 갓길을 따로 그리면 그 자리는 갓길이다. 갓길까지 덮게 그린 차로 구역은 그대로 차로다</item>
+    /// <item>제외: 발이 무시 구역 안, 발이 정지선·대기 구역 안(신호대기), 같은 차로·갓길 구역에 정지한 차량이 자신 말고 <see cref="IncidentOptions.QueueOthers"/> 대 이상(줄지어 선 정체)</item>
     /// <item>선언한 뒤엔 정체 제외를 다시 보지 않는다 — 사고 차량 뒤로 차가 밀려 정체가 생기는 게 흔한 결과라, 그걸로 유고를 풀면 사고를 놓친다</item>
     /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/> 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
-    /// <item>갓길 정차·차로 위 사람은 이번 규칙에 없다 (사용자가 차로 정차만 골랐다)</item>
+    /// <item>멈춘 채 발이 차로↔갓길 경계를 넘나들어도 이어 센다 — 등급·구역 번호는 멈추기 시작한 구역(나눠 그린 차로끼리와 같다)</item>
+    /// <item>차로 위 사람은 이번 규칙에 없다</item>
     /// </list>
     /// 이벤트는 <see cref="ZoneEvent"/>(Incident·IncidentEnd)라 구역 이벤트와 같은 로그·CSV 로 간다. 한 스레드(재생 루프)에서만 쓴다
     /// </summary>
@@ -43,6 +50,7 @@ namespace DetectView
             public double FalseSinceMs = -1; // 조건이 거짓인 것을 처음 본 때 (참으로 돌아오면 -1) — 보인 프레임으로만 잡는다
             public bool Declared;
             public int ZoneId;
+            public RoiKind ZoneKind = RoiKind.Lane;   // 멈추기 시작한 구역의 유형 — 차로(높음)·갓길(낮음)
         }
 
         private readonly IncidentOptions _o;
@@ -52,11 +60,17 @@ namespace DetectView
 
         public IncidentDetector(IncidentOptions? options = null) => _o = options ?? new IncidentOptions();
 
-        /// <summary>지금 선언된(풀리지 않은) 유고 후보 수</summary>
+        /// <summary>지금 선언된(풀리지 않은) 유고 후보 수 — 차로·갓길 모두</summary>
         public int ActiveCount => _tracks.Values.Count(s => s.Declared);
+
+        /// <summary>지금 선언된 유고 후보 가운데 멈추기 시작한 구역이 이 유형인 것의 수 (헤더의 '⚠ 유고 후보 N' · '갓길 정차 N')</summary>
+        public int ActiveCountOf(RoiKind kind) => _tracks.Values.Count(s => s.Declared && s.ZoneKind == kind);
 
         /// <summary>이 추적 번호가 지금 유고 후보인가 (화면 박스 강조용)</summary>
         public bool IsActive(int trackId) => _tracks.TryGetValue(trackId, out var s) && s.Declared;
+
+        /// <summary>이 추적 번호가 지금 유고 후보면 그 등급(멈추기 시작한 구역의 유형 — 차로·갓길), 아니면 null</summary>
+        public RoiKind? ActiveKind(int trackId) => _tracks.TryGetValue(trackId, out var s) && s.Declared ? s.ZoneKind : null;
 
         /// <summary>멈춘 상태 (화면 전환 뒤 Reset 까지 — 구역 이벤트와 같다)</summary>
         public bool Suspended => _suspended;
@@ -86,12 +100,12 @@ namespace DetectView
         {
             var ends = new List<ZoneEvent>();
             foreach (var (id, s) in _tracks)
-                if (s.Declared) ends.Add(End(id, s, s.LastTrueMs, note, lost: false, zoneKind: RoiKind.Lane));
+                if (s.Declared) ends.Add(End(id, s, s.LastTrueMs, note, lost: false));
             return ends;
         }
 
-        private static ZoneEvent End(int id, State s, double ms, string note, bool lost, RoiKind zoneKind) =>
-            new(ZoneEventKind.IncidentEnd, ms, id, s.Label, s.ZoneId, zoneKind, DwellMs: ms - s.Since, Lost: lost, Note: note);
+        private static ZoneEvent End(int id, State s, double ms, string note, bool lost) =>
+            new(ZoneEventKind.IncidentEnd, ms, id, s.Label, s.ZoneId, s.ZoneKind, DwellMs: ms - s.Since, Lost: lost, Note: note);
 
         /// <summary>이번 프레임에서 확정된 유고 후보 선언·해소 이벤트들 (없으면 빈 목록)</summary>
         public List<ZoneEvent> Update(IReadOnlyList<Det> dets, IReadOnlyList<ZoneShape> zones, double ms, int frameW, int frameH)
@@ -105,8 +119,8 @@ namespace DetectView
                 return events;
             }
 
-            // 1) 차량마다 발 위치 → (조건에 맞는 차로 구역, 정지선·대기 안인가, 무시 안인가). 정체 제외를 위해 차로 구역별 정지 차량 수를 센다
-            var cands = new List<(Det D, ZoneShape? Lane, bool Cond)>();
+            // 1) 차량마다 발 위치 → (발을 품은 도로 구역 — 차로·갓길 가운데 가장 작은 것, 정지선·대기 안인가, 무시 안인가). 정체 제외를 위해 도로 구역별 정지 차량 수를 센다
+            var cands = new List<(Det D, ZoneShape? Road, bool Cond)>();
             var stationaryIn = new Dictionary<int, int>();
             foreach (var d in dets)
             {
@@ -114,26 +128,27 @@ namespace DetectView
                 double fx = RoiGeometry.Clamp01((d.X + d.W / 2) / frameW);
                 double fy = RoiGeometry.Clamp01((d.Y + d.H) / frameH);
                 if (zones.Any(z => z.Kind == RoiKind.Ignore && z.Contains(fx, fy))) { cands.Add((d, null, false)); continue; }
-                ZoneShape? lane = null;
-                double laneArea = double.MaxValue;
+                ZoneShape? road = null;
+                double roadArea = double.MaxValue;
                 bool stopline = false;
                 foreach (var z in zones)
                 {
                     if (!z.Contains(fx, fy)) continue;
                     if (z.Kind == RoiKind.Stopline) stopline = true;
-                    else if (z.Kind == RoiKind.Lane)
+                    else if (z.Kind is RoiKind.Lane or RoiKind.Shoulder)
                     {
+                        // 차로와 갓길을 함께 견준다 — 차로 구역 안에 따로 그린 갓길은 더 작으니 그 자리는 갓길이 된다(넓이가 같으면 먼저 그린 것)
                         double a = RoiGeometry.Area(z.Points);
-                        if (a < laneArea) { laneArea = a; lane = z; }
+                        if (a < roadArea) { roadArea = a; road = z; }
                     }
                 }
-                if (lane != null && d.Stationary) stationaryIn[lane.Id] = stationaryIn.GetValueOrDefault(lane.Id) + 1;
-                cands.Add((d, lane, d.Stationary && lane != null && !stopline));
+                if (road != null && d.Stationary) stationaryIn[road.Id] = stationaryIn.GetValueOrDefault(road.Id) + 1;
+                cands.Add((d, road, d.Stationary && road != null && !stopline));
             }
 
             // 2) 조건이 참인 차량의 후보·선언, 거짓인 차량의 풀림
             _seen.Clear();
-            foreach (var (d, lane, cond) in cands)
+            foreach (var (d, road, cond) in cands)
             {
                 _seen.Add(d.TrackId);
                 _tracks.TryGetValue(d.TrackId, out State? s);
@@ -142,27 +157,27 @@ namespace DetectView
                     // LostMs 넘게 못 본 차가 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 3) 의
                     // '추적 끝'이 아직 나지 않았다. 추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 이으므로, 이 관측을 반영하기 전에 같은 판정을 하고 다시 보인 때부터 센다.
                     // 예전엔 공백 앞의 '멈춘 시각'에서 이어 세어 화면이 3초 끊겼다 돌아오자마자 선언했다 — 못 본 시간을 정차로 셌다 (2026-11-28 GPT-6.2 Astra 리뷰 1번)
-                    if (s.Declared) events.Add(End(d.TrackId, s, s.LastSeenMs, "추적 끝", lost: true, RoiKind.Lane));
+                    if (s.Declared) events.Add(End(d.TrackId, s, s.LastSeenMs, "추적 끝", lost: true));
                     _tracks.Remove(d.TrackId);
                     s = null;
                 }
                 if (s != null) { s.LastSeenMs = ms; s.Label = d.Label; }
 
                 bool declared = s?.Declared == true;
-                bool queue = lane != null && stationaryIn.GetValueOrDefault(lane.Id) - 1 >= _o.QueueOthers;
+                bool queue = road != null && stationaryIn.GetValueOrDefault(road.Id) - 1 >= _o.QueueOthers;
                 bool holds = cond && (declared || !queue);
 
                 if (holds)
                 {
                     s ??= _tracks[d.TrackId] = new State { Label = d.Label, LastSeenMs = ms };
-                    if (s.Since < 0) { s.Since = ms; s.ZoneId = lane!.Id; }
+                    if (s.Since < 0) { s.Since = ms; s.ZoneId = road!.Id; s.ZoneKind = road.Kind; }
                     s.LastTrueMs = ms;
                     s.FalseSinceMs = -1;
                     if (!s.Declared && ms - s.Since >= _o.HoldMs)
                     {
                         s.Declared = true;
                         // 박스는 판정에 안 쓰고 검수 기록(label.json — 사용자가 이 차를 정상·돌발로 고른 것)이 차를 가리키는 데만 쓴다
-                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, RoiKind.Lane, DwellMs: ms - s.Since) { Box = NormBox.Of(d, frameW, frameH) });
+                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, s.ZoneKind, DwellMs: ms - s.Since) { Box = NormBox.Of(d, frameW, frameH) });
                     }
                 }
                 else if (s != null && s.Since >= 0)
@@ -173,7 +188,7 @@ namespace DetectView
                     if (s.FalseSinceMs < 0) s.FalseSinceMs = ms;
                     if (ms - s.FalseSinceMs >= _o.GraceMs)
                     {
-                        if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, "", lost: false, RoiKind.Lane));
+                        if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, "", lost: false));
                         _tracks.Remove(d.TrackId);
                     }
                 }
@@ -183,7 +198,7 @@ namespace DetectView
             foreach (var (id, s) in _tracks.ToList())
             {
                 if (_seen.Contains(id) || ms - s.LastSeenMs < _o.LostMs) continue;
-                if (s.Declared) events.Add(End(id, s, s.LastSeenMs, "추적 끝", lost: true, RoiKind.Lane));
+                if (s.Declared) events.Add(End(id, s, s.LastSeenMs, "추적 끝", lost: true));
                 _tracks.Remove(id);
             }
             return events;

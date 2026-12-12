@@ -301,14 +301,17 @@ function Get-TrackMarks($El) {
     $ids = [System.Collections.Generic.List[int]]::new()
     $still = [System.Collections.Generic.List[int]]::new()
     $inc = [System.Collections.Generic.List[int]]::new()
+    $sh = [System.Collections.Generic.List[int]]::new()
     foreach ($part in ($s -split ' · ' | Where-Object { $_ })) {
-        if ($part -notmatch '^#([1-9]\d*)( 정지)?( 유고)?$') { return $null }
+        # 유고 후보는 ' 유고'(차로), 갓길 정차(한 단계 낮은 후보 — 2026-12-12)는 ' 갓길' (BoxLayer.BuildTrackText)
+        if ($part -notmatch '^#([1-9]\d*)( 정지)?( 유고| 갓길)?$') { return $null }
         $id = [int]$Matches[1]
         $ids.Add($id)
         if ($Matches[2]) { $still.Add($id) }
-        if ($Matches[3]) { $inc.Add($id) }
+        if ($Matches[3] -eq ' 유고') { $inc.Add($id) }
+        elseif ($Matches[3] -eq ' 갓길') { $sh.Add($id) }
     }
-    [pscustomobject]@{ Text = $s; Ids = $ids; Stationary = $still; Incidents = $inc }
+    [pscustomobject]@{ Text = $s; Ids = $ids; Stationary = $still; Incidents = $inc; Shoulder = $sh }
 }
 
 # 박스마다 번호가 하나씩 붙었는가(번호 수 = '검출 N', 번호는 겹치지 않음). 재생 중엔 두 값을 읽는 사이 프레임이 바뀔 수 있어

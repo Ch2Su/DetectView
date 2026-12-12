@@ -67,6 +67,8 @@
         <SolidColorBrush x:Key="DangerTextBrush" Color="{StaticResource DangerTextColor}" po:Freeze="True"/>
         <!-- 이벤트 로그의 유고 후보 행 바탕 (MainWindow.Events.cs EventListItem.RowBack — 2026-12-01 시안 '작은 개선' a) -->
         <SolidColorBrush x:Key="IncidentRowBrush" Color="{StaticResource DangerColor}" Opacity="0.10" po:Freeze="True"/>
+        <!-- 갓길 정차(한 단계 낮은 유고 후보) 행 바탕 — 같은 농도의 호박 (2026-12-12 시안 '갓길 정차 알림' 안 2). 글자·막대는 WarnBrush -->
+        <SolidColorBrush x:Key="ShoulderRowBrush" Color="{StaticResource WarnColor}" Opacity="0.10" po:Freeze="True"/>
         <!-- 검수 (MainWindow.Review.cs — 2026-12-12 시안 '검수' 안 2): 사용자가 찍은 차의 행 바탕, 검수 칩·판정 줄의 고른 값 바탕 -->
         <SolidColorBrush x:Key="UserMarkRowBrush" Color="{StaticResource AccentColor}" Opacity="0.08" po:Freeze="True"/>
         <SolidColorBrush x:Key="ReviewOkBackBrush" Color="{StaticResource OkColor}" Opacity="0.16" po:Freeze="True"/>
@@ -101,6 +103,7 @@
         <!-- 작은 물체의 라벨·꺾쇠 (2026-11-02): 화면에서 물체 크기 √(폭×높이) 가 FullSizeFrom(DIP) 이상이면 기본 크기, 그보다 작으면
              라벨(글자·여백·막대)과 모서리 꺾쇠(굵기·팔 길이의 하한)를 크기에 비례해 줄인다. MinScale 이 하한 (글자 11 → 약 5 — 처음엔 0.6(6.6)이었고 사용자 요청으로 낮췄다, 아래 줄) -->
         <Color x:Key="Box.Incident">#F87171</Color>           <!-- 유고 후보로 선언된 물체의 박스·라벨 (DangerColor 와 같은 값) — 클래스 색 대신 -->
+        <Color x:Key="Box.ShoulderStop">#FBBF24</Color>       <!-- 갓길 정차(한 단계 낮은 유고 후보)의 박스·라벨 (WarnColor 와 같은 값 — 2026-12-12 시안 '갓길 정차 알림' 안 2). truck 주황(#FFAB5E) · scooter 노랑(#F6DE6B)과 가까워 라벨 글자로 가른다 -->
         <sys:Double x:Key="Box.FullSizeFrom">48</sys:Double>
         <sys:Double x:Key="Box.MinScale">0.45</sys:Double>   <!-- 2026-11-03: 0.6 → 0.45 (사용자 요청 — 작은 물체를 더 줄이고 아래 TinyOpacity 로 더 옅게) -->
         <sys:Double x:Key="Box.TinySize">14</sys:Double>       <!-- 이 크기(DIP, √(폭×높이)) 이하는 가장 옅게 (Box.FullSizeFrom 에서 1 로 직선) -->

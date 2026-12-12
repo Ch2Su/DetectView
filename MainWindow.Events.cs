@@ -46,13 +46,15 @@ namespace DetectView
             {
                 bool incident = e.Kind == ZoneEventKind.Incident;
                 LabelText = $"{(incident ? "⚠ " : "")}{e.Label.ToUpperInvariant()} #{e.TrackId}";
-                LabelBrush = incident ? RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed) : RoiTheme.BoxBrushOf(e.Label);
+                LabelBrush = !incident ? RoiTheme.BoxBrushOf(e.Label)
+                           : e.IsShoulderStop ? RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod) : RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed);
                 ZoneText = e.ZoneName;
                 ZoneBrush = RoiTheme.SolidOf(e.ZoneKind);
             }
-            // 유고 후보 행은 빨갛게, 풀린 행(다시 움직임)은 초록, 관찰이 끊긴 행(확인 필요)은 호박색으로 (그 밖의 이벤트는 기본 글자색 — ZoneEvent.ActionText)
+            // 유고 후보 행은 빨갛게(갓길 정차는 호박), 풀린 행(다시 움직임)은 초록, 관찰이 끊긴 행(확인 필요)은 호박색으로 (그 밖의 이벤트는 기본 글자색 — ZoneEvent.ActionText)
             ActionBrush = e.Kind switch
             {
+                ZoneEventKind.Incident when e.IsShoulderStop => RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod),
                 ZoneEventKind.Incident => RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed),
                 ZoneEventKind.IncidentEnd when e.Note.Length == 0 => RoiTheme.Res<Brush>("OkBrush", Brushes.LightGreen),
                 ZoneEventKind.IncidentEnd => RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod),
@@ -61,13 +63,17 @@ namespace DetectView
             };
             ActionText = e.ActionText;
             // 유고 후보 행만 옅은 빨강 바탕 · 왼쪽 막대 · 위아래 여백 · 굵은 글자 — 로그를 훑을 때 눈에 걸리게 (2026-12-01 시안 '작은 개선' a, 사용자 선택).
-            // 막대(3px) 만큼 왼쪽 여백을 줄여 글자 줄은 다른 행과 같다. 사용자 표시 행도 같은 꼴에 파랑 (2026-12-12 시안 '검수')
+            // 막대(3px) 만큼 왼쪽 여백을 줄여 글자 줄은 다른 행과 같다. 사용자 표시 행도 같은 꼴에 파랑 (2026-12-12 시안 '검수').
+            // 갓길 정차(한 단계 낮은 후보)는 같은 꼴에 호박 — 빨강 = 차로, 호박 = 갓길 (2026-12-12 시안 '갓길 정차 알림' 안 2, 사용자 선택)
             bool candidate = e.Kind == ZoneEventKind.Incident;
+            bool shoulder = candidate && e.IsShoulderStop;
             bool userMark = e.Kind == ZoneEventKind.UserMark;
-            RowBack = candidate ? RoiTheme.Res<Brush>("IncidentRowBrush", Brushes.Transparent)
+            RowBack = shoulder ? RoiTheme.Res<Brush>("ShoulderRowBrush", Brushes.Transparent)
+                    : candidate ? RoiTheme.Res<Brush>("IncidentRowBrush", Brushes.Transparent)
                     : userMark ? RoiTheme.Res<Brush>("UserMarkRowBrush", Brushes.Transparent) : Brushes.Transparent;
             RowEdge = candidate || userMark ? new Thickness(3, 0, 0, 0) : new Thickness(0);
-            RowEdgeBrush = candidate ? RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed)
+            RowEdgeBrush = shoulder ? RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod)
+                         : candidate ? RoiTheme.Res<Brush>("DangerBrush", Brushes.IndianRed)
                          : userMark ? RoiTheme.Res<Brush>("AccentBrush", Brushes.LightSkyBlue) : Brushes.Transparent;
             RowPadding = candidate || userMark ? new Thickness(3, 4, 6, 4) : new Thickness(6, 0, 6, 0);
             ActionWeight = candidate || userMark ? FontWeights.SemiBold : FontWeights.Normal;
@@ -87,7 +93,7 @@ namespace DetectView
         public FontWeight ActionWeight { get; }
         public Brush RowBack { get; }
         public Thickness RowEdge { get; }
-        /// <summary>왼쪽 막대 색 — 유고 후보 빨강 · 사용자 표시 파랑</summary>
+        /// <summary>왼쪽 막대 색 — 유고 후보 빨강 · 갓길 정차 호박 · 사용자 표시 파랑</summary>
         public Brush RowEdgeBrush { get; }
         public Thickness RowPadding { get; }
         /// <summary>[다시 보기] 버튼 — 유고 후보 행에만 (MainWindow.Replay.cs)</summary>
@@ -323,20 +329,29 @@ namespace DetectView
             _eventItems.Clear();
             _eventLog.Clear();
             _eventCount = 0;
-            if (!keepIncidentCount) ShowIncidentCount(0);
+            if (!keepIncidentCount) ShowIncidentCount(0, 0);
             UpdateEventPanel();
         }
 
-        private int _incidentCount;
+        private int _incidentCount, _shoulderCount;
 
         // 지금 풀리지 않은 유고 후보 수 — 헤더에 빨간 글자로 (로그를 접어 둬도 보이게). 보이는 프레임의 상태라 일시정지하면 그대로 남는다.
+        // 갓길 정차(한 단계 낮은 후보)는 그 옆에 호박색으로 따로 센다 — '⚠ 유고 후보 1' 만 보고 차로인지 갓길인지 모르지 않게 (2026-12-12 시안 '갓길 정차 알림' 안 2).
         // 프레임마다 부르므로 같은 값이면 건드리지 않는다. 0 이면 숨긴다 (UIA 에서도 사라진다)
-        private void ShowIncidentCount(int n)
+        private void ShowIncidentCount(int lane, int shoulder)
         {
-            if (n == _incidentCount) return;
-            _incidentCount = n;
-            Txt_EventIncident.Text = n > 0 ? $"⚠ 유고 후보 {n}" : "";
-            Txt_EventIncident.Visibility = n > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (lane != _incidentCount)
+            {
+                _incidentCount = lane;
+                Txt_EventIncident.Text = lane > 0 ? $"⚠ 유고 후보 {lane}" : "";
+                Txt_EventIncident.Visibility = lane > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            if (shoulder != _shoulderCount)
+            {
+                _shoulderCount = shoulder;
+                Txt_EventShoulder.Text = shoulder > 0 ? $"갓길 정차 {shoulder}" : "";
+                Txt_EventShoulder.Visibility = shoulder > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         // 헤더 글자·버튼·접힘 — 영상(파일)일 때만 패널이 보인다 (ApplyModeToUi 도 부른다)

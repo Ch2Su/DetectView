@@ -12,7 +12,8 @@ namespace DetectView
         Exit,
         /// <summary>표시: 화면이 전환돼 구역 이벤트를 멈췄다 (어느 뷰인지 몰라 구역이 맞는지 알 수 없다)</summary>
         ViewChanged,
-        /// <summary>유고 후보 — 차로에 멈춘 차량이 기준 시간 넘게 이어졌다 (IncidentRules.cs). <see cref="ZoneEvent.DwellMs"/> = 그때까지 멈춘 시간</summary>
+        /// <summary>유고 후보 — 차로(높음)·갓길(낮음 — <see cref="ZoneEvent.ZoneKind"/> 가 Shoulder)에 멈춘 차량이 기준 시간 넘게 이어졌다 (IncidentRules.cs).
+        /// <see cref="ZoneEvent.DwellMs"/> = 그때까지 멈춘 시간</summary>
         Incident,
         /// <summary>유고 후보가 풀렸다 (다시 움직임·구역을 나감·추적 끝·화면 전환·시크). <see cref="ZoneEvent.DwellMs"/> = 유고 후보가 된 뒤 이어진 시간이 아니라 멈춘 전체 시간</summary>
         IncidentEnd,
@@ -50,15 +51,18 @@ namespace DetectView
 
         public string ZoneName => ZoneId == 0 ? "" : $"Z{ZoneId} {RoiKinds.Name(ZoneKind)}";
 
+        /// <summary>갓길 정차 — 유고 후보 가운데 등급이 낮은 것 (멈추기 시작한 구역이 갓길. 2026-12-12 시안 '갓길 정차 알림' 안 2 — 호박색으로 따로 보인다)</summary>
+        public bool IsShoulderStop => (Kind is ZoneEventKind.Incident or ZoneEventKind.IncidentEnd) && ZoneKind == RoiKind.Shoulder;
+
         /// <summary>화면의 동작 글자</summary>
         public string ActionText => Kind switch
         {
             ZoneEventKind.Enter => Initial ? "이미 안에 있음" : "진입",
             ZoneEventKind.Exit => Lost ? "나감 (추적 끝)" : "나감",
-            ZoneEventKind.Incident => "유고 후보 — 차로 정차 (높음)",
+            ZoneEventKind.Incident => IsShoulderStop ? "갓길 정차 (낮음)" : "유고 후보 — 차로 정차 (높음)",
             // 끝난 유고 후보 — 차가 움직였거나 차로를 벗어났으면(사유 없음) '해소', 그 밖(화면 전환·시크·구역 변경·추적 끝·오류)은 결말을 모르는 채 관찰이 끊긴 것이라
             // '확인 필요'로 남긴다. 예전엔 모두 '유고 해소 (사유)' 초록이라 카메라가 돌았을 뿐인데 사고가 풀린 것처럼 읽혔다(2026-12-01 셋째 리뷰 — 시안 '끝난 행' 안 2, 사용자 선택)
-            ZoneEventKind.IncidentEnd => Note.Length == 0 ? $"유고 해소 (다시 움직임) · 멈춤 {DwellMs / 1000:0.0}초"
+            ZoneEventKind.IncidentEnd => Note.Length == 0 ? $"{(IsShoulderStop ? "갓길 정차" : "유고")} 해소 (다시 움직임) · 멈춤 {DwellMs / 1000:0.0}초"
                                                           : $"관찰 끊김 ({Note}) — 확인 필요 · 멈춤 {DwellMs / 1000:0.0}초",
             ZoneEventKind.UserMark => "놓친 사고 — 사용자 표시",
             // 화면 전환 표시 — 뷰를 알아봤으면 Note 에 그 뷰("V2 · 구역 3개"), 못 알아봤으면 이벤트를 멈춘다 (화면 식별 2b)
