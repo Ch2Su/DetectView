@@ -1,0 +1,103 @@
+using System.Globalization;
+using System.Text;
+using OpenCvSharp;
+using YoloDotNet;
+using DetectView;
+using Tracker = DetectView.Tracker;   // OpenCvSharp.Tracker 와 겹친다
+
+// tracks: 영상 하나를 앱의 파일 재생 루프와 같은 순서로 돌려(검출 → 같은 자리 중복 제거 → 화면 전환 감지 · 뷰 지켜보기 → 추적기) 프레임마다 추적된 박스를 JSONL 로 남긴다.
+// experiments/PixelRule/track_tokens.py 가 이것을 차마다 궤적 토큰으로 바꾼다 — 돌발 영상(라벨링 도구가 받는 30초 클립)이 쌓이면 '돌발인가'를 좌표로 배우게 하려는 준비다.
+// 앱과 다른 점: 구역 · 유고 규칙은 돌리지 않는다(임의의 카메라엔 구역이 없다 — 있으면 파이썬 쪽이 <영상>.roi.json 을 읽는다), 영상은 OpenCV 기본 디코더로 연다(AV1 하드웨어 디코딩 없음),
+// 뷰 등록부는 빈 채로 시작한다(구역 파일의 뷰를 읽지 않는다 — 여기서 쓰는 것은 '언제 추적기에 넣지 않고 언제 비우는가'뿐).
+//   첫 줄:   {"video":"test4.mp4","fw":1280,"fh":720,"fps":30,"from_ms":0,"to_ms":null,"model":"…"}
+//   프레임:  {"f":0,"ms":0,"seg":0,"state":"ok","dets":[[id,"truck",0.91,x,y,w,h,1],…]}
+//            state: ok = 추적기에 넣었다 · moving = 화면이 움직이는 중(박스에 번호 없음 — id 0) · blank = 검게 끊긴 구간. seg 는 추적기를 비울 때마다(화면 전환) 는다
+// 사용: tracks <영상> <출력.jsonl> [From=초] [To=초]
+internal static class TrackExport
+{
+    public static int Run(string[] args, Func<Yolo> openModel, Func<Yolo, Mat, List<Det>> detect)
+    {
+        var paths = args.Where(a => !a.Contains('=')).ToArray();
+        if (paths.Length < 2)
+        {
+            Console.WriteLine("사용법: tracks <영상> <출력.jsonl> [From=초] [To=초]");
+            return 2;
+        }
+        double Opt(string key, double fallback)
+        {
+            string? v = args.FirstOrDefault(a => a.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase));
+            return v == null ? fallback : double.Parse(v[(key.Length + 1)..], CultureInfo.InvariantCulture) * 1000;
+        }
+        double fromMs = Opt("From", 0), toMs = Opt("To", double.PositiveInfinity);
+
+        using var cap = new VideoCapture(paths[0]);
+        if (!cap.IsOpened()) throw new FileNotFoundException(paths[0]);
+        int fw = cap.FrameWidth, fh = cap.FrameHeight;
+        using var yolo = openModel();
+        var meta = yolo.OnnxModel?.CustomMetaData;
+
+        var tracker = new Tracker();
+        var scene = new SceneChangeDetector();
+        using var thumb = new SceneThumbnail();
+        using var views = new ViewRegistry();
+        using var session = new ViewSession(views);
+        using var frame = new Mat();
+        using var bgra = new Mat();
+        var inv = CultureInfo.InvariantCulture;
+        int n = 0, written = 0, seg = 0, moving = 0, blank = 0, boxes = 0;
+        var ids = new HashSet<int>();
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
+        using (var w = new StreamWriter(paths[1], false, new UTF8Encoding(false)) { NewLine = "\n" })
+        {
+            w.WriteLine(string.Create(inv, $"{{\"video\":{Json(Path.GetFileName(paths[0]))},\"fw\":{fw},\"fh\":{fh},\"fps\":{cap.Fps:R},\"from_ms\":{fromMs:R}," +
+                                           $"\"to_ms\":{(double.IsInfinity(toMs) ? "null" : toMs.ToString("R", inv))},\"model\":{Json($"{meta?.GetValueOrDefault("description")} · {meta?.GetValueOrDefault("date")}")}}}"));
+            // 시작 위치까지는 디코딩만 한다(Set(PosFrames) 는 메타데이터를 못 믿는 파일에서 스트림을 망가뜨린다 — 루트 CLAUDE.md '파일 재생 · 시크')
+            for (; cap.Read(frame) && !frame.Empty(); n++)
+            {
+                double ms = cap.Get(VideoCaptureProperties.PosMsec);   // 앱 재생 루프와 같은 시각
+                if (ms < fromMs) continue;
+                if (ms > toMs) break;
+
+                Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA);
+                List<Det> dets = DuplicateBoxes.Remove(detect(yolo, bgra));
+
+                // 앱(MainWindow.Playback.cs)과 같은 가름: 움직이는 중이면 추적기에 넣지 않고, 전환이면 비운 뒤 넣는다
+                var sc = scene.Update(thumb.Compute(frame), ms);
+                var vs = default(ViewStep);
+                try { vs = session.Update(frame, ms, sc); }
+                catch (Exception ex) { Console.WriteLine($"뷰 처리 오류 {ms / 1000:0.00}초: {ex.Message}"); }
+                string state = "ok";
+                if (sc.Unsettled || (vs.Moving && !sc.ViewChanged))
+                {
+                    state = sc.Unsettled && sc.Blanked ? "blank" : "moving";
+                    if (state == "blank") blank++; else moving++;
+                }
+                else
+                {
+                    if (sc.ViewChanged || vs.Changed) { tracker.Reset(); seg++; }
+                    dets = tracker.UpdateTagged(dets, ms, fw, fh);
+                }
+
+                var sb = new StringBuilder();
+                sb.Append(inv, $"{{\"f\":{n},\"ms\":{ms:R},\"seg\":{seg},\"state\":\"{state}\",\"dets\":[");
+                for (int i = 0; i < dets.Count; i++)
+                {
+                    Det d = dets[i];
+                    if (i > 0) sb.Append(',');
+                    sb.Append(inv, $"[{d.TrackId},\"{d.Label}\",{d.Conf:0.###},{d.X:0.##},{d.Y:0.##},{d.W:0.##},{d.H:0.##},{(d.Stationary ? 1 : 0)}]");
+                    if (d.TrackId > 0) ids.Add(d.TrackId);
+                }
+                sb.Append("]}");
+                w.WriteLine(sb.ToString());
+                written++;
+                boxes += dets.Count;
+            }
+        }
+        Console.WriteLine($"{Path.GetFileName(paths[0])}: {fw}×{fh} · 프레임 {written}장({fromMs / 1000:0.#}초~) · 박스 {boxes}개 · 트랙 {ids.Count}개 · 구간 {seg + 1}개 · " +
+                          $"움직임 {moving}장 · 끊김 {blank}장 · {sw.Elapsed.TotalSeconds:F1}초");
+        return written > 0 ? 0 : 1;
+    }
+
+    private static string Json(string s) => System.Text.Json.JsonSerializer.Serialize(s, new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+}
