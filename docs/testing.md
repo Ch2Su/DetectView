@@ -354,8 +354,9 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-13, 데스크탑 — 배포본 `a716498`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 파일별 수는 아래 `3149cfa` 배포본과 같다)
 - **2026-12-13, 데스크탑 — 분석 단계를 재생 루프에서 `AnalysisPipeline` 으로 꺼낸 판**(동작은 그대로여야 하는 정리): Debug `Run-All` **414 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
-  `TrackerCheck` 를 새 폴더(`bin\pipe1` · ⑭ 를 더한 `bin\pipe2`)에 빌드해 `selftest` **모두 통과(162)** · `tracks` 로 내보낸 test4(916장) · test5(2821장)가 고치기 전 빌드(`bin\hold5d`)의 것과 바이트까지 같음. 배포본은 다시 만들지 않았다
+  `TrackerCheck` 를 새 폴더(`bin\pipe1` · ⑭ 를 더한 `bin\pipe2`)에 빌드해 `selftest` **모두 통과(162)** · `tracks` 로 내보낸 test4(916장) · test5(2821장)가 고치기 전 빌드(`bin\hold5d`)의 것과 바이트까지 같음
 - **2026-12-13, 데스크탑 — 배포본 `426f05d`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 파일별 수는 아래 `3149cfa` 배포본과 같다)
 - **2026-12-13, 데스크탑 — 선언된 유고 후보를 5초까지 기다리는 판**(docs/incident-detection.md '유고 규칙'의 못 본 시간): Debug `Run-All` 414 항목 중 413 통과 · 1 실패 —
   `Test-Incident` 의 놓친 사고 표시에서 박스 밖(프레임 왼쪽 위)을 실제 마우스로 누른 클릭이 먹지 않았다(상태바가 앞 단계 문구 그대로 · 뒤따르는 점 행 검사는 건너뜀).

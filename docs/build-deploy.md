@@ -17,7 +17,10 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-13 — 지금 배포본 `426f05d`** (`3149cfa` 에 선언된 유고 후보를 추적이 끊겨도 5초까지 기다리기를 더한 판): `DetectView.exe` **148,229,761 바이트**(141.4 MB).
+- **2026-12-13 — 지금 배포본 `a716498`** (`426f05d` 에서 검출 뒤의 분석 단계를 재생 루프에서 `AnalysisPipeline` 으로 꺼낸 판 — 동작은 같다): `DetectView.exe` **148,232,313 바이트**(141.4 MB).
+  임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…`). 띄우면 2.5초에 `(DirectML)`, 6.1초에 `(TensorRT · FP16)` ·
+  모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-13 — `426f05d` (`3149cfa` 에 선언된 유고 후보를 추적이 끊겨도 5초까지 기다리기를 더한 판): `DetectView.exe` 148,229,761 바이트(141.4 MB).
   임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…`). 띄우면 3.1초에 `(DirectML)`, 7.0초에 `(TensorRT · FP16)` ·
   모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음). 스마트 앱 컨트롤에 막히지 않았다
 - 2026-12-13 — `3149cfa` (12-12 의 유고 리뷰 수정 · 검수 · 갓길 정차 · 추적기의 '자리 잡은 박스' 다시 잇기까지): `DetectView.exe` 148,229,623 바이트(141.4 MB).
