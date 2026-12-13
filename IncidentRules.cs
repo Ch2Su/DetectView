@@ -42,7 +42,8 @@ namespace DetectView
     /// <item>발을 품은 차로·갓길 구역이 여럿이면 넓이가 가장 작은 것 — 차로 구역 안에 갓길을 따로 그리면 그 자리는 갓길이다. 갓길까지 덮게 그린 차로 구역은 그대로 차로다</item>
     /// <item>제외: 발이 무시 구역 안, 발이 정지선·대기 구역 안(신호대기), 같은 차로·갓길 구역에 정지한 차량이 자신 말고 <see cref="IncidentOptions.QueueOthers"/> 대 이상(줄지어 선 정체)</item>
     /// <item>선언한 뒤엔 정체 제외를 다시 보지 않는다 — 사고 차량 뒤로 차가 밀려 정체가 생기는 게 흔한 결과라, 그걸로 유고를 풀면 사고를 놓친다</item>
-    /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/>(선언한 후보는 <see cref="IncidentOptions.DeclaredLostMs"/>) 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
+    /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/>(선언한 후보는 <see cref="IncidentOptions.DeclaredLostMs"/>) 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>).
+    /// 끝 행이 '해소'(초록)인 것은 끝내는 프레임에 차가 움직이고 있을 때뿐이다 — 멈춘 채 발만 구역을 벗어났으면 <see cref="LeftZoneNote"/> 로 '확인 필요'(호박색)</item>
     /// <item>멈춘 채 발이 차로↔갓길 경계를 넘나들어도 이어 센다 — 등급·구역 번호는 멈추기 시작한 구역(나눠 그린 차로끼리와 같다)</item>
     /// <item>차로 위 사람은 이번 규칙에 없다</item>
     /// </list>
@@ -61,6 +62,9 @@ namespace DetectView
             public int ZoneId;
             public RoiKind ZoneKind = RoiKind.Lane;   // 멈추기 시작한 구역의 유형 — 차로(높음)·갓길(낮음)
         }
+
+        /// <summary>멈춘 채 발만 구역을 벗어나 끝난 후보의 사유 — 끝 행 '관찰 끊김 (구역 벗어남) — 확인 필요' · CSV note</summary>
+        public const string LeftZoneNote = "구역 벗어남";
 
         private readonly IncidentOptions _o;
         private readonly Dictionary<int, State> _tracks = [];
@@ -200,7 +204,11 @@ namespace DetectView
                     if (s.FalseSinceMs < 0) s.FalseSinceMs = ms;
                     if (ms - s.FalseSinceMs >= _o.GraceMs)
                     {
-                        if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, "", lost: false));
+                        // 사유는 끝내는 이 프레임의 정지 판정으로 가른다: 움직이고 있으면 사유 없음('유고 해소 (다시 움직임)' — 차가 움직이는 것을 봤다),
+                        // 멈춰 있으면 발만 차로·갓길 밖(또는 정지선·무시 구역 안)이다 — 경계에 선 차의 박스가 떨리거나 가려져 모양이 바뀐 것일 수 있고
+                        // 조금 옮겨 구역 밖에 다시 선 것일 수도 있다. 어느 쪽이든 차는 아직 서 있으니 풀렸다고 하지 않고 '관찰 끊김 (구역 벗어남) — 확인 필요'로 남긴다
+                        // (2026-12-13 GPT-6.3 Astra 후속 리뷰 · 사용자 선택 — 예전엔 둘을 가르지 않아 서 있는 차도 초록 '다시 움직임'이었다, 셀프 테스트 ⑪ 14)
+                        if (s.Declared) events.Add(End(d.TrackId, s, s.LastTrueMs, d.Stationary ? LeftZoneNote : "", lost: false));
                         _tracks.Remove(d.TrackId);
                     }
                 }

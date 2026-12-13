@@ -1125,9 +1125,9 @@ int SelfTest()
         int activeBefore = d11.ActiveCount;
         reappearOut.AddRange(IncRun(i => [V(1, outX, 0.7)], 10, d11, from: 245));
         Check(reappear.Count == 1 && reappear[0] is { Kind: ZoneEventKind.Incident } && Near(reappear[0].Ms, 5000, 40)
-              && reappearOut.Count == 2 && activeBefore == 1 && reappearOut[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "" } && Near(reappearOut[1].Ms, 6000, 40),
+              && reappearOut.Count == 2 && activeBefore == 1 && reappearOut[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "구역 벗어남" } && Near(reappearOut[1].Ms, 6000, 40),
               $"1.2초 가려졌다 다시 보인 첫 프레임만 차로 밖 → {string.Join(" · ", reappear.Select(Ie))} (5000 선언뿐이어야) / " +
-              $"다시 보인 뒤 계속 밖 → 8.13초에 아직 후보 {activeBefore}건 · {string.Join(" · ", reappearOut.Select(Ie))} (본 때부터 1초 뒤 해소 — 끝 시각 6000)");
+              $"다시 보인 뒤 계속 밖 → 8.13초에 아직 후보 {activeBefore}건 · {string.Join(" · ", reappearOut.Select(Ie))} (본 때부터 1초 뒤 끝 — 멈춘 채라 '구역 벗어남' · 끝 시각 6000)");
 
         // 12) 갓길 정차 (2026-12-12 사용자 선택 — 시안 '갓길 정차 알림' 안 2 · 5초): 갓길 구역에 멈춘 차도 5초에 선언하되 등급이 낮다(이벤트의 구역 유형이 갓길 → '갓길 정차 (낮음)').
         //     예전엔 갓길 구역을 그려도 규칙이 보지 않아, 갓길에 선 차를 잡으려면 차로 구역이 갓길을 덮게 그려야 했다(제대로 '갓길'로 그리면 놓쳤다)
@@ -1187,6 +1187,28 @@ int SelfTest()
               $"선언된 후보 5초까지 기다림: 3초 가림 → {hOccl.Count}건 (1 이어야) / " +
               $"사라짐 → 12.47초에 아직 후보 {hWaiting} · {string.Join(" · ", hGone.Select(Ie))} (7967 추적 끝) / 7초 끊김 → {string.Join(" · ", hLong.Select(Ie))} (5000 · 7967 추적 끝 · 20000) / " +
               $"선언 전 3초 끊김 → {string.Join(" · ", hEarly.Select(Ie))} (10000 이어야) / 0 으로 끄면 3초 가림 → {string.Join(" · ", hOff.Select(Ie))} (5000 · 7967 · 16000 — 예전)");
+
+        // 14) 멈춘 채 구역만 벗어난 끝 (2026-12-13 GPT-6.3 Astra 후속 리뷰 · 사용자 선택 '호박색 확인 필요로'): 선언된 차가 멈춘 채(Stationary) 발만 차로 밖으로 나가 1초 —
+        //     구역 경계에 선 차의 박스가 떨리거나 가려져 모양이 바뀐 것일 수 있다. 차가 움직인 것을 본 게 아니라 결말을 모른다 → '관찰 끊김 (구역 벗어남) — 확인 필요'.
+        //     예전엔 '정지가 아님'과 '발이 구역 밖'을 가르지 않아 서 있는 차도 초록 '유고 해소 (다시 움직임)'으로 남았다.
+        //     가르는 것은 끝내는 그 프레임의 정지 판정이다: 움직이고 있으면 초록(구역을 벗어났든 아니든), 멈춰 있으면 호박색(잠깐 움직였다 구역 밖에 다시 선 차도 — 아직 서 있다)
+        List<ZoneEvent> Leave(Func<int, bool> stillAt) =>
+            IncRun(i => [V(1, i < 240 ? 0.5 : 0.75, 0.7, still: stillAt(i))], 300, new IncidentDetector());
+        var lvStill = Leave(i => true);                        // 멈춘 채 차로 밖(차로와 갓길 사이)으로
+        var lvMoving = Leave(i => i < 240);                    // 움직이며 밖으로
+        var lvThenMove = Leave(i => i < 255);                  // 멈춘 채 0.5초 밖 → 움직이기 시작
+        var lvMoveThenStop = Leave(i => i is < 240 or >= 249); // 0.3초 움직여 밖으로 → 다시 멈춤
+        var lvStopline = IncRun(i => [V(1, 0.5, i < 240 ? 0.7 : 0.82)], 300, new IncidentDetector());   // 멈춘 채 발만 차로 안의 정지선·대기 구역으로
+        var lvShoulder = IncRun(i => [V(1, i < 240 ? 0.9 : 0.75, 0.7)], 300, new IncidentDetector());   // 갓길 정차가 멈춘 채 갓길 밖으로
+        bool Amber(List<ZoneEvent> l, string head) => l.Count == 2 && l[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "구역 벗어남" }
+                                                      && Near(l[1].Ms, 239 * 1000 / 30.0, 40) && l[1].ActionText.StartsWith(head);
+        bool Green(List<ZoneEvent> l) => l.Count == 2 && l[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: false, Note: "" }
+                                         && Near(l[1].Ms, 239 * 1000 / 30.0, 40) && l[1].ActionText.StartsWith("유고 해소 (다시 움직임)");
+        Check(Amber(lvStill, "관찰 끊김 (구역 벗어남) — 확인 필요") && Green(lvMoving) && Green(lvThenMove) && Amber(lvMoveThenStop, "관찰 끊김 (구역 벗어남) — 확인 필요")
+              && Amber(lvStopline, "관찰 끊김 (구역 벗어남) — 확인 필요") && Amber(lvShoulder, "관찰 끊김 (구역 벗어남) — 확인 필요") && lvShoulder[1].ZoneKind == RoiKind.Shoulder,
+              $"멈춘 채 구역만 벗어난 끝: 멈춘 채 밖 → {Sh(lvStill[^1])} (구역 벗어남 — 확인 필요) / 움직이며 밖 → {Sh(lvMoving[^1])} (다시 움직임) / " +
+              $"멈춘 채 밖 0.5초 뒤 움직임 → {Sh(lvThenMove[^1])} (다시 움직임) / 0.3초 움직여 밖에 다시 멈춤 → {Sh(lvMoveThenStop[^1])} (구역 벗어남) / " +
+              $"멈춘 채 정지선·대기 구역으로 → {Sh(lvStopline[^1])} (구역 벗어남) / 갓길 정차가 멈춘 채 갓길 밖 → {Sh(lvShoulder[^1])} (갓길 · 구역 벗어남)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우
