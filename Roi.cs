@@ -88,6 +88,25 @@ namespace DetectView
     }
 
     /// <summary>
+    /// 영상 옆 파일(구역 <c>.roi.json</c> · 검수 <c>.label.json</c>)을 임시 파일에서 바꿔 끼우거나 지울 때의 잠깐의 잠김을 다시 해 본다.
+    /// 다른 프로그램이 그 파일을 지우기 공유 없이 열고 있으면(편집기 · 백신 검사 · track_tokens 가 읽는 중 · UI 테스트의 Get-Content — 닫으면 바로 된다)
+    /// 'Access to the path is denied' 로 실패한다. 그런 잠김은 잠깐이라 몇 번(최대 0.2초) 다시 해 본다: 저장 실패는 화면에 크게 보이니
+    /// (구역 개수 칸 '⚠ 저장 안 됨' · 검수 칩 '⚠') 잠깐의 잠김으로 헛경보가 나지 않게 (2026-12-13 — Test-Incident 4d 가 한 번 걸렸다).
+    /// 계속 막히면(권한 · 임시 파일 자리의 폴더 — 그건 임시 파일 쓰기에서 다시 해 보지 않고 바로 실패한다) 마지막 예외를 던진다
+    /// </summary>
+    internal static class FileSaveRetry
+    {
+        public static void Locked(Action io)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { io(); return; }
+                catch (Exception ex) when (i < 4 && ex is IOException or UnauthorizedAccessException) { System.Threading.Thread.Sleep(50); }
+            }
+        }
+    }
+
+    /// <summary>
     /// 구역 순수 알고리즘 (WPF 없음 — experiments/TrackerCheck 가 소스로 링크해 selftest 로 본다)
     /// </summary>
     internal static class RoiGeometry
@@ -395,12 +414,12 @@ namespace DetectView
         {
             if (_zones.Count == 0)
             {
-                if (File.Exists(path)) File.Delete(path);
+                if (File.Exists(path)) FileSaveRetry.Locked(() => File.Delete(path));
                 return;
             }
             string tmp = path + ".tmp";
             File.WriteAllText(tmp, ToJson(views, nextView), new UTF8Encoding(false));
-            File.Move(tmp, path, overwrite: true);
+            FileSaveRetry.Locked(() => File.Move(tmp, path, overwrite: true));   // 잠깐의 잠김은 다시 해 본다 (FileSaveRetry)
         }
     }
 }

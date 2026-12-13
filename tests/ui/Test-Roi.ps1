@@ -11,7 +11,11 @@
 #   5) 그리다가 Esc · 재생하면 그리던 것을 버림
 #   6) 구역 지우기 → 목록·파일이 비고 파일이 지워짐
 #   7) 다시 그려 두고(번호는 Z2 — 지운 번호를 안 씀) 정지 → 패널이 비고 편집이 막힘 → 같은 영상을 다시 열면 구역이 돌아옴
+#   7b) 구역 저장 실패(2026-12-13 — 검수와 같은 식): 임시 파일 자리(<영상>.roi.json.tmp)에 폴더를 두면 저장이 실패한다(결함 주입 없이 — 배포본에서도) →
+#       개수 칸 '⚠ 저장 안 됨 · V1 · 1개' · 툴팁에 사유 · 상태바 · 파일 그대로 → 막힘을 풀고 [정지]하면 내리기 전에 다시 쓴다
+#   7c) 막힌 채 다시 열면 내리기 전에 다시 써도 실패 → 새로 연 영상의 상태 문구에 '구역을 저장하지 못한 채 영상을 내렸습니다' · 파일의 구역으로 열림
 #   8) 깨진 구역 파일: 상태바에 사유, 빈 구역으로 시작, 옛 파일은 .bad 로 남김 — 8b) 형식은 맞는데 뷰의 기준 화면(ref)이 그림이 아닌 파일도 같다
+#   9) 막힌 채 그린 구역은 막힘을 풀고 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝의 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
 #
 #   pwsh tests\ui\Test-Roi.ps1                              # bin\Debug 빌드
 #   pwsh tests\ui\Test-Roi.ps1 -ExeDir publish      # 배포본
@@ -219,6 +223,41 @@ try {
     $ok2 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 갓길' -and (NameOf $zcount) -eq 'V1 · 1개' } 3000
     Check '같은 영상을 다시 열면 구역이 돌아옴' ($ok -and $ok2) "목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)'"
 
+    # 7b) 구역 저장 실패 (2026-12-13 — 검수와 같은 식): 임시 파일 자리에 폴더를 두면 저장이 실패한다(UnauthorizedAccess).
+    #     고친 구역은 화면에만 남는다는 것을 개수 칸에 남기고 구역을 다시 고칠 때 · 영상을 내리기 전 · 창을 닫기 전에 다시 쓴다
+    $block = "$roiFile.tmp"
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' -and $add.Current.IsEnabled } 3000
+    $null = ($list.FindFirst($Tree::Descendants, (New-Object $PC ($AE::NameProperty, 'Z2 갓길')))).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $null = WaitFor { $kind.Current.IsEnabled } 2000
+    $null = New-Item -ItemType Directory -Path $block -Force
+    $ok = Select-ComboItem $kind '차로'
+    $ok2 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' -and (NameOf $zcount) -eq '⚠ 저장 안 됨 · V1 · 1개' } 3000
+    Check '구역 저장 실패: 목록은 Z2 차로 · 개수 칸 ⚠ 저장 안 됨 · 툴팁에 사유 · 상태바 · 파일은 갓길 그대로' `
+        ($ok -and $ok2 -and $zcount.Current.HelpText -like '*구역을 저장하지 못했습니다*' -and (NameOf $status) -like '구역 저장 실패*' -and (Read-RoiFile).zones[0].kind -eq 'shoulder') `
+        "목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)' 툴팁='$($zcount.Current.HelpText)' 상태='$(NameOf $status)' kind=$((Read-RoiFile).zones[0].kind)"
+    Remove-Item $block -Force
+    Click $stop
+    $ok = WaitFor { (NameOf $status) -eq '정지됨' } 5000
+    Check '막힘을 풀고 [정지]: 내리기 전에 다시 써져 파일이 차로' ($ok -and (Read-RoiFile).zones[0].kind -eq 'lane') "상태='$(NameOf $status)' kind=$((Read-RoiFile).zones[0].kind)"
+
+    # 7c) 막힌 채 영상을 바꾸면 내리기 전에 다시 써도 실패한다 — 고친 구역은 잃고 새로 연 영상의 상태 문구에 그 사유 · 파일의 구역으로 열린다
+    Open-VideoFile $root $Video
+    $null = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' } 10000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' -and $add.Current.IsEnabled } 3000
+    $null = ($list.FindFirst($Tree::Descendants, (New-Object $PC ($AE::NameProperty, 'Z2 차로')))).GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $null = WaitFor { $kind.Current.IsEnabled } 2000
+    $null = New-Item -ItemType Directory -Path $block -Force
+    $ok = Select-ComboItem $kind '갓길'
+    $ok2 = WaitFor { (NameOf $zcount) -like '⚠ 저장 안 됨*' } 3000
+    Open-VideoFile $root $Video
+    $ok3 = WaitFor { (NameOf $status) -like '구역을 저장하지 못한 채 영상을 내렸습니다 (test4.mp4.roi.json)*' } 10000
+    $ok4 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' -and (NameOf $zcount) -eq 'V1 · 1개' } 5000
+    Check '막힌 채 다시 열기: 상태 문구에 저장하지 못한 채 내렸다는 사유 · 파일의 구역(Z2 차로)으로 열림' ($ok -and $ok2 -and $ok3 -and $ok4 -and (Read-RoiFile).zones[0].kind -eq 'lane') `
+        "콤보 $ok · 막힌 동안 실패 $ok2 · 상태='$(NameOf $status)' · 목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)' kind=$((Read-RoiFile).zones[0].kind)"
+    Remove-Item $block -Force
+
     # 8) 깨진 구역 파일
     Click $stop
     $null = WaitFor { (NameOf $status) -eq '정지됨' } 5000
@@ -238,6 +277,24 @@ try {
     $ok = WaitFor { (NameOf $status) -like '구역 파일을 읽지 못했습니다*기준 화면*' } 10000
     $null = WaitFor { (NameOf $zcount) -eq 'V1 · 0개' } 5000
     Check '기준 화면이 그림이 아닌 구역 파일: 상태바에 사유, 빈 구역으로 시작, .bad 로 남김' ($ok -and (Get-ZoneNames $list).Count -eq 0 -and (NameOf $zcount) -eq 'V1 · 0개' -and (Test-Path "$roiFile.bad")) "상태='$(NameOf $status)' 목록 $((Get-ZoneNames $list).Count)개 · .bad $(Test-Path "$roiFile.bad")"
+
+    # 9) 막힌 채 그린 구역은 막힘을 풀고 창을 닫으면 닫기 전에 다시 쓴다 (2026-12-13) — Stop-DetectView 는 강제 종료라 닫기를 안 탄다
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' -and $add.Current.IsEnabled } 3000
+    $null = New-Item -ItemType Directory -Path $block -Force
+    $map = Get-FrameMap $layer   # 다시 연 뒤라 영상 칸 자리를 다시 잰다
+    Click $add
+    Start-Sleep -Milliseconds 200
+    foreach ($q in $tri) { $s = To-Screen $map $q[0] $q[1]; Click-At $s[0] $s[1] }
+    Press-Key 0x0D
+    $ok = WaitFor { (Get-ZoneNames $list).Count -eq 1 -and (NameOf $zcount) -eq '⚠ 저장 안 됨 · V1 · 1개' } 3000
+    $badRef = @((Read-RoiFile).views).Count -eq 1   # 파일은 아직 8b 의 것 (막혀서 못 썼다)
+    Remove-Item $block -Force
+    $null = $proc.CloseMainWindow()
+    $exited = $proc.WaitForExit(20000)
+    $j = Read-RoiFile
+    Check '막힌 채 그린 구역: 막힘을 풀고 창을 닫으면 닫기 전에 다시 써짐 (점 3개 구역)' ($ok -and $badRef -and $exited -and @($j.zones).Count -eq 1 -and @($j.zones[0].points).Count -eq 3) `
+        "막힌 동안 실패 $ok · 막힌 동안 파일 그대로 $badRef · 닫힘 $exited · 구역 $(@($j.zones).Count)개 · 점 $(if ($j) { @($j.zones[0].points).Count })"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

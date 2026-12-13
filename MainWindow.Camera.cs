@@ -106,7 +106,7 @@ namespace DetectView
                 _mode = SourceMode.Camera;
 
                 ApplyModeToUi();
-                Txt_Status.Text = WithReviewDropNote($"카메라 {camIndex} 실시간");   // 검수를 저장하지 못한 채 영상을 내렸으면 그 사유도 (MainWindow.Review.cs)
+                Txt_Status.Text = WithDropNote($"카메라 {camIndex} 실시간");   // 구역·검수를 저장하지 못한 채 영상을 내렸으면 그 사유도 (MainWindow.xaml.cs AddDropNote)
                 StartPlayback();
             }
             catch (Exception ex)

@@ -42,6 +42,10 @@ namespace DetectView
         private string? _roiPath;
         private RoiKind _roiNewKind = RoiKind.Lane;   // [추가] 로 만드는 구역의 유형 — 마지막으로 고르거나 선택한 유형
         private bool _roiSyncing;                      // 목록·콤보를 코드로 맞추는 중 (SelectionChanged 가 되돌아오지 않게)
+        // 마지막 구역 저장이 실패한 사유 (null = 화면과 파일이 같다). 실패하면 고친 구역은 화면에만 남는다 — 개수 칸에 '⚠ 저장 안 됨'(호박색 · 툴팁에 사유)으로 남기고
+        // 구역을 다시 고칠 때 · 영상을 내리기 전(ClearRoi) · 창을 닫기 전(OnClosed)에 다시 쓴다(파일은 늘 통째로 쓴다). 예전엔 상태바 한 줄뿐이라 다음 문구에 덮였다
+        // (2026-12-13 — 검수 저장 실패와 같은 식, MainWindow.Review.cs)
+        private string? _roiSaveError;
 
         // 알고 있는 뷰들 (화면 식별 2b — ViewIdentity.cs). 영상(파일)을 열 때 구역 파일의 뷰 목록으로 만들고 재생 루프가 식별·등록한다.
         // 소스를 내릴 때 재생 루프가 끝났으면 놓는다(DisposeViewRegistry — ClearRoi · OnClosed). 루프가 아직 돌면 Identify 중일 수 있어 종료자에 맡긴다
@@ -80,6 +84,7 @@ namespace DetectView
                 warn = $"구역 파일을 읽지 못했습니다 ({Path.GetFileName(_roiPath)}): {ex.Message}";
                 try { File.Copy(_roiPath, _roiPath + ".bad", true); } catch { /* 복사 실패는 무시 — 사유는 이미 알렸다 */ }
             }
+            _roiSaveError = null;
             ZoneLayer.SetFrameSize(frameW, frameH);
             ZoneLayer.ViewId = 0;   // 어느 뷰인지는 재생 루프가 첫 화면을 알아본 뒤에 알려 준다
             _shownViewId = 0;
@@ -92,9 +97,12 @@ namespace DetectView
             return warn;
         }
 
-        // 소스를 내릴 때 — 구역은 열려 있는 영상의 것이다
+        // 소스를 내릴 때 — 구역은 열려 있는 영상의 것이다. 저장이 실패한 채면 내리기 전에 한 번 더 쓴다(뷰 목록도 함께 — 등록부를 놓기 전에)
         private void ClearRoi()
         {
+            if (_roiPath != null && FlushRoi() is { } why)
+                AddDropNote($"구역을 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_roiPath)}): {why}");
+            _roiSaveError = null;
             _roiPath = null;
             DisposeViewRegistry();
             _shownViewId = 0;
@@ -132,14 +140,33 @@ namespace DetectView
             UpdateRoiUi();
         }
 
+        // 부르는 쪽(OnRoiZonesChanged)이 이어서 RefreshRoiList 로 개수 칸의 '⚠ 저장 안 됨'을 맞춘다
         private void SaveRoi()
         {
             if (_roiPath == null) return;
-            try { ZoneLayer.Model.Save(_roiPath, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0); }
-            catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 저장 실패는 알리기만 하고 화면의 구역은 그대로 둔다
+            try
             {
-                Txt_Status.Text = $"구역 저장 실패: {ex.Message}";   // 영상이 읽기 전용 폴더에 있을 때 등 — 화면 구역은 그대로 남는다
+                ZoneLayer.Model.Save(_roiPath, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0);
+                _roiSaveError = null;
             }
+            catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 화면의 구역은 그대로 두고 '저장 안 됨'을 남긴다 (영상이 읽기 전용 폴더에 있을 때 등)
+            {
+                _roiSaveError = ex.Message;
+                Txt_Status.Text = $"구역 저장 실패: {ex.Message} — 고친 구역은 아직 파일에 없습니다 (구역을 고칠 때 · 영상을 바꿀 때 · 창을 닫을 때 다시 씁니다)";
+            }
+        }
+
+        // 저장이 실패한 채 남은 구역을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전. 다시 실패하면 사유 (실패가 없었으면 null)
+        private string? FlushRoi()
+        {
+            if (_roiPath == null || _roiSaveError == null) return null;
+            try
+            {
+                ZoneLayer.Model.Save(_roiPath, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0);
+                _roiSaveError = null;
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
         }
 
         private void OnRoiZonesChanged()
@@ -166,8 +193,14 @@ namespace DetectView
                 var items = zones.Select(z => new RoiListItem(z)).ToList();
                 ZoneList.ItemsSource = items;
                 ZoneList.SelectedItem = items.FirstOrDefault(i => i.Id == ZoneLayer.SelectedId);
-                Txt_ZoneCount.Text = _roiPath == null ? "" : ZoneLayer.ViewId > 0 ? $"V{ZoneLayer.ViewId} · {zones.Count}개" : "뷰 확인 중";
-                Txt_ZoneCount.ToolTip = _roiPath == null ? null : $"구역 파일: {_roiPath}";   // UIA HelpText — 구역은 영상 옆 이 파일에 바로 저장된다
+                string count = _roiPath == null ? "" : ZoneLayer.ViewId > 0 ? $"V{ZoneLayer.ViewId} · {zones.Count}개" : "뷰 확인 중";
+                bool unsaved = _roiPath != null && _roiSaveError != null;
+                // 저장이 실패한 채면 앞에 '⚠ 저장 안 됨'(호박색) — 구역은 그대로 보이는데 파일엔 없다. 글자 꼴은 UI 테스트가 읽는다(Test-Roi 7b)
+                Txt_ZoneCount.Text = unsaved ? $"⚠ 저장 안 됨 · {count}" : count;
+                Txt_ZoneCount.Foreground = RoiTheme.Res<Brush>(unsaved ? "WarnBrush" : "SubTextBrush", Brushes.Gray);
+                Txt_ZoneCount.ToolTip = _roiPath == null ? null   // UIA HelpText — 구역은 영상 옆 이 파일에 바로 저장된다
+                    : unsaved ? $"⚠ 구역을 저장하지 못했습니다 — {_roiSaveError}\n고친 구역은 화면에만 있습니다. 구역을 다시 고칠 때 · 영상을 바꿀 때 · 창을 닫을 때 다시 씁니다\n\n구역 파일: {_roiPath}"
+                    : $"구역 파일: {_roiPath}";
 
                 var sel = ZoneLayer.SelectedZone;
                 if (sel != null) _roiNewKind = sel.Kind;

@@ -103,6 +103,25 @@ namespace DetectView
             Txt_DetectionCount.Text = "";
         }
 
+        // 저장이 실패한 채(구역 · 검수) 영상을 내리며 다시 써도 실패했다 — 고친 것은 잃었다. 그 사유를 다음 소스의 첫 상태 문구에 붙인다 (한 번만 — 꺼내면 비운다):
+        // 파일은 열기(MainWindow.File.cs) · 정지·열기 실패는 ResetToIdle · 카메라는 시작 문구. HUD 는 루프가 상태를 계속 고쳐 써서 꺼내지 않고 HUD 를 내릴 때까지 붙여 둔다 (UpdateHudStatus)
+        private string? _dropNote;
+
+        private void AddDropNote(string note)
+        {
+            _dropNote = _dropNote == null ? note : $"{_dropNote} · {note}";
+            Txt_Status.Text = _dropNote;
+        }
+
+        private string? TakeDropNote()
+        {
+            string? n = _dropNote;
+            _dropNote = null;
+            return n;
+        }
+
+        private string WithDropNote(string status) => TakeDropNote() is { } dropped ? $"{status} · {dropped}" : status;
+
         // 소스 없음 상태로. 정지뿐 아니라 새 소스를 못 열었을 때도 쓴다 — 예전엔 이전 루프를 이미 내린 뒤 열기에 실패하면
         // _mode·버튼이 옛 모드로 남아, 재생을 눌러도 아무 일이 없거나 HUD 처럼 보였다
         private void ResetToIdle(string status)
@@ -120,7 +139,7 @@ namespace DetectView
             PlaceholderText.Text = "파일을 열거나 카메라를 시작하세요";
 
             ApplyModeToUi();
-            Txt_Status.Text = WithReviewDropNote(status);   // 검수를 저장하지 못한 채 내렸으면 그 사유도 (ClearReview)
+            Txt_Status.Text = WithDropNote(status);   // 구역·검수를 저장하지 못한 채 내렸으면 그 사유도 (ClearRoi · ClearReview)
             Txt_Resolution.Text = "";
             Txt_InferenceFps.Text = "";
             Txt_DetectionCount.Text = "";
@@ -338,6 +357,7 @@ namespace DetectView
                 await StopPlaybackAsync();
                 DisposeCapture();
                 CloseOverlay();
+                FlushRoi();              // 구역 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 (MainWindow.Roi.cs — 뷰 목록도 함께 쓰니 등록부를 놓기 전에, 루프가 멈춘 뒤에)
                 DisposeViewRegistry();   // 뷰 등록부의 OpenCV 자원 (TearDownSourceAsync 는 ClearRoi 에서 — 정리 단계는 둘 다에)
                 ShutdownVlm();          // VLM 작업을 끝내고 올린 모델을 내린다 (MainWindow.Vlm.cs — 루프가 멈춘 뒤라 새 일은 없다)
                 _deviceTimer?.Stop();   // NPU 준비 경과 표시 (MainWindow.Npu.cs)

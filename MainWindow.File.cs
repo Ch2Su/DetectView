@@ -99,7 +99,10 @@ namespace DetectView
                 string? roiWarning = LoadRoi(path, file.FrameWidth, file.FrameHeight);
                 // 영상 옆 검수 파일(<영상>.label.json — MainWindow.Review.cs)도. 못 읽으면 사유를 (구역 사유가 있으면 이어서)
                 string? reviewWarning = LoadReview(path);
-                if (roiWarning != null || reviewWarning != null) Txt_Status.Text = string.Join(" · ", new[] { roiWarning, reviewWarning }.Where(s => s != null));
+                // 앞 영상의 구역·검수를 저장하지 못한 채 내렸으면 그 사유가 먼저 (TearDownSourceAsync 의 ClearRoi · ClearReview — MainWindow.xaml.cs AddDropNote)
+                string? dropped = TakeDropNote();
+                if (dropped != null || roiWarning != null || reviewWarning != null)
+                    Txt_Status.Text = string.Join(" · ", new[] { dropped, roiWarning, reviewWarning }.Where(s => s != null));
 
                 StartPlayback();
             }

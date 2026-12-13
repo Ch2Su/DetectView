@@ -38,7 +38,6 @@ namespace DetectView
         // 다음에 고를 때 · [검수] → 다시 저장 · 영상을 내릴 때 · 창을 닫을 때 다시 쓴다(파일은 늘 통째로 쓰니 한 번 성공하면 앞의 것도 다 들어간다).
         // 예전엔 상태바 한 줄뿐이라 칩·진행률이 저장된 것과 같았고 다음 문구에 덮였다 (2026-12-13 UI/UX 리뷰 P1)
         private string? _reviewSaveError;
-        private string? _reviewDropNote;                        // 다시 써도 실패한 채 영상을 내렸다 — 다음 상태 문구에 붙인다 (LoadReview · ResetToIdle)
 
         // ---------- 열기 · 내리기 ----------
 
@@ -57,29 +56,14 @@ namespace DetectView
             _reviewSaveError = null;
             _shownFrameMs = double.NaN;
             UpdateReviewUi();
-            if (TakeReviewDropNote() is { } dropped) warn = warn == null ? dropped : $"{dropped} · {warn}";
             return warn;
         }
-
-        // 다시 써도 실패한 채 내린 영상의 사유 (한 번만 — 꺼내면 비운다). 다음 소스의 첫 상태 문구에 붙인다:
-        // 파일은 LoadReview · 정지·열기 실패는 ResetToIdle · 카메라는 시작 문구. HUD 는 루프가 상태를 계속 고쳐 써서 꺼내지 않고 HUD 를 내릴 때까지 붙여 둔다 (UpdateHudStatus)
-        private string? TakeReviewDropNote()
-        {
-            string? n = _reviewDropNote;
-            _reviewDropNote = null;
-            return n;
-        }
-
-        private string WithReviewDropNote(string status) => TakeReviewDropNote() is { } dropped ? $"{status} · {dropped}" : status;
 
         // 소스를 내릴 때 (ClearRoi 옆) — 기록은 이미 파일에 있다. 저장이 실패한 채면 내리기 전에 한 번 더 쓴다
         private void ClearReview()
         {
             if (_review != null && FlushReview() is { } why)
-            {
-                _reviewDropNote = $"검수를 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_review.FilePath)}): {why}";
-                Txt_Status.Text = _reviewDropNote;
-            }
+                AddDropNote($"검수를 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_review.FilePath)}): {why}");
             _review = null;
             _reviewSaveError = null;
             _shownFrameMs = double.NaN;

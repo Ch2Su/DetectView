@@ -278,7 +278,7 @@ try {
         ($menuOk -and $ok -and $reviewBtn.Current.ItemStatus -eq '' -and $qText -notlike '*저장 안 됨*' -and $close.Current.HelpText -like '*이미 저장됐습니다*') `
         "메뉴 $menuOk · 칩='$(Get-Chip (Find-Row $list $candPat))' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 질문='$qText' · 닫기 툴팁='$($close.Current.HelpText)' · 상태바='$(NameOf $status)'"
     # 잠깐의 잠김: label 파일을 Get-Content 처럼(읽기·쓰기 공유 — 지우기 공유 없이) 연 채 고르면 바꿔 끼우기가 막힌다 — 0.12초 뒤 놓으면 저장이 다시 해 봐서 된다
-    # (2026-12-13 — 이 테스트의 Read-Label 이 앱의 저장과 겹쳐 4d 에서 '저장 실패'가 한 번 났다. ReviewStore.RetryLocked)
+    # (2026-12-13 — 이 테스트의 Read-Label 이 앱의 저장과 겹쳐 4d 에서 '저장 실패'가 한 번 났다. FileSaveRetry.Locked — Roi.cs)
     $lock = [IO.File]::Open($labelFile, 'Open', 'Read', 'ReadWrite')
     try {
         Click (Need $root 'Btn_ReviewUnsure')
