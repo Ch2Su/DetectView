@@ -103,6 +103,7 @@ namespace DetectView
             _switchingMode = true;
             try
             {
+                if (!ConfirmLeaveUnsaved("화면 HUD 를 시작하면", "저장하지 않고 시작")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
                 _hudMonitor = _monitors[sel];   // 옛 HUD 루프가 다 내려간 뒤에 바꾼다
                 var (started, loop, token) = StartHud();

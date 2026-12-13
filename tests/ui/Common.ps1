@@ -268,6 +268,17 @@ function Open-VideoFile($Root, [string]$Path) {
     Check '파일 대화상자 닫힘' $closed ''
 }
 
+# 구역 · 검수 저장이 실패한 채 닫기 · 영상 바꾸기 전에 묻는 창(UnsavedDialog — 메인 창의 자식, AutomationId Dlg_Unsaved). 없으면 $null
+# 앱이 이미 닫혔으면(묻지 않고 닫힌 빌드 등) 루트가 사라져 FindFirst 가 던진다 — 창이 없는 것으로 본다
+function Find-UnsavedDialog($Root) {
+    try { $Root.FindFirst($Tree::Children, (New-Object $PC ($AE::AutomationIdProperty, 'Dlg_Unsaved'))) } catch { $null }
+}
+function Wait-UnsavedDialog($Root, [int]$TimeoutMs = 5000) {
+    $found = @{}
+    $null = WaitFor { $found.D = Find-UnsavedDialog $Root; $null -ne $found.D } $TimeoutMs
+    $found.D
+}
+
 # 클래스별 검출 수 — 검출 수 칸(Txt_DetectionCount)의 UIA ItemStatus "CAR 7 · TRUCK 1". 지금 그려진 범례(BoxLayer — 앱 안 영상이면
 # FrameBoxes, HUD 면 오버레이)의 글자이고 박스가 없으면 빈 문자열. 형식이 다르면(소문자·0개·구분자) $null
 function Get-ClassCounts($El) {

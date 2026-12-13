@@ -13,9 +13,11 @@
 #   7) 다시 그려 두고(번호는 Z2 — 지운 번호를 안 씀) 정지 → 패널이 비고 편집이 막힘 → 같은 영상을 다시 열면 구역이 돌아옴
 #   7b) 구역 저장 실패(2026-12-13 — 검수와 같은 식): 임시 파일 자리(<영상>.roi.json.tmp)에 폴더를 두면 저장이 실패한다(결함 주입 없이 — 배포본에서도) →
 #       개수 칸 '⚠ 저장 안 됨 · V1 · 1개' · 툴팁에 사유 · 상태바 · 파일 그대로 → 막힘을 풀고 [정지]하면 내리기 전에 다시 쓴다
-#   7c) 막힌 채 다시 열면 내리기 전에 다시 써도 실패 → 새로 연 영상의 상태 문구에 '구역을 저장하지 못한 채 영상을 내렸습니다' · 파일의 구역으로 열림
+#   7c) 막힌 채 다시 열면 한 번 더 써 보고도 실패 → 묻는 창(시안 안 1 — 구역 줄만 · 저장하지 않고 열기) → [다시 저장]은 막힌 동안 창이 남고 사유 줄이 '(1번)' →
+#       [취소]면 그대로(고친 구역은 화면에 · 파일은 옛것) → 다시 열어 [저장하지 않고 열기]면 고친 것을 버리고 파일의 구역으로 열림(저장 못 했다는 문구 없음)
 #   8) 깨진 구역 파일: 상태바에 사유, 빈 구역으로 시작, 옛 파일은 .bad 로 남김 — 8b) 형식은 맞는데 뷰의 기준 화면(ref)이 그림이 아닌 파일도 같다
-#   9) 막힌 채 그린 구역은 막힘을 풀고 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝의 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
+#   9) 막힌 채 그린 구역 → 막힌 채 창을 닫으면 묻는 창(창을 닫으면 · 저장하지 않고 닫기) → 막힘을 풀고 [다시 저장]하면 써지고 창이 닫힌다
+#      (테스트 끝의 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
 #
 #   pwsh tests\ui\Test-Roi.ps1                              # bin\Debug 빌드
 #   pwsh tests\ui\Test-Roi.ps1 -ExeDir publish      # 배포본
@@ -241,7 +243,7 @@ try {
     $ok = WaitFor { (NameOf $status) -eq '정지됨' } 5000
     Check '막힘을 풀고 [정지]: 내리기 전에 다시 써져 파일이 차로' ($ok -and (Read-RoiFile).zones[0].kind -eq 'lane') "상태='$(NameOf $status)' kind=$((Read-RoiFile).zones[0].kind)"
 
-    # 7c) 막힌 채 영상을 바꾸면 내리기 전에 다시 써도 실패한다 — 고친 구역은 잃고 새로 연 영상의 상태 문구에 그 사유 · 파일의 구역으로 열린다
+    # 7c) 막힌 채 영상을 바꾸면 한 번 더 써 보고도 실패하니 묻는다 (2026-12-13 시안 '저장하지 못한 채 닫기 · 영상 바꾸기' 안 1 — 예전엔 고친 구역을 잃고 다음 상태 문구에만 남았다)
     Open-VideoFile $root $Video
     $null = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' } 10000
     Click $play
@@ -252,10 +254,35 @@ try {
     $ok = Select-ComboItem $kind '갓길'
     $ok2 = WaitFor { (NameOf $zcount) -like '⚠ 저장 안 됨*' } 3000
     Open-VideoFile $root $Video
-    $ok3 = WaitFor { (NameOf $status) -like '구역을 저장하지 못한 채 영상을 내렸습니다 (test4.mp4.roi.json)*' } 10000
-    $ok4 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' -and (NameOf $zcount) -eq 'V1 · 1개' } 5000
-    Check '막힌 채 다시 열기: 상태 문구에 저장하지 못한 채 내렸다는 사유 · 파일의 구역(Z2 차로)으로 열림' ($ok -and $ok2 -and $ok3 -and $ok4 -and (Read-RoiFile).zones[0].kind -eq 'lane') `
-        "콤보 $ok · 막힌 동안 실패 $ok2 · 상태='$(NameOf $status)' · 목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)' kind=$((Read-RoiFile).zones[0].kind)"
+    $dlg = Wait-UnsavedDialog $root
+    $body = if ($dlg) { NameOf (Need $dlg 'Txt_UnsavedBody') } else { '' }
+    $zrow = if ($dlg) { ById $dlg 'Txt_UnsavedZones' }
+    $rrow = if ($dlg) { ById $dlg 'Txt_UnsavedReview' }
+    $reason = if ($dlg) { NameOf (Need $dlg 'Txt_UnsavedReason') } else { '' }
+    $discardName = if ($dlg) { NameOf (Need $dlg 'Btn_UnsavedDiscard') } else { '' }
+    Check '막힌 채 다시 열기: 묻는 창 (영상 이름 · 구역 줄만 · 사유 · 저장하지 않고 열기)' `
+        ($ok -and $ok2 -and $null -ne $dlg -and $body -like 'test4.mp4 옆에 쓰지 못했습니다*다른 영상을 열면*' -and $null -ne $zrow -and (NameOf $zrow) -eq '화면의 구역 1개' -and
+         $null -eq $rrow -and $reason -like '사유: *방금 한 번 더 써 봤지만 실패했습니다*' -and $discardName -eq '저장하지 않고 열기') `
+        "콤보 $ok · 막힌 동안 실패 $ok2 · 창 $($null -ne $dlg) · 본문='$body' · 구역 줄='$(if ($zrow) { NameOf $zrow })' · 검수 줄 $($null -ne $rrow) · 사유='$reason' · 버튼='$discardName'"
+    if ($dlg) {
+        Click (Need $dlg 'Btn_UnsavedRetry')
+        $ok = WaitFor { (NameOf (ById $dlg 'Txt_UnsavedReason')).Contains('[다시 저장]도 실패했습니다 (1번)') } 3000   # -like 는 [ ] 를 글자 묶음으로 읽는다
+        Check '묻는 창의 [다시 저장]: 막힌 동안엔 창이 남고 사유 줄이 (1번)으로' ($ok -and $null -ne (Find-UnsavedDialog $root)) "사유='$(NameOf (ById $dlg 'Txt_UnsavedReason'))'"
+        Click (Need $dlg 'Btn_UnsavedCancel')
+        $gone = WaitFor { $null -eq (Find-UnsavedDialog $root) } 3000
+        $ok3 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 갓길' -and (NameOf $zcount) -eq '⚠ 저장 안 됨 · V1 · 1개' } 3000
+        Check '[취소]: 창이 닫히고 그대로 (목록 Z2 갓길 · 개수 칸 ⚠ · 파일은 차로)' ($gone -and $ok3 -and (Read-RoiFile).zones[0].kind -eq 'lane') `
+            "창 닫힘 $gone · 목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)' kind=$((Read-RoiFile).zones[0].kind)"
+
+        Open-VideoFile $root $Video
+        $dlg = Wait-UnsavedDialog $root
+        if ($dlg) { Click (Need $dlg 'Btn_UnsavedDiscard') }
+        $ok = WaitFor { (NameOf $status) -like '파일:*' } 10000
+        $ok4 = WaitFor { (Get-ZoneNames $list) -contains 'Z2 차로' -and (NameOf $zcount) -eq 'V1 · 1개' } 5000
+        Check '[저장하지 않고 열기]: 고친 것을 버리고 열림 (파일의 구역 Z2 차로 · 저장 못 했다는 문구 없음 · 파일은 차로)' `
+            ($null -ne $dlg -and $ok -and $ok4 -and (NameOf $status) -notlike '*저장하지 못한 채*' -and (Read-RoiFile).zones[0].kind -eq 'lane') `
+            "창 $($null -ne $dlg) · 상태='$(NameOf $status)' · 목록=[$((Get-ZoneNames $list) -join ', ')] 개수='$(NameOf $zcount)' kind=$((Read-RoiFile).zones[0].kind)"
+    }
     Remove-Item $block -Force
 
     # 8) 깨진 구역 파일
@@ -278,7 +305,7 @@ try {
     $null = WaitFor { (NameOf $zcount) -eq 'V1 · 0개' } 5000
     Check '기준 화면이 그림이 아닌 구역 파일: 상태바에 사유, 빈 구역으로 시작, .bad 로 남김' ($ok -and (Get-ZoneNames $list).Count -eq 0 -and (NameOf $zcount) -eq 'V1 · 0개' -and (Test-Path "$roiFile.bad")) "상태='$(NameOf $status)' 목록 $((Get-ZoneNames $list).Count)개 · .bad $(Test-Path "$roiFile.bad")"
 
-    # 9) 막힌 채 그린 구역은 막힘을 풀고 창을 닫으면 닫기 전에 다시 쓴다 (2026-12-13) — Stop-DetectView 는 강제 종료라 닫기를 안 탄다
+    # 9) 막힌 채 창을 닫으면 묻는다 — 막힘을 풀고 [다시 저장]하면 써지고 창이 닫힌다 (2026-12-13) — Stop-DetectView 는 강제 종료라 닫기를 안 탄다
     Click $play
     $null = WaitFor { (NameOf $play) -eq '재생' -and $add.Current.IsEnabled } 3000
     $null = New-Item -ItemType Directory -Path $block -Force
@@ -289,12 +316,18 @@ try {
     Press-Key 0x0D
     $ok = WaitFor { (Get-ZoneNames $list).Count -eq 1 -and (NameOf $zcount) -eq '⚠ 저장 안 됨 · V1 · 1개' } 3000
     $badRef = @((Read-RoiFile).views).Count -eq 1   # 파일은 아직 8b 의 것 (막혀서 못 썼다)
-    Remove-Item $block -Force
     $null = $proc.CloseMainWindow()
+    $dlg = Wait-UnsavedDialog $root
+    $body = if ($dlg) { NameOf (Need $dlg 'Txt_UnsavedBody') } else { '' }
+    $discardName = if ($dlg) { NameOf (Need $dlg 'Btn_UnsavedDiscard') } else { '' }
+    Check '막힌 채 창 닫기: 묻는 창 (창을 닫으면 · 저장하지 않고 닫기) · 앱은 아직 떠 있음' ($ok -and $badRef -and $null -ne $dlg -and $body -like '*창을 닫으면*' -and $discardName -eq '저장하지 않고 닫기' -and -not $proc.HasExited) `
+        "막힌 동안 실패 $ok · 막힌 동안 파일 그대로 $badRef · 창 $($null -ne $dlg) · 본문='$body' · 버튼='$discardName' · 끝남 $($proc.HasExited)"
+    Remove-Item $block -Force
+    if ($dlg) { Click (Need $dlg 'Btn_UnsavedRetry') }
     $exited = $proc.WaitForExit(20000)
     $j = Read-RoiFile
-    Check '막힌 채 그린 구역: 막힘을 풀고 창을 닫으면 닫기 전에 다시 써짐 (점 3개 구역)' ($ok -and $badRef -and $exited -and @($j.zones).Count -eq 1 -and @($j.zones[0].points).Count -eq 3) `
-        "막힌 동안 실패 $ok · 막힌 동안 파일 그대로 $badRef · 닫힘 $exited · 구역 $(@($j.zones).Count)개 · 점 $(if ($j) { @($j.zones[0].points).Count })"
+    Check '막힘을 풀고 [다시 저장]: 써지고 창이 닫힘 (점 3개 구역)' ($null -ne $dlg -and $exited -and @($j.zones).Count -eq 1 -and @($j.zones[0].points).Count -eq 3) `
+        "닫힘 $exited · 구역 $(@($j.zones).Count)개 · 점 $(if ($j) { @($j.zones[0].points).Count })"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

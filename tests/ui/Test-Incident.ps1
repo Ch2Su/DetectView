@@ -20,7 +20,7 @@
 #      박스 밖을 누르면 점 표시(x·y) → 칩 메뉴로 지우면 행·표시가 사라짐. Esc 로 그만
 #   4e) [검수 끝]: 파일에서 unmarked 가 빠지고 다시 누르면 돌아옴
 #   7b) 저장 실패가 남은 채 같은 영상을 다시 열면(8) 내리기 전에 다시 쓴다 — [검수 끝]이 막혀 실패한 뒤 막힘을 풀고 연다
-#   9) 막힌 채 다시 열면 내리기 전에 다시 써도 실패 → 새로 연 영상의 상태 문구에 '검수를 저장하지 못한 채 영상을 내렸습니다' · 파일의 기록으로 열림.
+#   9) 막힌 채 다시 열면 한 번 더 써 보고도 실패 → 묻는 창(검수 줄만) → [저장하지 않고 열기]면 고른 것을 버리고 파일의 기록으로 열림(저장 못 했다는 문구 없음).
 #      그 뒤 다시 막힌 채 고르고 막힘을 풀어 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝에서 앱을 닫는 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
@@ -432,16 +432,24 @@ try {
     Check '다시 열어 재생: 저장된 사용자 표시가 그 시각에 행으로 돌아옴 (칩 돌발) · 파일은 그대로' ($ok -and (Get-Chip $uRow) -eq '돌발' -and (Get-Content -Raw -Encoding utf8 $labelFile) -eq $fileBefore) `
         "행 '$(if ($uRow) { NameOf $uRow })' · 칩='$(Get-Chip $uRow)' · 위치 $([int]$range.Current.Value) ms"
 
-    # 9a) 막힌 채 영상을 바꾸면 내리기 전에 다시 써도 실패한다 — 고른 것은 잃고 새로 연 영상의 상태 문구에 그 사유 (2026-12-13 UI/UX 리뷰 P1).
-    #     [검수 끝]을 막힌 채 거두고(파일은 검수 끝 그대로) 막힌 채 같은 영상을 연다 → 파일의 기록(검수 끝)으로 열린다
+    # 9a) 막힌 채 영상을 바꾸면 한 번 더 써 보고도 실패하니 묻는다 (2026-12-13 시안 '저장하지 못한 채 닫기 · 영상 바꾸기' 안 1 — 예전엔 고른 것을 잃고 다음 상태 문구에만 남았다).
+    #     [검수 끝]을 막힌 채 거두고(파일은 검수 끝 그대로) 막힌 채 같은 영상을 연다 → [저장하지 않고 열기] → 파일의 기록(검수 끝)으로 열린다
     $null = New-Item -ItemType Directory -Path $block -Force
     Click $reviewBtn
     $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
     $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
     Open-VideoFile $root $Video
-    $opened = WaitFor { (NameOf $status) -like '검수를 저장하지 못한 채 영상을 내렸습니다 (test4.mp4.label.json)*' } 10000
-    Check '막힌 채 다시 열기: 상태 문구에 저장하지 못한 채 내렸다는 사유 · 파일의 기록(검수 끝)으로 열림' ($menuOk -and $ok -and $opened -and $reviewBtn.Current.ItemStatus -eq '검수 끝' -and $null -eq (Read-Label).unmarked) `
-        "메뉴 $menuOk · 막힌 동안 실패 $ok · 상태='$(NameOf $status)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · unmarked='$((Read-Label).unmarked)'"
+    $dlg = Wait-UnsavedDialog $root
+    $rev = if ($dlg) { ById $dlg 'Txt_UnsavedReview' }
+    $zrow = if ($dlg) { ById $dlg 'Txt_UnsavedZones' }
+    $discardName = if ($dlg) { NameOf (Need $dlg 'Btn_UnsavedDiscard') } else { '' }
+    $dlgOk = $null -ne $dlg -and $null -ne $rev -and (NameOf $rev) -like '고른 것 *건*' -and $null -eq $zrow -and $discardName -eq '저장하지 않고 열기'
+    $dlgText = "창 $($null -ne $dlg) · 검수 줄='$(if ($rev) { NameOf $rev })' · 구역 줄 $($null -ne $zrow) · 버튼='$discardName'"
+    if ($dlg) { Click (Need $dlg 'Btn_UnsavedDiscard') }
+    $opened = WaitFor { (NameOf $status) -like '파일:*' } 10000
+    Check '막힌 채 다시 열기: 묻는 창(검수 줄만) → [저장하지 않고 열기] → 파일의 기록(검수 끝)으로 열림 · 저장 못 했다는 문구 없음' `
+        ($menuOk -and $ok -and $dlgOk -and $opened -and (NameOf $status) -notlike '*저장하지 못한 채*' -and $reviewBtn.Current.ItemStatus -eq '검수 끝' -and $null -eq (Read-Label).unmarked) `
+        "메뉴 $menuOk · 막힌 동안 실패 $ok · $dlgText · 상태='$(NameOf $status)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · unmarked='$((Read-Label).unmarked)'"
 
     # 9b) 저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 쓴다 — [검수 끝]을 막힌 채 다시 거둔 뒤 막힘을 풀고 창을 닫는다(Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
     Click $reviewBtn

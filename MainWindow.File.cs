@@ -31,6 +31,7 @@ namespace DetectView
             _switchingMode = true;
             try
             {
+                if (!ConfirmLeaveUnsaved("다른 영상을 열면", "저장하지 않고 열기")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
                 OpenVideoFile(dlg.FileName);
             }

@@ -156,7 +156,7 @@ namespace DetectView
             }
         }
 
-        // 저장이 실패한 채 남은 구역을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전. 다시 실패하면 사유 (실패가 없었으면 null)
+        // 저장이 실패한 채 남은 구역을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전(ConfirmLeaveUnsaved · 묻는 창의 [다시 저장]). 다시 실패하면 사유 (실패가 없었으면 null)
         private string? FlushRoi()
         {
             if (_roiPath == null || _roiSaveError == null) return null;
@@ -166,7 +166,7 @@ namespace DetectView
                 _roiSaveError = null;
                 return null;
             }
-            catch (Exception ex) { return ex.Message; }
+            catch (Exception ex) { _roiSaveError = ex.Message; return ex.Message; }   // 툴팁도 마지막 사유로
         }
 
         private void OnRoiZonesChanged()

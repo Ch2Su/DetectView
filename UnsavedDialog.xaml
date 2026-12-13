@@ -1,0 +1,79 @@
+<Window x:Class="DetectView.UnsavedDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="DetectView — 저장하지 못한 것이 있습니다"
+        AutomationProperties.AutomationId="Dlg_Unsaved"
+        Width="500" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource PopupBrush}"
+        Foreground="{StaticResource TextBrush}"
+        FontFamily="{StaticResource UiFont}"
+        FontSize="{StaticResource UiFontSize}"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True">
+
+    <!-- 시안 '저장하지 못한 채 닫기 · 영상 바꾸기' 안 1 (2026-12-13 사용자 선택). 모양은 App.xaml 의 색·스타일 키로만.
+         UI 테스트(Test-Roi 7c · 9, Test-Incident 9a)가 AutomationId(창 Dlg_Unsaved · x:Name)·버튼 글자·문구로 찾는다 — 바꾸면 테스트도 고칠 것 -->
+    <Grid Margin="18,16,18,16">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="30" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="18" Foreground="{StaticResource WarnBrush}" VerticalAlignment="Center" />
+        <TextBlock x:Name="Txt_UnsavedTitle" Grid.Column="1" Text="저장하지 못한 것이 있습니다" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+
+        <TextBlock x:Name="Txt_UnsavedBody" Grid.Row="1" Grid.Column="1" Margin="0,6,0,0" TextWrapping="Wrap" Foreground="{StaticResource SubTextBrush}" />
+
+        <!-- 못 쓴 것 — 실패한 쪽 줄만 보인다 (접힌 줄은 UIA 에도 안 나온다) -->
+        <Border Grid.Row="2" Grid.Column="1" Margin="0,12,0,0" Background="{StaticResource FieldBrush}" BorderBrush="{StaticResource LineBrush}" BorderThickness="1">
+            <StackPanel>
+                <Grid x:Name="Row_Zones" Margin="10,7,10,7">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="구역" Foreground="{StaticResource WarnBrush}" FontWeight="SemiBold" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="Txt_UnsavedZones" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Txt_UnsavedZonesFile" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{StaticResource SubTextBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+                <Border x:Name="Row_Line" Height="1" Background="{StaticResource LineBrush}" />
+                <Grid x:Name="Row_Review" Margin="10,7,10,7">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="검수" Foreground="{StaticResource WarnBrush}" FontWeight="SemiBold" />
+                    <StackPanel Grid.Column="1">
+                        <TextBlock x:Name="Txt_UnsavedReview" TextWrapping="Wrap" />
+                        <TextBlock x:Name="Txt_UnsavedReviewFile" FontFamily="{StaticResource MonoFont}" FontSize="12" Foreground="{StaticResource SubTextBrush}" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <TextBlock x:Name="Txt_UnsavedReason" Grid.Row="3" Grid.Column="1" Margin="0,10,0,0" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource SubTextBrush}" />
+
+        <!-- [다시 저장] = Enter, [취소] = Esc · 닫기 단추. [저장하지 않고 …] 의 글자는 하려던 일을 따른다 (코드가 넣는다 — 닫기 · 열기 · 시작 · 정지) -->
+        <StackPanel Grid.Row="4" Grid.ColumnSpan="2" Margin="0,18,0,0" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="Btn_UnsavedRetry" Content="다시 저장" Style="{StaticResource AccentButton}" IsDefault="True"
+                    Height="30" Padding="14,0" HorizontalContentAlignment="Center" Click="Retry_Click"
+                    ToolTip="한 번 더 씁니다 — 되면 하려던 일을 이어 갑니다" />
+            <Button x:Name="Btn_UnsavedDiscard" Style="{StaticResource DangerButton}" Margin="8,0,0,0"
+                    Height="30" Padding="14,0" HorizontalContentAlignment="Center" Click="Discard_Click"
+                    ToolTip="화면에서 고친 것을 버리고 하려던 일을 이어 갑니다" />
+            <Button x:Name="Btn_UnsavedCancel" Content="취소" Style="{StaticResource SideButton}" IsCancel="True" Margin="8,0,0,0"
+                    Height="30" Padding="14,0" HorizontalContentAlignment="Center"
+                    ToolTip="그대로 둡니다 — 폴더 권한을 고치거나 파일을 잡은 프로그램을 닫은 뒤 다시 하세요" />
+        </StackPanel>
+    </Grid>
+</Window>

@@ -45,6 +45,7 @@
 | `DxgiScreenCapture.cs` · `GdiScreenCapture.cs` | DXGI Desktop Duplication 캡처(기본 경로) · GDI BitBlt 캡처(DXGI 가 안 될 때) |
 | `DisplayTopology.cs` | 모니터가 실제로 붙은 GPU(`QueryDisplayConfig`)와 이 exe 의 Windows 그래픽 설정(레지스트리 읽기) — GDI 대체 안내용 |
 | `OverlayWindow.xaml(.cs)` | 바탕화면 위 투명 HUD 창 (박스와 범례는 `BoxLayer` 가 그린다) |
+| `UnsavedDialog.xaml(.cs)` | 구역 · 검수 저장이 실패한 채 소스를 내리거나 창을 닫으려 할 때 묻는 창([다시 저장] · [저장하지 않고 …] · [취소]) — 띄우는 판단은 `MainWindow.xaml.cs` 의 `ConfirmLeaveUnsaved` |
 
 ### 유고 감지 (docs/incident-detection.md · VLM 은 docs/vlm-annotation.md)
 

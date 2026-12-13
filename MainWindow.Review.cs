@@ -176,7 +176,7 @@ namespace DetectView
             UpdateReviewUi();
         }
 
-        // 저장이 실패한 채 남은 기록을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전. 다시 실패하면 사유 (실패가 없었으면 null)
+        // 저장이 실패한 채 남은 기록을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전(ConfirmLeaveUnsaved · 묻는 창의 [다시 저장]). 다시 실패하면 사유 (실패가 없었으면 null)
         private string? FlushReview()
         {
             if (_review == null || _reviewSaveError == null) return null;
@@ -186,7 +186,7 @@ namespace DetectView
                 _reviewSaveError = null;
                 return null;
             }
-            catch (Exception ex) { return ex.Message; }
+            catch (Exception ex) { _reviewSaveError = ex.Message; return ex.Message; }   // 메뉴의 다시 저장 줄도 마지막 사유로
         }
 
         private static string? RoleForKey(Key k) => k switch

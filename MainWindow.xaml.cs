@@ -103,7 +103,8 @@ namespace DetectView
             Txt_DetectionCount.Text = "";
         }
 
-        // 저장이 실패한 채(구역 · 검수) 영상을 내리며 다시 써도 실패했다 — 고친 것은 잃었다. 그 사유를 다음 소스의 첫 상태 문구에 붙인다 (한 번만 — 꺼내면 비운다):
+        // 저장이 실패한 채(구역 · 검수) 영상을 내리며 다시 써도 실패했다 — 고친 것은 잃었다. 그 사유를 다음 소스의 첫 상태 문구에 붙인다 (한 번만 — 꺼내면 비운다).
+        // 소스를 내리는 길은 모두 ConfirmLeaveUnsaved 가 먼저 묻고 오므로 보통은 여기까지 오지 않는다 — 묻지 않고 내리는 길이 생겨도 잃은 것을 알리는 안전망:
         // 파일은 열기(MainWindow.File.cs) · 정지·열기 실패는 ResetToIdle · 카메라는 시작 문구. HUD 는 루프가 상태를 계속 고쳐 써서 꺼내지 않고 HUD 를 내릴 때까지 붙여 둔다 (UpdateHudStatus)
         private string? _dropNote;
 
@@ -121,6 +122,48 @@ namespace DetectView
         }
 
         private string WithDropNote(string status) => TakeDropNote() is { } dropped ? $"{status} · {dropped}" : status;
+
+        // 구역 · 검수 저장이 실패한 채 소스를 내리거나 창을 닫으려 한다 — 한 번 더 써 보고, 그래도 실패하면 묻는다 (UnsavedDialog —
+        // 2026-12-13 시안 '저장하지 못한 채 닫기 · 영상 바꾸기' 안 1, 사용자 선택. 예전엔 내릴 때 한 번 더 써 보고 실패하면 다음 소스의 상태 문구에만 남기고 잃었고,
+        // 창을 닫을 땐 알릴 곳도 없었다). true = 이어 간다(써졌거나 사용자가 버리기로 했다) · false = 멈춘다([취소]).
+        // 소스를 내리는 길(파일 열기 · 카메라 · 화면 HUD · 정지 · 창 닫기)은 모두 내리기 전에 이것을 부른다 — 길을 더할 땐 여기도
+        private bool ConfirmLeaveUnsaved(string whenText, string discardLabel)
+        {
+            if (_roiSaveError == null && _reviewSaveError == null) return true;
+            var saves = RetryUnsaved();
+            if (saves.AllSaved) return true;   // 잠깐 잠겼던 것 — 묻지 않고 이어 간다
+            string video = _filePath != null ? System.IO.Path.GetFileName(_filePath) : "영상";
+            var dlg = new UnsavedDialog($"{video} 옆에 쓰지 못했습니다. 이대로 {whenText} 화면에서 고친 것은 사라집니다.", discardLabel, saves, RetryUnsaved) { Owner = this };
+            if (dlg.ShowDialog() != true) return false;
+            if (dlg.Discarded)
+            {
+                // 버리기로 했다 — 내릴 때(ClearRoi · ClearReview · OnClosed) 다시 쓰지도, 잃었다고 알리지도 않는다
+                _roiSaveError = null;
+                _reviewSaveError = null;
+            }
+            return true;
+        }
+
+        // 실패한 채 남은 저장을 한 번 더 — 묻는 창의 [다시 저장]도 이것. 화면 표시(구역 개수 칸 · 검수 칩의 ⚠)도 결과에 맞춘다 ([취소]하고 남을 때 어긋나지 않게)
+        private UnsavedSaves RetryUnsaved()
+        {
+            string? roiWhy = FlushRoi();
+            string? reviewWhy = FlushReview();
+            RefreshRoiList();
+            AfterReviewSave();
+            int zones = ZoneLayer.Model.Zones.Count;
+            return new UnsavedSaves(
+                roiWhy, roiWhy == null ? null : zones > 0 ? $"화면의 구역 {zones}개" : "구역을 모두 지움 (파일이 그대로 남아 있음)", _roiPath,
+                reviewWhy, reviewWhy == null ? null : UnsavedReviewText(), _review?.FilePath);
+        }
+
+        private string UnsavedReviewText()
+        {
+            if (_review == null) return "";
+            int n = _review.Marks.Count, k = _review.Marks.Count(m => m.Unsaved);
+            string text = k > 0 ? $"고른 것 {n}건 — 그중 {k}건은 아직 파일에 없음" : $"고른 것 {n}건";
+            return _review.Done ? $"{text} · 검수 끝" : text;
+        }
 
         // 소스 없음 상태로. 정지뿐 아니라 새 소스를 못 열었을 때도 쓴다 — 예전엔 이전 루프를 이미 내린 뒤 열기에 실패하면
         // _mode·버튼이 옛 모드로 남아, 재생을 눌러도 아무 일이 없거나 HUD 처럼 보였다
@@ -161,6 +204,7 @@ namespace DetectView
             _switchingMode = true;
             try
             {
+                if (!ConfirmLeaveUnsaved("정지하면", "저장하지 않고 정지")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다
                 await TearDownSourceAsync();
                 ResetToIdle("정지됨");
             }
@@ -273,17 +317,23 @@ namespace DetectView
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
-            var hwnd = new WindowInteropHelper(this).Handle;
-            int dark = 1;
-            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
-            SetDwmColor(hwnd, DWMWA_CAPTION_COLOR, "BaseColor");
-            SetDwmColor(hwnd, DWMWA_BORDER_COLOR, "WindowEdgeColor");
-            SetDwmColor(hwnd, DWMWA_TEXT_COLOR, "TextColor");
+            ApplyTitleBarTheme(this, "BaseColor");
         }
 
-        private void SetDwmColor(IntPtr hwnd, int attribute, string colorKey)
+        // 대화상자(UnsavedDialog)도 같은 모양으로 — 제목 표시줄 색만 그 창의 바탕색 키를 준다
+        internal static void ApplyTitleBarTheme(Window w, string captionColorKey)
         {
-            if (TryFindResource(colorKey) is not Color c) return;
+            var hwnd = new WindowInteropHelper(w).Handle;
+            int dark = 1;
+            _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref dark, sizeof(int));
+            SetDwmColor(w, hwnd, DWMWA_CAPTION_COLOR, captionColorKey);
+            SetDwmColor(w, hwnd, DWMWA_BORDER_COLOR, "WindowEdgeColor");
+            SetDwmColor(w, hwnd, DWMWA_TEXT_COLOR, "TextColor");
+        }
+
+        private static void SetDwmColor(Window w, IntPtr hwnd, int attribute, string colorKey)
+        {
+            if (w.TryFindResource(colorKey) is not Color c) return;
             int colorRef = c.R | (c.G << 8) | (c.B << 16);   // COLORREF = 0x00BBGGRR
             _ = DwmSetWindowAttribute(hwnd, attribute, ref colorRef, sizeof(int));
         }
@@ -345,6 +395,8 @@ namespace DetectView
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
         {
             base.OnClosing(e);
+            // 구역 · 검수 저장이 실패한 채면 한 번 더 써 보고, 그래도 안 되면 묻는다 — [취소]면 닫지 않는다 (종료 방식도 그대로 둔다)
+            if (!e.Cancel && !ConfirmLeaveUnsaved("창을 닫으면", "저장하지 않고 닫기")) e.Cancel = true;
             if (!e.Cancel && Application.Current is { } app) app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         }
 
@@ -353,11 +405,11 @@ namespace DetectView
             int exitCode = 0;
             try
             {
-                FlushReview();   // 검수 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 (MainWindow.Review.cs — 다시 실패하면 알릴 창이 없다)
+                FlushReview();   // 검수 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 — OnClosing 이 묻고 왔으니 보통은 할 일이 없다 (묻지 않고 닫히는 길의 마지막 시도)
                 await StopPlaybackAsync();
                 DisposeCapture();
                 CloseOverlay();
-                FlushRoi();              // 구역 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 (MainWindow.Roi.cs — 뷰 목록도 함께 쓰니 등록부를 놓기 전에, 루프가 멈춘 뒤에)
+                FlushRoi();              // 구역도 (FlushReview 와 같은 마지막 시도 — 뷰 목록도 함께 쓰니 등록부를 놓기 전에, 루프가 멈춘 뒤에)
                 DisposeViewRegistry();   // 뷰 등록부의 OpenCV 자원 (TearDownSourceAsync 는 ClearRoi 에서 — 정리 단계는 둘 다에)
                 ShutdownVlm();          // VLM 작업을 끝내고 올린 모델을 내린다 (MainWindow.Vlm.cs — 루프가 멈춘 뒤라 새 일은 없다)
                 _deviceTimer?.Stop();   // NPU 준비 경과 표시 (MainWindow.Npu.cs)
