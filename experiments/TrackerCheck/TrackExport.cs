@@ -5,9 +5,9 @@ using YoloDotNet;
 using DetectView;
 using Tracker = DetectView.Tracker;   // OpenCvSharp.Tracker 와 겹친다
 
-// tracks: 영상 하나를 앱의 파일 재생 루프와 같은 순서로 돌려(검출 → 같은 자리 중복 제거 → 화면 전환 감지 · 뷰 지켜보기 → 추적기) 프레임마다 추적된 박스를 JSONL 로 남긴다.
+// tracks: 영상 하나를 앱의 파일 재생 루프와 같은 분석 단계(AnalysisPipeline — 검출 → 같은 자리 중복 제거 → 화면 전환 감지 · 뷰 지켜보기 → 추적기)로 돌려 프레임마다 추적된 박스를 JSONL 로 남긴다.
 // experiments/PixelRule/track_tokens.py 가 이것을 차마다 궤적 토큰으로 바꾼다 — 돌발 영상(라벨링 도구가 받는 30초 클립)이 쌓이면 '돌발인가'를 좌표로 배우게 하려는 준비다.
-// 앱과 다른 점: 구역 · 유고 규칙은 돌리지 않는다(임의의 카메라엔 구역이 없다 — 있으면 파이썬 쪽이 <영상>.roi.json 을 읽는다), 영상은 OpenCV 기본 디코더로 연다(AV1 하드웨어 디코딩 없음),
+// 앱과 다른 점: 구역이 없어 구역 이벤트 · 유고 규칙은 아무것도 내지 않는다(임의의 카메라엔 구역이 없다 — 있으면 파이썬 쪽이 <영상>.roi.json 을 읽는다), 영상은 OpenCV 기본 디코더로 연다(AV1 하드웨어 디코딩 없음),
 // 뷰 등록부는 빈 채로 시작한다(구역 파일의 뷰를 읽지 않는다 — 여기서 쓰는 것은 '언제 추적기에 넣지 않고 언제 비우는가'뿐).
 //   첫 줄:   {"video":"test4.mp4","fw":1280,"fh":720,"fps":30,"from_ms":0,"to_ms":null,"model":"…"}
 //   프레임:  {"f":0,"ms":0,"seg":0,"state":"ok","dets":[[id,"truck",0.91,x,y,w,h,1],…]}
@@ -37,11 +37,15 @@ internal static class TrackExport
         using var yolo = openModel();
         var meta = yolo.OnnxModel?.CustomMetaData;
 
-        var tracker = new Tracker();
-        var scene = new SceneChangeDetector();
-        using var thumb = new SceneThumbnail();
         using var views = new ViewRegistry();
-        using var session = new ViewSession(views);
+        double nowMs = 0;
+        // 뷰 처리 오류는 앱처럼 알리고 이어 간다. 추적기 오류는 앱은 넘기지만(재생을 잇는다) 여기선 멈춘다 — 조용히 번호 없는 박스를 적지 않게
+        using var pipeline = new AnalysisPipeline(file: true, views)
+        {
+            OnError = (what, ex) => { if (what == "뷰 처리") Console.WriteLine($"뷰 처리 오류 {nowMs / 1000:0.00}초: {ex.Message}"); else throw new InvalidOperationException($"{what} 오류 {nowMs / 1000:0.00}초", ex); },
+            OnNote = _ => { },
+        };
+        ZoneShape[] noZones = [];
         using var frame = new Mat();
         using var bgra = new Mat();
         var inv = CultureInfo.InvariantCulture;
@@ -63,21 +67,16 @@ internal static class TrackExport
                 Cv2.CvtColor(frame, bgra, ColorConversionCodes.BGR2BGRA);
                 List<Det> dets = DuplicateBoxes.Remove(detect(yolo, bgra));
 
-                // 앱(MainWindow.Playback.cs)과 같은 가름: 움직이는 중이면 추적기에 넣지 않고, 전환이면 비운 뒤 넣는다
-                var sc = scene.Update(thumb.Compute(frame), ms);
-                var vs = default(ViewStep);
-                try { vs = session.Update(frame, ms, sc); }
-                catch (Exception ex) { Console.WriteLine($"뷰 처리 오류 {ms / 1000:0.00}초: {ex.Message}"); }
+                // 앱 재생 루프와 같은 분석 단계: 움직이는 중이면 추적기에 넣지 않고, 전환이면 비운 뒤 넣는다
+                nowMs = ms;
+                var step = pipeline.Step(new AnalysisInput(frame, dets, ms, ms, noZones));
+                dets = step.Dets;
+                if (step.ViewChanged) seg++;
                 string state = "ok";
-                if (sc.Unsettled || (vs.Moving && !sc.ViewChanged))
+                if (!step.Fed)
                 {
-                    state = sc.Unsettled && sc.Blanked ? "blank" : "moving";
+                    state = step.Badge == SceneBadgeKind.Blank ? "blank" : "moving";
                     if (state == "blank") blank++; else moving++;
-                }
-                else
-                {
-                    if (sc.ViewChanged || vs.Changed) { tracker.Reset(); seg++; }
-                    dets = tracker.UpdateTagged(dets, ms, fw, fh);
                 }
 
                 var sb = new StringBuilder();

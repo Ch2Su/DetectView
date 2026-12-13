@@ -4,7 +4,8 @@ using DetectView;
 // 사용: RelinkRule <tracks.jsonl> <zones.json> <full|app>
 // 끊긴 트랙 다시 잇기 변형을 견준다 (2026-12-12). TrackerCheck tracks 가 남긴 프레임별 박스(앱 재생 루프와 같은 검출 · DuplicateBoxes 뒤)를
 // 추적기에 다시 넣고, 앱 유고 규칙(IncidentRules.cs 그대로)을 돌린다. 추적기에 안 넣은 프레임(state 가 ok 아님)은 건너뛰고
-// 화면 구간(seg)이 바뀐 첫 프레임에서 비운다 — TrackExport 와 같은 순서.
+// 화면 구간(seg)이 바뀐 첫 프레임에서 비운다 — TrackExport 와 같은 순서(프레임이 없어 앱의 AnalysisPipeline 을 그대로 못 쓴다: 화면 전환·움직임 판정은
+// 내보낼 때 그 클래스가 낸 seg·state 를 읽는다).
 //   orig = 파일에 적힌 번호 그대로(앱에 넣기 전 추적기가 낸 것) · off = 앱 Tracker 에서 자리 잡은 박스를 끔(orig 와 같아야 한다 — 하네스 확인) ·
 //   rest = 다시 이을 때 자리 잡은 박스를 조건 없이 · shrink = 마지막 박스가 그 박스의 0.8 넓이 이하일 때만(가려져 좁아진 흔적) ·
 //   lost15 = 앱 추적기(거기에 자리 잡은 박스 √(W·H) ≥ 32px — 2026-12-13 앱에 넣음, 그 전 이름 shrink32 · app)에 12-13 전 유고 규칙 ·

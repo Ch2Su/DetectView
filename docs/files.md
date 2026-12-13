@@ -20,7 +20,7 @@
 | `MainWindow.xaml.cs` | 공용 상태(`_mode`, 재생 루프 제어)와 모드 공통 UI — 정지·재생/일시정지·슬라이더·`ApplyModeToUi`(버튼 상태·지금 소스 버튼·상태 점)·소스 정리(`TearDownSourceAsync`·`ResetToIdle`)·제목 표시줄 색·종료 |
 | `MainWindow.File.cs` | 파일 열기(`OpenFileCapture` — AV1 만 하드웨어 디코딩), VFR 메타데이터 분석(`AnalyzeAsync`/`ProbeSeekConsistent`/`ScanFrames`) |
 | `MainWindow.Camera.cs` | 카메라 열거(DirectShow)·시작 |
-| `MainWindow.Playback.cs` | 파일/카메라 공용 재생 루프(`PlaybackLoop`), 재생 시계(원본 속도), 시크(`SeekToMs`→`ApplyPendingSeek`), EOF·카메라 유실, 검출 연속 실패 시 멈춤. 보이는 프레임마다 추적기를 돌리고, 파일이면 화면 전환·뷰 식별(`ViewSession`)·구역 이벤트·유고 규칙도 여기서 부른다 |
+| `MainWindow.Playback.cs` | 파일/카메라 공용 재생 루프(`PlaybackLoop`), 재생 시계(원본 속도), 시크(`SeekToMs`→`ApplyPendingSeek`), EOF·카메라 유실, 검출 연속 실패 시 멈춤. 보이는 프레임마다 분석 단계(`AnalysisPipeline.Step`)를 부르고 그 결과(박스·이벤트·배지·후보 수)를 화면에 보낸다 |
 | `MainWindow.Sahi.cs` | SAHI 버튼·실행·결과 그리기 |
 | `Sahi.cs` † | SAHI 순수 알고리즘 (`TileOrigins`, 앱이 쓰는 `TouchesInnerEdge`·`MergeCutPieces`, 비교용 `MergeNms`·`MergeNmm`, IoU/IoS) |
 
@@ -56,14 +56,15 @@
 | `MainWindow.Roi.cs` | 왼쪽 패널 '구역'(목록·추가/지우기·유형)과 `RoiLayer` 를 잇고 구역 파일에 바로 저장. 편집 가능 여부는 `UpdateRoiUi` 한 곳 |
 | `SceneChange.cs` † | 화면 전환 감지(`SceneChangeDetector`) — 카메라가 돌거나 화면이 바뀌었는지 64×36 흑백 그림 열로 본다 |
 | `SceneThumbnail.cs` † | 프레임 → 64×36 흑백 그림. 앱과 실험 도구가 **같은 코드**로 만들어야 도구가 잰 임계값이 앱에서도 맞는다 |
-| `MainWindow.Scene.cs` | 영상 위 화면 전환 배지(`SceneBadge` — `ShowSceneBadge`). 감지·추적기 연결은 `PlaybackLoop` |
+| `MainWindow.Scene.cs` | 영상 위 화면 전환 배지(`SceneBadge` — `ShowSceneBadge`). 감지·추적기 연결과 배지 종류(`SceneBadgeKind`)는 `AnalysisPipeline.cs` |
 | `ViewIdentity.cs` † | 화면 식별 — `ViewMatcher`(ORB + RANSAC 호모그래피로 두 화면이 같은 카메라 자세인지)·`ViewRegistry`(아는 뷰를 알아보고 처음 보는 안정 화면은 새 뷰로 기억, 보조 기준 화면 `AddRecent`)·`ViewInfo`(번호 + 기준 화면 JPEG — 구역 파일에 들어감)·`OverlayMask`(화면 고정 글자 자리) |
 | `CameraPoseWatch.cs` † | 자세 지켜보기 — 뷰를 알아본 뒤 1초마다 ORB 로 카메라 자세를 보고, 천천히 하는 줌·팬이 뷰의 허용 범위를 벗어나면 Moved(멈춘 뒤 가로 960 SIFT 로 잰다) |
 | `ViewSession.cs` † | 파일 재생의 화면 식별 + 자세 지켜보기를 한곳에 — 언제 식별하고, 카메라가 움직였을 때 무엇을 배우고 버리는지. 재생 루프와 `TrackerCheck` 의 셀프 테스트 ⑬·`posewatch` 가 같은 것을 쓴다 |
+| `AnalysisPipeline.cs` † | 검출 뒤의 분석 단계를 한곳에(2026-12-13 재생 루프에서 꺼냄) — 화면 전환 감지 → 화면 식별·자세 지켜보기(`ViewSession`) → 추적기 → 구역 이벤트 → 유고 규칙. 언제 비우고(시크 · 구역 변경 · 화면 전환), 언제 추적기에 안 넣고(움직이는 중 · 검은 끊김 · 검출 실패한 한 장), 어느 구역으로 판정하는지(지금 뷰의 것), 다시 보는 동안 무엇을 로그에서 빼는지(`AnalysisInput.Quiet`). 프레임 하나에 `Step` 한 번 → `AnalysisStep`(박스 · 이벤트 · 배지 · 후보 수). 재생 루프와 `TrackerCheck` 의 `tracks` · 셀프 테스트 ⑭ 가 같은 것을 쓴다. 배지 종류 `SceneBadgeKind` 도 여기 |
 | `ZoneEvents.cs` † | 구역 진입·나감 이벤트(`ZoneEventDetector`) — 추적기를 거친 박스의 발 위치가 구역 안인지로 본다. 이벤트 `ZoneEvent`(유고 후보의 상자 `Box` — 프레임 0~1 `NormBox`, 사용자 표시 `UserMark` 도 같은 꼴) |
 | `IncidentRules.cs` † | 유고 규칙(`IncidentDetector`) — 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 이벤트는 `ZoneEvent`(Incident·IncidentEnd) |
 | `MainWindow.Events.cs` | 영상 아래 접이식 이벤트 로그(`EventLogPanel` — 목록·CSV 저장·비우기·`⚠ 유고 후보 N`)와 구역 스냅샷을 루프에 넘기는 `PublishZoneShapes`. 유고 후보 행의 VLM 둘째 줄(`EventListItem`) |
-| `MainWindow.Replay.cs` | 후보 장면 다시 보기 — 유고 후보 행에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 루프에 넘기고, 그동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`replay`·`replayDirty`) |
+| `MainWindow.Replay.cs` | 후보 장면 다시 보기 — 유고 후보 행에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 루프에 넘기고, 그동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`replay`)와 분석 단계(`AnalysisInput.Quiet`) |
 | `MainWindow.Review.cs` | 검수 — 후보 행의 칩 · 다시 보기 뒤 판정 줄(`ReviewStrip`) · 숫자 키 · 머리줄 [검수] 메뉴 · 놓친 사고 표시(`MarkLayer` — 멈춘 화면에서 누른 차의 박스를 찾는다). 고를 때마다 `ReviewStore` 로 저장 (docs/incident-detection.md '유고 규칙'의 검수) |
 | `ReviewLabels.cs` | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 시크로 번호가 바뀐 같은 후보를 알아본다(`SameCandidate`) |
 | `MainWindow.Vlm.cs` | [VLM 설명] 토글·Ollama 확인·모델 올리고 내리기. 루프가 떼어 준 그림 영역을 큐에 넣고 작업 하나가 VLM 을 불러 그 행에 붙인다 |

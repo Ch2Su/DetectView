@@ -13,7 +13,7 @@ namespace DetectView
     /// 후보 장면 다시 보기 (2026-12-01 셋째 리뷰 — 시안 '다시 보기' 안 2, 사용자 선택). 이벤트 로그의 유고 후보 행에서([다시 보기] 버튼 · 두 번 누르기 · Enter)
     /// 그 차가 멈추기 시작하기 2초 전부터 선언 2초 뒤까지 재생하고 멈춘다 — 정상으로 선 것인지 차로에 고립된 것인지 다시 볼 수 있게.
     /// 다시 보는 동안 생기는 이벤트는 로그에 쌓지 않는다: 시크하면 추적기가 새 번호를 붙여 같은 후보가 또 선언된다(#6 → #15 — 중복 행).
-    /// 판정(박스 강조·헤더의 유고 표시)은 평소처럼 보인다. 루프 쪽(언제 시작·끝내고 무엇을 버리는지)은 MainWindow.Playback.cs 의 replay·replayDirty
+    /// 판정(박스 강조·헤더의 유고 표시)은 평소처럼 보인다. 루프 쪽(언제 시작·끝내고 무엇을 버리는지)은 MainWindow.Playback.cs 의 replay 와 AnalysisPipeline 의 조용한 프레임(AnalysisInput.Quiet)
     /// </summary>
     public partial class MainWindow
     {

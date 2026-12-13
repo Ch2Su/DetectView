@@ -1208,6 +1208,7 @@ int SelfTest()
     ViewsCheck.SelfTest(Check, RepoPaths.VideoDir);   // ⑫ 화면 식별 (2026-11-03)
     Console.WriteLine("⑬ 자세 지켜보기 (CameraPoseWatch — 천천히 하는 줌·팬, 화면 고정 글자, 2026-11-21)");
     PoseCheck.SelfTest(Check);
+    PipelineCheck.SelfTest(Check);   // ⑭ 분석 단계 (2026-12-13)
 
     Console.WriteLine(fails == 0 ? "모두 통과" : $"실패 {fails}건");
     return fails;

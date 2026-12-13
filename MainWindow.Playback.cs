@@ -246,61 +246,35 @@ namespace DetectView
             // → 매 프레임 복제(Clone)도, 새 버퍼 할당도 없다
             var frame = new Mat();
 
-            // 추적기: 박스에 번호와 정지 여부를 붙인다. 이 루프에서만 부른다(락 없음). 소스를 열 때마다 이 루프가 새로 시작해 번호도 새로 센다.
-            // 시크하면 앞뒤 화면이 이어지지 않으므로 다음에 표시할 프레임에서 비운다 — 뒤로 가는 시각은 추적기가 저절로 비우지만
+            // 검출 뒤의 분석 단계(화면 전환 감지 → 화면 식별·자세 지켜보기 → 추적기 → 구역 이벤트 → 유고 규칙)는 AnalysisPipeline 한곳에 있다 — 실험 도구 TrackerCheck 도 같은 것을 쓴다.
+            // 이 루프에서만 부른다(락 없음). 소스를 열 때마다 이 루프가 새로 시작해 번호도 새로 센다. 화면 전환 감지·구역·유고는 파일 전용이다(카메라는 추적기만 —
+            // 웹캠은 가까이서 큰 동작만 해도 한 프레임이 크게 바뀌어 번호가 깜빡일 수 있는데 이 PC 에선 실측할 수 없다. PTZ 소스로 확인한 뒤 켠다).
+            // 시크하면 앞뒤 화면이 이어지지 않으므로 다음에 표시할 프레임에서 비운다(resetTracker) — 뒤로 가는 시각은 추적기가 저절로 비우지만
             // 앞으로 가는 시크는 안 비운다(정지 트랙을 10초 붙들어, 시크 앞뒤의 다른 물체가 같은 번호를 받을 수 있다). 카메라는 멈췄다 재개해도 비운다
-            var tracker = new Tracker();
+            var views = isCamera ? null : _viewRegistry;
+            using var pipeline = new AnalysisPipeline(file: !isCamera, views);
             bool resetTracker = false;
             // 이 파일에서 프레임을 한 장이라도 꺼냈는가 — 처음부터 읽다 곧바로 끝나면(프레임 없는 파일 · 디코딩 못 하는 코덱) '재생 완료'가 아니라 못 읽었다고 알린다
             bool anyFrame = false;
 
-            // 화면 전환 감지 (파일 전용 — SceneChange.cs, 2026-11-03): 보이는 프레임마다 작은 흑백 그림을 만들어 카메라가 돌거나 화면이 바뀌었는지 본다.
-            // 움직이는 동안은 추적기에 넣지 않고(돌아가는 카메라의 박스로 가짜 트랙을 만들지 않게) 안정된 뒤 직전과 다른 화면이면 추적기를 비운다 — 번호가 새로 매겨진다.
-            // 시크하면 앞뒤가 이어지지 않으니 감지기도 같이 비운다(resetTracker). 카메라는 쓰지 않는다: 웹캠은 가까이서 큰 동작만 해도 한 프레임이 크게 바뀌어
-            // 번호가 깜빡일 수 있는데 이 PC 에선 실측할 수 없다 — PTZ 소스로 확인한 뒤 켠다
-            using var sceneThumb = isCamera ? null : new SceneThumbnail();
-            var scene = new SceneChangeDetector();
-            double sceneNoticeUntilMs = double.NegativeInfinity;   // '화면 전환' 배지를 보일 영상 시각(파일)의 끝
-            var badge = SceneBadgeKind.None;
-
-            // 구역 진입·나감 이벤트 (파일 전용 — ZoneEvents.cs, 2026-11-03): 추적기를 거친 박스의 발 위치가 구역 안인지로 본다. 구역은 UI 스레드가 고치므로
-            // 불변 스냅샷(_zoneShapes)을 읽고, 구역이 바뀌었다는 깃발(_zoneEventsReset)을 꺼내면 감지기를 비운다. 시크·화면 전환 뒤엔 앞뒤가 이어지지 않아 비우거나 멈춘다
-            var zoneEvents = new ZoneEventDetector();
-            // 유고 규칙 (파일 전용 — IncidentRules.cs, 2026-11-03): 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보(박스 강조 + 로그 행). 구역 이벤트와 같은 자리에서 비우고·멈춘다
-            var incidents = new IncidentDetector();
-            // 후보 장면 다시 보기 (MainWindow.Replay.cs): replay = 지금 다시 보는 구간, replayArm = 방금 꺼낸 시크에 실려 온 구간(그 프레임을 보일 때 시작한다),
-            // replayDirty = 감지기에 다시 보는 동안 쌓인 상태가 있다 — 그 상태를 비울 때 나오는 행(시크·구역 변경의 끝 행)도 로그에 넣지 않는다(시작 행이 로그에 없다)
+            // 후보 장면 다시 보기 (MainWindow.Replay.cs): replay = 지금 다시 보는 구간, replayArm = 방금 꺼낸 시크에 실려 온 구간(그 프레임을 보일 때 시작한다).
+            // 다시 보는 동안의 이벤트는 로그에 넣지 않는다 — 파이프라인에 '조용한 프레임'으로 넘기면 그동안 쌓인 감지 상태의 끝 행까지 걸러 준다
             ReplayRange? replay = null, replayArm = null;
-            bool replayDirty = false;
             // 화면에 새 프레임을 내보내지 않고 선언된 유고 후보를 끝낸다 — 멈춘 채 구역을 고쳤을 때(편집은 멈춘 채일 때만 된다)와 시크한 곳에 프레임이 없을 때(파일 끝).
             // 예전엔 다음 프레임이 나올 때에야(재개·다음 시크) 끝내서, 그때까지 화면의 빨간 박스·헤더의 '⚠ 유고 후보 N'·풀리지 않은 로그 행이 남았고 그대로 [CSV 저장]하면
             // 해소 행 없이 저장됐다(2026-11-25 Gemini 리뷰 6-3). 감지기는 이 루프만 쓰므로 여기(루프)서 비우고 표시만 UI 로 보낸다
             async Task EndIncidentsOffFrameAsync(string reason)
             {
-                var ends = incidents.Reset(reason);
+                var ends = pipeline.EndIncidentsOffFrame(reason, out bool log);   // log 가 거짓 = 다시 보는 동안 선언된 후보 — 시작 행이 로그에 없으니 끝 행도 넣지 않고 표시만 걷는다
                 if (ends.Count == 0) return;
-                bool quiet = replayDirty;   // 다시 보는 동안 선언된 후보 — 시작 행이 로그에 없으니 끝 행도 넣지 않고 표시만 걷는다
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (ct.IsCancellationRequested) return;
-                    if (!quiet) AddZoneEvents(ends);
+                    if (log) AddZoneEvents(ends);
                     ShowIncidentCount(0, 0);
                     FrameBoxes.ClearIncidents();   // 박스는 그대로, 빨간 강조·라벨의 '유고 후보'만 걷는다
                 });
             }
-
-            // 화면 식별 (파일 전용 — ViewIdentity.cs, 2026-11-03 2b): 안정된 화면이 어느 뷰인지 ORB 특징점으로 알아본다 — 영상을 연 직후·시크 뒤·화면 전환 뒤에.
-            // 구역은 그린 뷰의 것이라 이벤트·유고 감지는 지금 뷰의 구역(viewZones)만 쓴다. 알아보지 못하면(애매·특징 부족) 구역 없이 1초 → 2초 → 4초마다 다시 본다.
-            // 추적기·구역 이벤트·유고 상태는 뷰를 다시 만나도 이어 붙이지 않고 방문마다 새로 센다.
-            // 자세 지켜보기 (CameraPoseWatch.cs, 2026-11-21): 뷰를 알아본 뒤 1초마다 ORB 로 카메라 자세를 본다. 화면 전환 감지(밝기 차이)가 못 잡는 천천히 하는 줌·팬으로
-            // 뷰의 허용 범위를 벗어나면(test6 1416초 줌아웃) 화면 전환처럼 처리해 뷰를 다시 알아본다 — 예전엔 그 전 뷰의 구역이 어긋난 채 남았다. 움직이는 증거가 있는 동안은
-            // 화면 전환 감지의 움직임처럼 추적기에 넣지 않는다. 언제 식별하고 무엇을 배우고 버리는지는 ViewSession 한곳에 있다(실험 도구 TrackerCheck 도 같은 것을 쓴다)
-            var views = isCamera ? null : _viewRegistry;
-            using var session = views != null ? new ViewSession(views) : null;
-            string badgeText = "";                              // 화면 전환 배지의 뷰 글자
-            ZoneShape[] viewZones = [];
-            ZoneShape[]? viewZonesFrom = null;
-            int viewZonesView = -1;
             try
             {
                 while (!ct.IsCancellationRequested)
@@ -317,7 +291,7 @@ namespace DetectView
                             if (isCamera) continue;
                             // 멈춘 채 구역을 고쳤다 — 재개를 기다리지 않고 감지기를 비우고 선언된 유고 후보를 끝낸다 (EndIncidentsOffFrameAsync).
                             // 한 장 보기보다 먼저 본다: 같이 와도 해소 사유가 '시크'가 아니라 '구역 변경'으로 남는다
-                            if (Interlocked.Exchange(ref _zoneEventsReset, 0) == 1) { zoneEvents.Reset(); await EndIncidentsOffFrameAsync("구역 변경"); }
+                            if (Interlocked.Exchange(ref _zoneEventsReset, 0) == 1) { pipeline.ResetZoneEvents(); await EndIncidentsOffFrameAsync("구역 변경"); }
                             if (Volatile.Read(ref _stepRequest) == 1)
                             {
                                 // 처리 중 표시를 요청을 꺼내기 전에 세운다 — 꺼낸 뒤 세우면 그 틈에 SAHI 가 요청도 처리 중도 없는 것으로 보고
@@ -534,7 +508,7 @@ namespace DetectView
                         // 옮기기 전 프레임에 남고 시각 표시만 새 위치였다 — 멈춰 있으니 다음 프레임도 안 와서 SAHI 가 옛 프레임을 분석했다(첫 프레임 전이면 '분석할 프레임이 없습니다' 창).
                         // 그 한 장도 아래의 같은 길로 내보낸다 — 시크 뒤 정리(유고 '시크' 해소)·화면 식별·구역 표시는 검출과 상관없다. 처음엔 그림만 따로 보내
                         // 영상·시각만 새 위치이고 뷰('V1 · 1개')·구역·'⚠ 유고 후보'·구역 편집은 옮기기 전 화면의 것으로 남아, 다른 화면으로 옮겼으면 그 화면을 보며 그린 구역이
-                        // 옛 뷰에 저장될 수 있었다(2026-12-01 리뷰 1번). 검출이 없었으니 추적기·구역 이벤트·유고 판정에는 넣지 않는다(아래 feedTracker — 빈 목록은 '없다'가 아니라 '못 봤다')
+                        // 옛 뷰에 저장될 수 있었다(2026-12-01 리뷰 1번). 검출이 없었으니 추적기·구역 이벤트·유고 판정에는 넣지 않는다(아래 AnalysisInput.Detected — 빈 목록은 '없다'가 아니라 '못 봤다')
                         try { resultImage = FrameBitmap(frame); }
                         catch (Exception ex2) { Debug.WriteLine($"한 장 보기 그림 오류: {ex2.Message}"); continue; }
                         dets = [];
@@ -592,7 +566,7 @@ namespace DetectView
                                 while (!_playSignal.Wait(50, ct))
                                 {
                                     // 프레임을 든 채 멈춘 사이 구역을 고쳤으면 여기서도 곧바로 (루프 맨 위의 대기와 같다)
-                                    if (Interlocked.Exchange(ref _zoneEventsReset, 0) == 1) { zoneEvents.Reset(); await EndIncidentsOffFrameAsync("구역 변경"); }
+                                    if (Interlocked.Exchange(ref _zoneEventsReset, 0) == 1) { pipeline.ResetZoneEvents(); await EndIncidentsOffFrameAsync("구역 변경"); }
                                     if (Volatile.Read(ref _stepRequest) == 1) break;
                                 }
                             }
@@ -617,160 +591,44 @@ namespace DetectView
                         if (!_playSignal.IsSet) continue;
                     }
 
-                    // 화면에 내보낼 프레임의 작은 흑백 그림 — 아래에서 buffer 를 맞바꾸기 전에 만든다 (맞바꾼 뒤 frame 은 옛 버퍼)
-                    byte[]? sceneThumbBytes = sceneThumb?.Compute(frame);
-
                     // SAHI 정밀 분석에 쓸 원본 프레임 보관 (ProcessFrame 은 frame 에 그리지 않으므로 깨끗함).
                     // 화면에 내보내는 프레임과 같도록 기다린 뒤에 바꾼다. 복제 대신 버퍼를 맞바꾸고, 이전 보관 버퍼는 다음 Read 에 재사용
+                    Mat shown = frame;   // 방금 내보낼 프레임 — 아래 맞바꾸기 뒤엔 _lastFrame 이 이것이다 (이 스레드만 바꾸는 값이라 분석 단계가 락 밖에서 읽는다)
                     lock (_lastFrameLock)
                     {
                         (_lastFrame, frame) = (frame, _lastFrame ?? new Mat());
                         _lastFramePosMs = posMs;
                     }
 
-                    // 화면에 내보낼 프레임에만 추적기를 돌린다 — 위에서 버린 프레임(일시정지 중 옮긴 위치의 옛 프레임)을 넣으면 시각이 어긋난다.
-                    // 시각: 파일은 영상 시각(VFR 도 실제 타임스탬프), 카메라는 이 루프의 벽시계. 추적기가 실패해도 재생은 이어간다(박스는 번호 없이)
-                    List<ZoneEvent>? frameEvents = null;
+                    // 화면에 내보낼 프레임에만 분석 단계를 돌린다 — 위에서 버린 프레임(일시정지 중 옮긴 위치의 옛 프레임)을 넣으면 시각이 어긋난다.
+                    // 시각: 파일은 영상 시각(VFR 도 실제 타임스탬프), 카메라는 이 루프의 벽시계
                     bool replayCancelled = false;   // 다시 보는 중에 다른 곳으로 옮겼다 — 이 프레임을 보인 뒤 UI 에 알린다
                     List<VlmJob>? vlmJobs = null;   // VLM 설명이 켜져 있으면 이 프레임의 유고 후보 그림 (MainWindow.Vlm.cs)
+                    bool restart = resetTracker;
                     if (resetTracker)
                     {
-                        tracker.Reset();
-                        scene.Reset();
-                        zoneEvents.Reset();   // 시크는 사용자가 지금 화면에 구역이 맞다고 보는 것 — 멈췄던 이벤트도 다시 시작
-                        var seekEnds = incidents.Reset("시크");   // 선언돼 있던 유고 후보는 끝내는 행으로 (로그에 열린 채 남지 않게)
-                        if (seekEnds.Count > 0 && !replayDirty) (frameEvents ??= []).AddRange(seekEnds);   // 다시 보는 동안 선언된 것은 시작 행이 없다 — 버린다
-                        replayDirty = false;
                         // 다시 보기: 이 시크가 구간을 싣고 왔으면 여기서 시작하고, 아니면(다른 곳으로 옮겼다) 하던 다시 보기를 그만둔다
                         if (replayArm != null) { replay = replayArm; replayArm = null; }
                         else if (replay != null) { replay = null; replayCancelled = true; }
-                        sceneNoticeUntilMs = double.NegativeInfinity;
-                        badge = SceneBadgeKind.None;
                         resetTracker = false;
-                        session?.Reset();   // 앞뒤가 이어지지 않는다 — 시크한 위치가 어느 뷰인지 다시 보고 그 뷰에서 새로 지켜본다
                     }
-                    if (Interlocked.Exchange(ref _zoneEventsReset, 0) == 1)   // 구역을 읽었거나 고쳤다
+                    bool zonesChanged = Interlocked.Exchange(ref _zoneEventsReset, 0) == 1;   // 구역을 읽었거나 고쳤다
+                    // 검출에 실패한 한 장(detectFailWhy)도 같은 길로 — 추적기·감지기에만 넣지 않는다(빈 목록은 '없다'가 아니라 '못 봤다')
+                    var analysis = pipeline.Step(new AnalysisInput(shown, dets, posMs, isCamera ? clock.Elapsed.TotalMilliseconds : posMs, _zoneShapes,
+                        Restart: restart, ZonesChanged: zonesChanged, Quiet: replay != null, Detected: detectFailWhy == null));
+                    dets = analysis.Dets;
+                    List<ZoneEvent>? frameEvents = analysis.Events;
+                    // VLM 설명: 유고 후보가 나온 이 프레임의 그림 영역만 떼어 둔다 — 행을 넣는 디스패치 뒤에 큐에 넣고 기다리지 않는다
+                    // (다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다)
+                    if (analysis.IncidentEvents != null && _vlmOn && replay == null)
                     {
-                        zoneEvents.Reset();
-                        var editEnds = incidents.Reset("구역 변경");
-                        if (editEnds.Count > 0 && !replayDirty) (frameEvents ??= []).AddRange(editEnds);
-                        replayDirty = false;
+                        try { vlmJobs = PrepareVlmJobs(analysis.IncidentEvents, analysis.Tracked); }
+                        catch (Exception ex) { Debug.WriteLine($"VLM 그림 오류: {ex.Message}"); }
                     }
-                    // 다시 보기가 끝나고(구간 끝에서 멈춤) 처음 보이는 프레임 — 다시 보는 동안 쌓인 감지 상태를 조용히 비우고 여기서부터 새로 센다
-                    // (그대로 이으면 로그에 없는 선언의 끝 행·나감 행이 나온다). 시크·구역 변경이었으면 위에서 이미 비웠다.
-                    // 추적기는 그대로라 그 자리에 계속 멈춘 차는 5초 뒤 다시 선언된다 — 다시 보기 뒤 이어 재생하면 같은 후보가 한 번 더 기록된다(뒤로 시크해 다시 본 것과 같다)
-                    if (replayDirty && replay == null)
-                    {
-                        zoneEvents.Reset();
-                        incidents.Reset("다시 보기 끝");
-                        replayDirty = false;
-                    }
-                    int keepEvents = frameEvents?.Count ?? 0;   // 여기까지(다시 보기 전 상태의 끝 행)는 다시 보는 중이어도 로그에 넣는다
-                    if (replay != null) replayDirty = true;
-                    bool feedTracker = detectFailWhy == null;   // 검출에 실패한 한 장은 '못 봤다' — 추적기·감지기에 빈 목록을 넣지 않는다
-                    if (sceneThumbBytes != null)
-                    {
-                        var sc = scene.Update(sceneThumbBytes, posMs);
-                        // 화면 식별 · 자세 지켜보기 (ViewSession) — 방금 내보낼 프레임은 위 맞바꾸기로 _lastFrame 에 있다 (이 스레드만 쓰는 값)
-                        var vs = default(ViewStep);
-                        if (session != null)
-                        {
-                            Mat current;
-                            lock (_lastFrameLock) current = _lastFrame!;
-                            try { vs = session.Update(current, posMs, sc); }
-                            catch (Exception ex) { Debug.WriteLine($"뷰 처리 오류: {ex.Message}"); }
-                            if (vs.Note != null) Debug.WriteLine($"뷰 {posMs / 1000:0.00}초: {vs.Note}");
-                        }
-                        // 자세 지켜보기가 움직이는 중이어도 이 프레임에서 화면 전환 감지가 전환을 알렸으면 그쪽을 처리한다 — 전환은 이 한 프레임에만 오는 알림이라
-                        // 움직임 쪽으로 빠지면 사라진다(지켜보기는 ViewSession 이 멈추고 식별 뒤 다시 시작한다)
-                        if (sc.Unsettled || (vs.Moving && !sc.ViewChanged))
-                        {
-                            feedTracker = false;   // 움직이는 중 — 박스는 그대로 보이되 번호는 안 붙인다
-                            badge = sc.Unsettled && sc.Blanked ? SceneBadgeKind.Blank : SceneBadgeKind.Moving;
-                        }
-                        else
-                        {
-                            bool changedNow = sc.ViewChanged || vs.Changed;
-                            if (changedNow)
-                            {
-                                tracker.Reset();   // 직전과 다른 화면 — 이전 트랙은 이어지지 않는다 (번호는 이어서 센다)
-                                sceneNoticeUntilMs = posMs + SceneNoticeMs;
-                                // 구역은 그 구역을 그린 뷰의 것 — 어느 뷰인지 알아볼 때까지(ViewSession) 이벤트를 멈추고 선언된 유고 후보를 끝낸다
-                                var marker = zoneEvents.Suspend(posMs);
-                                var viewEnds = incidents.Suspend();
-                                if (viewEnds.Count > 0) (frameEvents ??= []).AddRange(viewEnds);
-                                badgeText = "";
-                                if (session == null && marker != null && _zoneShapes.Length > 0) (frameEvents ??= []).Add(marker);   // 식별기가 없으면 예전처럼 멈춘 채 둔다
-                            }
-                            if (vs.Identified is { } vid)
-                            {
-                                if (vid.Outcome == ViewOutcome.Unknown)
-                                {
-                                    if (changedNow && _zoneShapes.Length > 0)
-                                        (frameEvents ??= []).Add(new ZoneEvent(ZoneEventKind.ViewChanged, posMs, 0, "", 0, default));   // 뷰를 알 수 없어 이벤트를 멈췄다는 표시
-                                }
-                                else
-                                {
-                                    int viewId = vid.ViewId;
-                                    if (vs.Announce)
-                                    {
-                                        sceneNoticeUntilMs = posMs + SceneNoticeMs;
-                                        bool isNew = vid.Outcome == ViewOutcome.New;
-                                        int zonesHere = _zoneShapes.Count(z => z.ViewId == viewId);
-                                        badgeText = isNew ? $"새 뷰 V{viewId} · 구역 없음" : $"뷰 V{viewId} · 아는 화면";
-                                        if (_zoneShapes.Length > 0)   // 구역이 있는 영상의 로그에만 (구역이 없는 영상의 로그를 채우지 않는다)
-                                        {
-                                            string note = isNew ? $"새 뷰 V{viewId} (구역 없음)" : zonesHere > 0 ? $"뷰 V{viewId} · 구역 {zonesHere}개" : $"뷰 V{viewId} (구역 없음)";
-                                            (frameEvents ??= []).Add(new ZoneEvent(ZoneEventKind.ViewChanged, posMs, 0, "", 0, default, Note: note));
-                                        }
-                                    }
-                                    zoneEvents.Reset();   // 멈춘 상태를 풀고 이 뷰의 구역으로 시작한다 (이미 안에 있는 물체는 '이미 안에 있음')
-                                    incidents.Reset("화면 전환");
-                                }
-                            }
-                            // 이 프레임의 구역 — 지금 뷰의 것만 (구역 스냅샷이나 뷰가 바뀔 때만 다시 거른다). 식별기가 없으면 전체
-                            int viewNow = session?.ViewNow ?? 0;
-                            var shapes = _zoneShapes;
-                            if (!ReferenceEquals(shapes, viewZonesFrom) || viewNow != viewZonesView)
-                            {
-                                viewZones = session == null ? shapes : viewNow > 0 ? shapes.Where(z => z.ViewId == viewNow).ToArray() : [];
-                                viewZonesFrom = shapes;
-                                viewZonesView = viewNow;
-                            }
-                            badge = session != null && viewNow == 0 ? SceneBadgeKind.UnknownView
-                                  : posMs < sceneNoticeUntilMs ? SceneBadgeKind.Changed : SceneBadgeKind.None;
-                        }
-                    }
-                    if (feedTracker)
-                    {
-                        try { dets = tracker.UpdateTagged(dets, isCamera ? clock.Elapsed.TotalMilliseconds : posMs, width, height); }
-                        catch (Exception ex) { Debug.WriteLine($"추적기 오류: {ex.Message}"); tracker.Reset(); }
-
-                        if (!isCamera)
-                        {
-                            try
-                            {
-                                var ze = zoneEvents.Update(dets, viewZones, posMs, width, height);
-                                if (ze.Count > 0) (frameEvents ??= []).AddRange(ze);
-                                var ie = incidents.Update(dets, viewZones, posMs, width, height);
-                                if (ie.Count > 0) (frameEvents ??= []).AddRange(ie);
-                                // VLM 설명: 유고 후보가 나온 이 프레임의 그림 영역만 떼어 둔다 — 행을 넣는 디스패치 뒤에 큐에 넣고 기다리지 않는다
-                                if (ie.Count > 0 && _vlmOn && replay == null) vlmJobs = PrepareVlmJobs(ie, dets);   // 다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다
-                                // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 '유고 후보'가 붙는다 — 갓길 정차는 호박색 '갓길 정차')
-                                if (incidents.ActiveCount > 0)
-                                    dets = dets.Select(d => d.TrackId > 0 && incidents.ActiveKind(d.TrackId) is RoiKind k
-                                        ? d with { Incident = true, ShoulderStop = k == RoiKind.Shoulder } : d).ToList();
-                            }
-                            catch (Exception ex) { Debug.WriteLine($"구역 이벤트 오류: {ex.Message}"); zoneEvents.Reset(); incidents.Reset("오류"); }
-                        }
-                    }
-                    // 다시 보는 동안 이 프레임에서 나온 이벤트(진입·나감·선언·화면 전환 표시)는 로그에 넣지 않는다 — 판정·표시는 그대로 (MainWindow.Replay.cs)
-                    if (replay != null && frameEvents != null && frameEvents.Count > keepEvents) frameEvents.RemoveRange(keepEvents, frameEvents.Count - keepEvents);
-                    if (frameEvents is { Count: 0 }) frameEvents = null;
-                    var badgeNow = badge;
-                    string badgeTextNow = badgeText;
-                    int viewShow = session?.ViewNow ?? 0;
-                    int incidentNow = incidents.ActiveCountOf(RoiKind.Lane), shoulderNow = incidents.ActiveCountOf(RoiKind.Shoulder);
+                    var badgeNow = analysis.Badge;
+                    string badgeTextNow = analysis.BadgeText;
+                    int viewShow = analysis.ViewNow;
+                    int incidentNow = analysis.LaneIncidents, shoulderNow = analysis.ShoulderIncidents;
                     bool replayingNow = replay != null;
 
                     await Dispatcher.InvokeAsync(() =>
@@ -811,7 +669,7 @@ namespace DetectView
                         else EnqueueVlmJobs(vlmJobs);
                     }
 
-                    // 다시 보기: 구간 끝(선언 2초 뒤)에 닿았으면 이 프레임에서 멈춘다. 감지 상태(replayDirty)는 남긴다 — 멈춘 화면엔 다시 본 판정이 그대로 보이고,
+                    // 다시 보기: 구간 끝(선언 2초 뒤)에 닿았으면 이 프레임에서 멈춘다. 감지 상태는 남긴다 — 멈춘 화면엔 다시 본 판정이 그대로 보이고,
                     // 이어 재생하거나 옮기면 그 프레임에서 조용히 비운다(위). 다른 곳으로 옮겨 그만뒀으면 UI 에 알린다
                     if (replay != null && !isCamera && posMs >= replay.EndMs)
                     {
