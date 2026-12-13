@@ -352,6 +352,7 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-13, 데스크탑 — 배포본 `426f05d`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 파일별 수는 아래 `3149cfa` 배포본과 같다)
 - **2026-12-13, 데스크탑 — 선언된 유고 후보를 5초까지 기다리는 판**(docs/incident-detection.md '유고 규칙'의 못 본 시간): Debug `Run-All` 414 항목 중 413 통과 · 1 실패 —
   `Test-Incident` 의 놓친 사고 표시에서 박스 밖(프레임 왼쪽 위)을 실제 마우스로 누른 클릭이 먹지 않았다(상태바가 앞 단계 문구 그대로 · 뒤따르는 점 행 검사는 건너뜀).
   `Test-Incident` 만 다시 돌려 **43 모두 통과**. 건너뛴 영상 없음. `TrackerCheck selftest` 새 폴더(`bin\hold5d`)에 빌드해 **모두 통과(151)** ·
