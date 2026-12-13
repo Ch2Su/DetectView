@@ -367,6 +367,10 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-13 밤, 데스크탑 — 배포본 `5a6deca`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **355 항목 모두 통과**(건너뛴 영상 없음).
+  첫 실행에서 `Test-ShoulderStop` 의 '표본을 충분히 모음'만 58개(문턱 60)로 실패했다 — 표본의 값은 모두 맞았고 그 파일만 다시 돌려 62개로 13 모두 통과(이번 판은 갓길 정차를 바꾸지 않았다).
+  파일별: `FilePlayback` 34 · `Tracking` 9 · `Roi` 47 · `SceneChange` 21 · `ZoneEvents` 26 · `Incident` 53 · `ShoulderStop` 13 · `VlmAnnotation` 6 · `ViewIdentity` 27 · `CameraPose` 12 · `VfrPlayback` 41 ·
+  `FileDetectFault` 0(Debug 전용) · `ScreenHud` 25 · `NpuSwitch` 41 — 앞 배포본(`5f62e20`, 331)보다 `Roi` +14 · `Incident` +10
 - **2026-12-13 밤, 데스크탑 — 저장하지 못한 채 닫기 · 영상 바꾸기 전에 묻는 창(시안 안 1) 판**(docs/incident-detection.md '유고 규칙'의 '내리기 · 닫기 전에 묻는 창'):
   Debug `Run-All` **438 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — `Test-Roi` 가 41 → 47). 바꾼 검사(`Test-Roi` 7c · 9, `Test-Incident` 9a)는 고치기 전 빌드(`2e2d1a4` 를 임시 worktree 에서)에서 실패한다.
   `Roi.cs` 등 `TrackerCheck` 가 가져가는 파일은 바꾸지 않았다(`selftest` 는 앞 판의 179 그대로). 배포본은 다시 만들지 않았다(`5f62e20` 그대로)
