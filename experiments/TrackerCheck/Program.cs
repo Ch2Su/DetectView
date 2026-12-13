@@ -1052,7 +1052,7 @@ int SelfTest()
         Check(brief.Count == 1 && Near(brief[0].Ms, 5000, 40) && longGap.Count == 1 && Near(longGap[0].Ms, 105 * 1000 / 30.0 + 5000, 80),
               $"정지 판정 흔들림: 0.5초 끊김 → {string.Join(" · ", brief.Select(Ie))} / 1.5초 끊김 → {string.Join(" · ", longGap.Select(Ie))} (손계산 5000 · 8500)");
 
-        // 5) 추적이 끊김: 선언한 뒤 1초 가려졌다 돌아오면 이어지고, 그대로 사라지면 마지막으로 본 때로 '추적 끝' 해소
+        // 5) 추적이 끊김: 선언한 뒤 1초 가려졌다 돌아오면 이어지고, 그대로 사라지면 마지막으로 본 때로 '추적 끝' 해소(선언한 후보는 5초 기다린 뒤 나온다 — 13)
         var occl = IncRun(i => i is >= 240 and < 270 ? [] : [V(1, 0.5, 0.7)], 400, new IncidentDetector());
         var gone = IncRun(i => i < 240 ? [V(1, 0.5, 0.7)] : [], 400, new IncidentDetector());
         Check(occl.Count == 1 && gone.Count == 2 && gone[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true, Note: "추적 끝" } && Near(gone[1].Ms, 239 * 1000 / 30.0, 40),
@@ -1094,7 +1094,8 @@ int SelfTest()
               $"차로를 바꿔 다시 멈춤 → {string.Join(" · ", change.Select(Ie))} (10500ms · Z2 이어야)");
         // 10) 감지기가 불리지 않은 공백 (2026-11-28 GPT-6.2 Astra 리뷰 1번 — 위 ⑩ 11 과 같은 까닭): 화면이 3초 검게 끊겼다 같은 화면으로 돌아오면 앱 루프는 그동안 감지기를 안 부르고
         //     추적기는 멈춘 차를 같은 번호로 잇는다. 예전엔 공백 앞의 '멈춘 시각'에서 이어 세어 돌아오자마자(0초 뒤) 선언했다 — 못 본 3초를 정차로 센 것.
-        //     지금은 LostMs(1.5초) 넘게 못 본 차는 다시 보인 때부터 새로 센다(재생 중 그 차만 3초 안 보였을 때와 같다 — 위 5). 선언돼 있었으면 마지막으로 본 때로 '추적 끝' 해소. 1초 공백은 잇는다
+        //     지금은 LostMs(1.5초) 넘게 못 본 차는 다시 보인 때부터 새로 센다(재생 중 그 차만 3초 안 보였을 때와 같다 — 위 5). 1초 공백은 잇는다.
+        //     선언돼 있던 차는 DeclaredLostMs(5초 — 2026-12-13 사용자 선택, 아래 13) 안에 같은 번호로 돌아오면 잇고, 넘으면 마지막으로 본 때로 '추적 끝' 해소 뒤 다시 센다
         List<ZoneEvent> IncGap(int gapFrom, int gapTo, int frames)
         {
             var det = new IncidentDetector();
@@ -1104,13 +1105,14 @@ int SelfTest()
             return all;
         }
         var blankEarly = IncGap(60, 150, 360);    // 2초 멈춤 → 3초 공백 → 같은 차: 다시 보인 5초부터 세어 10초에 선언
-        var blankLate = IncGap(240, 330, 560);    // 5초에 선언 → 8초부터 3초 공백 → 7.97초로 '추적 끝', 11초부터 세어 16초에 다시 선언
+        var blankLate = IncGap(240, 450, 800);    // 5초에 선언 → 8초부터 7초 공백(5초 넘음) → 7.97초로 '추적 끝', 15초부터 세어 20초에 다시 선언
+        var blankMid = IncGap(240, 330, 560);     // 선언 뒤 3초 공백(5초 안) → 이어짐
         var blankShort = IncGap(240, 270, 400);   // 선언 뒤 1초 공백 → 이어짐
         Check(blankEarly.Count == 1 && blankEarly[0] is { Kind: ZoneEventKind.Incident } && Near(blankEarly[0].Ms, 10000, 40)
               && blankLate.Count == 3 && Near(blankLate[0].Ms, 5000, 40) && blankLate[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true, Note: "추적 끝" } && Near(blankLate[1].Ms, 239 * 1000 / 30.0, 40)
-              && blankLate[2] is { Kind: ZoneEventKind.Incident } && Near(blankLate[2].Ms, 16000, 40) && blankShort.Count == 1,
-              $"감지기가 불리지 않은 3초 공백: 선언 전 → {string.Join(" · ", blankEarly.Select(Ie))} (10000 이어야) / 선언 뒤 → {string.Join(" · ", blankLate.Select(Ie))} " +
-              $"(5000 · 7967 추적 끝 · 16000 이어야) / 1초 공백 → {blankShort.Count}건 (1 이어야)");
+              && blankLate[2] is { Kind: ZoneEventKind.Incident } && Near(blankLate[2].Ms, 20000, 40) && blankMid.Count == 1 && blankShort.Count == 1,
+              $"감지기가 불리지 않은 공백: 선언 전 3초 → {string.Join(" · ", blankEarly.Select(Ie))} (10000 이어야) / 선언 뒤 7초 → {string.Join(" · ", blankLate.Select(Ie))} " +
+              $"(5000 · 7967 추적 끝 · 20000 이어야) / 선언 뒤 3초 → {blankMid.Count}건 · 1초 → {blankShort.Count}건 (1 · 1 이어야)");
         // 11) 가려졌다 다시 보인 첫 프레임만 차로 밖 (2026-12-12 GPT-6.3 Astra 리뷰 P1): 5초에 선언된 차가 6초 뒤 1.2초 가려졌다(LostMs 1.5초보다 짧아 추적은 이어진다)
         //     다시 보일 때 박스가 2px 밀려 발이 차로 경계 밖에 한 프레임 → 다음 프레임 제자리. 못 본 1.2초는 '조건이 깨진 시간'이 아니다 — 풀지 않아야 한다.
         //     예전엔 유예를 마지막으로 참이던 때부터 재 다시 보인 그 프레임(7.2초)에 '유고 해소 (다시 움직임)'을 냈다.
@@ -1164,28 +1166,26 @@ int SelfTest()
               && shoulderToLane.Count == 1 && shoulderToLane[0] is { ZoneId: 2, ZoneKind: RoiKind.Shoulder } && Near(shoulderToLane[0].Ms, 5000, 40),
               $"멈춘 채 3초에 경계를 넘음: 차로→갓길 → {string.Join(" · ", laneToShoulder.Select(Sh))} (5000 Z1 차로) / 갓길→차로 → {string.Join(" · ", shoulderToLane.Select(Sh))} (5000 Z2 갓길)");
 
-        // 13) 선언된 후보의 긴 끊김 — 옵션 DeclaredLostMs (2026-12-13 실험용, 기본 0 = 위 5·10 그대로): 10초로 두면 선언된 차가 3초 안 보였다 같은 번호로 돌아와도
-        //     (재생 중 그 차만 안 보임 · 감지기가 안 불림 둘 다) 끝 행·다시 선언 없이 잇는다. 그대로 사라지면 10초 기다린 뒤 마지막으로 본 때로 '추적 끝'(시각은 5 와 같다),
-        //     10초 넘게 끊겼다 돌아오면 지금처럼 다시 센다. 선언 전 차는 이 옵션과 상관없이 못 본 시간을 정차로 세지 않는다(다시 보인 때부터 — 위 10 과 같은 10초에 선언)
-        var hold = new IncidentOptions { DeclaredLostMs = 10000 };
-        var hOccl = IncRun(i => i is >= 240 and < 330 ? [] : [V(1, 0.5, 0.7)], 400, new IncidentDetector(hold));
-        var hBlank = new List<ZoneEvent>();
-        var dhb = new IncidentDetector(hold);
-        for (int i = 0; i < 400; i++)
-            if (i is < 240 or >= 330) hBlank.AddRange(dhb.Update([V(1, 0.5, 0.7)], zs, i * 1000 / 30.0, W, H));
-        var dhg = new IncidentDetector(hold);
-        var hGone = IncRun(i => i < 240 ? [V(1, 0.5, 0.7)] : [], 530, dhg);   // 17.63초 — 마지막으로 본 7.97초에서 아직 10초가 안 됨
+        // 13) 선언된 후보의 긴 끊김 — DeclaredLostMs 5초 (2026-12-13 사용자 선택 — 정답 붙은 영상 45개, experiments/PixelRule/README.md '선언된 후보의 긴 끊김'):
+        //     선언된 차가 재생 중 3초 안 보였다(그 차만 안 보임 — 감지기가 안 불린 공백은 위 10) 같은 번호로 돌아오면 끝 행·다시 선언 없이 잇는다(검출이 깜빡이는 사고 차량).
+        //     그대로 사라지면 5초 기다린 뒤 마지막으로 본 때로 '추적 끝'(시각은 5 와 같다 — 그동안 후보 수에 남는다), 5초 넘게 끊겼다 돌아오면 다시 센다.
+        //     선언 전 차는 이 값과 상관없이 못 본 시간을 정차로 세지 않는다(다시 보인 때부터 — 위 10 과 같은 10초에 선언). 0 으로 두면 예전(1.5초)과 같다
+        var hOccl = IncRun(i => i is >= 240 and < 330 ? [] : [V(1, 0.5, 0.7)], 400, new IncidentDetector());
+        var dhg = new IncidentDetector();
+        var hGone = IncRun(i => i < 240 ? [V(1, 0.5, 0.7)] : [], 375, dhg);   // 12.47초 — 마지막으로 본 7.97초에서 아직 5초가 안 됨
         int hWaiting = dhg.ActiveCount;
-        hGone.AddRange(IncRun(i => [], 20, dhg, from: 530));
-        var hLong = IncRun(i => i is >= 240 and < 600 ? [] : [V(1, 0.5, 0.7)], 800, new IncidentDetector(hold));   // 12초 끊김
-        var hEarly = IncRun(i => i is >= 60 and < 150 ? [] : [V(1, 0.5, 0.7)], 360, new IncidentDetector(hold));    // 선언 전 3초 끊김
-        Check(hOccl.Count == 1 && hBlank.Count == 1 && dhb.ActiveCount == 1
+        hGone.AddRange(IncRun(i => [], 20, dhg, from: 375));                  // 13.13초까지 — 12.97초에 '추적 끝'
+        var hLong = IncRun(i => i is >= 240 and < 450 ? [] : [V(1, 0.5, 0.7)], 800, new IncidentDetector());    // 7초 끊김
+        var hEarly = IncRun(i => i is >= 60 and < 150 ? [] : [V(1, 0.5, 0.7)], 360, new IncidentDetector());     // 선언 전 3초 끊김
+        var hOff = IncRun(i => i is >= 240 and < 330 ? [] : [V(1, 0.5, 0.7)], 560, new IncidentDetector(new IncidentOptions { DeclaredLostMs = 0 }));
+        Check(hOccl.Count == 1
               && hWaiting == 1 && hGone.Count == 2 && hGone[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true, Note: "추적 끝" } && Near(hGone[1].Ms, 239 * 1000 / 30.0, 40) && dhg.ActiveCount == 0
-              && hLong.Count == 3 && hLong[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true } && Near(hLong[1].Ms, 239 * 1000 / 30.0, 40) && hLong[2] is { Kind: ZoneEventKind.Incident } && Near(hLong[2].Ms, 25000, 40)
-              && hEarly.Count == 1 && Near(hEarly[0].Ms, 10000, 40),
-              $"선언된 후보 10초까지 기다림: 3초 가림 → {hOccl.Count}건 · 3초 감지기 공백 → {hBlank.Count}건(지금도 후보 {dhb.ActiveCount}) (1 · 1 이어야) / " +
-              $"사라짐 → 17.63초에 아직 후보 {hWaiting} · {string.Join(" · ", hGone.Select(Ie))} (7967 추적 끝) / 12초 끊김 → {string.Join(" · ", hLong.Select(Ie))} (5000 · 7967 추적 끝 · 25000) / " +
-              $"선언 전 3초 끊김 → {string.Join(" · ", hEarly.Select(Ie))} (10000 이어야)");
+              && hLong.Count == 3 && hLong[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true } && Near(hLong[1].Ms, 239 * 1000 / 30.0, 40) && hLong[2] is { Kind: ZoneEventKind.Incident } && Near(hLong[2].Ms, 20000, 40)
+              && hEarly.Count == 1 && Near(hEarly[0].Ms, 10000, 40)
+              && hOff.Count == 3 && hOff[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true } && Near(hOff[1].Ms, 239 * 1000 / 30.0, 40) && Near(hOff[2].Ms, 16000, 40),
+              $"선언된 후보 5초까지 기다림: 3초 가림 → {hOccl.Count}건 (1 이어야) / " +
+              $"사라짐 → 12.47초에 아직 후보 {hWaiting} · {string.Join(" · ", hGone.Select(Ie))} (7967 추적 끝) / 7초 끊김 → {string.Join(" · ", hLong.Select(Ie))} (5000 · 7967 추적 끝 · 20000) / " +
+              $"선언 전 3초 끊김 → {string.Join(" · ", hEarly.Select(Ie))} (10000 이어야) / 0 으로 끄면 3초 가림 → {string.Join(" · ", hOff.Select(Ie))} (5000 · 7967 · 16000 — 예전)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우

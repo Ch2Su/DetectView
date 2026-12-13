@@ -18,12 +18,14 @@ namespace DetectView
         /// <summary>추적이 이만큼(ms) 끊기면 '추적 끝' (이보다 짧은 가림은 추적기가 이어 준다)</summary>
         public double LostMs { get; init; } = 1500;
         /// <summary>
-        /// 이미 선언한 후보는 추적이 이만큼(ms)까지 끊겨도 끝내지 않고 기다린다 — 같은 번호로 돌아오면 끝 행·다시 선언 없이 잇는다(<see cref="LostMs"/> 보다 짧으면 <see cref="LostMs"/>).
-        /// 기본 0 = 지금 동작(선언 전과 같이 <see cref="LostMs"/>). 추적기는 멈춘 트랙을 10초(<see cref="Tracker.StationaryGapMs"/>)까지 같은 번호로 잇는데
-        /// 규칙은 1.5초에 끝내서, 검출이 깜빡이는 사고 차량이 끝난 뒤 5초를 다시 채우지 못해 표시가 꺼지거나 같은 차가 두 번 선언됐다 —
-        /// 5초·10초를 정답 붙은 영상으로 재는 중(2026-12-13 — experiments/PixelRule/README.md '선언된 후보의 긴 끊김'). 선언 전 차는 이 값과 상관없이 못 본 시간을 정차로 세지 않는다
+        /// 이미 선언한 후보는 추적이 이만큼(ms)까지 끊겨도 끝내지 않고 기다린다 — 같은 번호로 돌아오면 끝 행·다시 선언 없이 잇고, 안 돌아오면 이만큼 기다린 뒤
+        /// 마지막으로 본 때로 '추적 끝'을 낸다(<see cref="LostMs"/> 보다 짧으면 <see cref="LostMs"/> — 0 이면 선언 전과 같다).
+        /// 추적기는 멈춘 트랙을 10초(<see cref="Tracker.StationaryGapMs"/>)까지 같은 번호로 잇는데 규칙이 1.5초에 끝내면, 검출이 깜빡이는 사고 차량이 끝난 뒤
+        /// 5초를 다시 채우지 못해 표시가 꺼지거나 같은 차가 두 번 선언됐다. 사용자가 5초를 골랐다(2026-12-13 — 정답 붙은 영상 45개에서 돌아온 공백은 모두 5초 안이라
+        /// 10초는 끝 행만 늦췄다, experiments/PixelRule/README.md '선언된 후보의 긴 끊김'). 대가: 돌아오지 않는 후보의 '관찰 끊김 (추적 끝)' 행이 마지막으로 본 5초 뒤에 나오고
+        /// 그동안 머리줄의 후보 수에 남는다(행의 시각은 그대로 마지막으로 본 때). 선언 전 차는 이 값과 상관없이 못 본 시간을 정차로 세지 않는다
         /// </summary>
-        public double DeclaredLostMs { get; init; }
+        public double DeclaredLostMs { get; init; } = 5000;
         /// <summary>같은 차로(갓길) 구역에 (자신 말고) 정지한 차량이 이만큼 이상이면 줄지어 선 정체로 보고 유고 후보로 치지 않는다 — 단 이미 선언한 것은 풀지 않는다.
         /// 갓길 구역은 그 구역 안에서 따로 센다(IC 출구 갓길에 선 줄)</summary>
         public int QueueOthers { get; init; } = 3;
@@ -40,7 +42,7 @@ namespace DetectView
     /// <item>발을 품은 차로·갓길 구역이 여럿이면 넓이가 가장 작은 것 — 차로 구역 안에 갓길을 따로 그리면 그 자리는 갓길이다. 갓길까지 덮게 그린 차로 구역은 그대로 차로다</item>
     /// <item>제외: 발이 무시 구역 안, 발이 정지선·대기 구역 안(신호대기), 같은 차로·갓길 구역에 정지한 차량이 자신 말고 <see cref="IncidentOptions.QueueOthers"/> 대 이상(줄지어 선 정체)</item>
     /// <item>선언한 뒤엔 정체 제외를 다시 보지 않는다 — 사고 차량 뒤로 차가 밀려 정체가 생기는 게 흔한 결과라, 그걸로 유고를 풀면 사고를 놓친다</item>
-    /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/> 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
+    /// <item>풀림: 정지가 아니거나 차로를 벗어난 것을 본 때부터 <see cref="IncidentOptions.GraceMs"/> 이어짐(못 본 시간은 세지 않는다) / 추적이 <see cref="IncidentOptions.LostMs"/>(선언한 후보는 <see cref="IncidentOptions.DeclaredLostMs"/>) 끊김 / 화면 전환·시크·구역 변경(<see cref="Suspend"/>·<see cref="Reset"/>)</item>
     /// <item>멈춘 채 발이 차로↔갓길 경계를 넘나들어도 이어 센다 — 등급·구역 번호는 멈추기 시작한 구역(나눠 그린 차로끼리와 같다)</item>
     /// <item>차로 위 사람은 이번 규칙에 없다</item>
     /// </list>
@@ -164,7 +166,7 @@ namespace DetectView
                 _tracks.TryGetValue(d.TrackId, out State? s);
                 if (s != null && ms - s.LastSeenMs >= LostLimit(s))
                 {
-                    // LostMs 넘게 못 본 차가 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 3) 의
+                    // LostMs(선언한 후보는 DeclaredLostMs) 넘게 못 본 차가 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 3) 의
                     // '추적 끝'이 아직 나지 않았다. 추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 이으므로, 이 관측을 반영하기 전에 같은 판정을 하고 다시 보인 때부터 센다.
                     // 예전엔 공백 앞의 '멈춘 시각'에서 이어 세어 화면이 3초 끊겼다 돌아오자마자 선언했다 — 못 본 시간을 정차로 셌다 (2026-11-28 GPT-6.2 Astra 리뷰 1번)
                     if (s.Declared) events.Add(End(d.TrackId, s, s.LastSeenMs, "추적 끝", lost: true));

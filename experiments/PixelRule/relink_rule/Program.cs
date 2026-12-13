@@ -7,8 +7,10 @@ using DetectView;
 // 화면 구간(seg)이 바뀐 첫 프레임에서 비운다 — TrackExport 와 같은 순서.
 //   orig = 파일에 적힌 번호 그대로(앱에 넣기 전 추적기가 낸 것) · off = 앱 Tracker 에서 자리 잡은 박스를 끔(orig 와 같아야 한다 — 하네스 확인) ·
 //   rest = 다시 이을 때 자리 잡은 박스를 조건 없이 · shrink = 마지막 박스가 그 박스의 0.8 넓이 이하일 때만(가려져 좁아진 흔적) ·
-//   app = 앱 기본값(거기에 자리 잡은 박스 √(W·H) ≥ 32px — 2026-12-13 앱에 넣음, 그 전 이름 shrink32) ·
-//   hold5 · hold10 = 앱 추적기에 유고 규칙만 선언된 후보를 5초 · 10초까지 기다리게(IncidentOptions.DeclaredLostMs — 2단계, 2026-12-13)
+//   lost15 = 앱 추적기(거기에 자리 잡은 박스 √(W·H) ≥ 32px — 2026-12-13 앱에 넣음, 그 전 이름 shrink32 · app)에 12-13 전 유고 규칙 ·
+//   app = 앱 기본값(추적기 · 유고 규칙 모두 — 선언된 후보를 5초까지 기다림, IncidentOptions.DeclaredLostMs · 2단계, 12-13 앱에 넣음 · 그 전 이름 hold5) ·
+//   hold10 = 앱 추적기에 선언된 후보를 10초까지 기다리게
+// orig · off · rest · shrink · lost15 의 유고 규칙은 12-13 전 것(DeclaredLostMs 0 — 선언한 후보도 1.5초에 끝)으로 묶어 둔다 — 1단계(다시 잇기) 표가 그대로 다시 나오게
 // 구역: full = 화면 전체를 차로 구역 하나로 · app = zones.json 의 초안을 앱이 읽는 대로(차로 · 갓길 · 정지선·대기 — 파일에 없는 영상은 화면 전체)
 // 변형마다 JSON 한 줄: 트랙 수 · 이어 붙인 곳(joins — 새 번호 하나에 파일의 번호가 바뀐 자리) · 쪼갠 수 · 선언 · 끝
 // (끝의 ms 는 행의 시각, at 은 그 행이 나온 프레임 — 화면 구간이 바뀔 때 · 영상 끝에서 열린 후보도 끝으로 적는다) ·
@@ -42,14 +44,15 @@ if (zmode == "app")
 }
 else if (zmode != "full") throw new ArgumentException($"구역 모드를 모름: {zmode}");
 
+var before = new IncidentOptions { DeclaredLostMs = 0 };
 var vars = new List<Variant>
 {
-    new("orig", null),
-    new("off", new Tracker { RestWindowMs = 0 }),
-    new("rest", new Tracker { RelinkRestShrink = double.PositiveInfinity, RelinkRestMinSize = 0 }),
-    new("shrink", new Tracker { RelinkRestMinSize = 0 }),
+    new("orig", null, before),
+    new("off", new Tracker { RestWindowMs = 0 }, before),
+    new("rest", new Tracker { RelinkRestShrink = double.PositiveInfinity, RelinkRestMinSize = 0 }, before),
+    new("shrink", new Tracker { RelinkRestMinSize = 0 }, before),
+    new("lost15", new Tracker(), before),
     new("app", new Tracker()),
-    new("hold5", new Tracker(), new IncidentOptions { DeclaredLostMs = 5000 }),
     new("hold10", new Tracker(), new IncidentOptions { DeclaredLostMs = 10000 }),
 };
 int fw = 0, fh = 0, lastSeg = 0;

@@ -344,7 +344,7 @@ HUD 시작 → 캡처 방식 → 화면 받음 → 일시정지/재개 → 카�
 UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 콘솔에서 본다(앱의 추적기·감지기·화면 식별 소스 파일을 그대로 컴파일한다 — experiments/CLAUDE.md).
 
 - `selftest`: ⑦ 추적기(`UpdateTagged` · HUD 가상 시계 · 가려 좁아진 채 끊긴 정지 차 다시 잇기) · ⑧ 관심 구역 · ⑨ 화면 전환 감지(전환 때 추적기 비움) · ⑩ 구역 이벤트 · ⑪ 유고 규칙 · ⑫ 화면 식별 · ⑬ 자세 지켜보기(`poseself` 로 ⑬ 만) —
-  추적기·감지기·화면 식별을 고치면 돌린다. 2026-12-13 데스크탑: 모두 통과(151 — ⑦ 뒤에 다시 잇기 넷 · ⑪ 13 선언된 후보의 긴 끊김 옵션)
+  추적기·감지기·화면 식별을 고치면 돌린다. 2026-12-13 데스크탑: 모두 통과(151 — ⑦ 뒤에 다시 잇기 넷 · ⑪ 13 선언된 후보 5초 기다림, ⑪ 10 · 13 의 기대값은 기본값 5초에 맞췄다)
 - `posewatch <영상>`: 실제 영상의 자세 판정·식별 줄. 대조 기준(2026-11-25 밤, 데스크탑 · OpenCvSharp 4.13 때 — 11-22 와 같은 수): test6 전체 622초 Resumed 2.6% · 734초 Resumed 0.0% · 1417.5초 Moved 0.685 → 새 뷰 V2,
   시크 식별 300(125) · 800(37) · 1000(62) · 1200(418) · 1400(88) · 1410(96)초 V1 · 1440(64) · 1500초(104) V2. 그날 고치기 전·뒤 빌드로 나란히 돌린 실제 영상 11개
   (test1~5 · test4 재방문 합성 · test6 전체 · test6 의 `Test-CameraPose` 흐름 · 1440 → 1405 → 1441초 흐름 · webm 둘)의 판정·식별 줄이 모두 같았다
@@ -352,6 +352,10 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-13, 데스크탑 — 선언된 유고 후보를 5초까지 기다리는 판**(docs/incident-detection.md '유고 규칙'의 못 본 시간): Debug `Run-All` 414 항목 중 413 통과 · 1 실패 —
+  `Test-Incident` 의 놓친 사고 표시에서 박스 밖(프레임 왼쪽 위)을 실제 마우스로 누른 클릭이 먹지 않았다(상태바가 앞 단계 문구 그대로 · 뒤따르는 점 행 검사는 건너뜀).
+  `Test-Incident` 만 다시 돌려 **43 모두 통과**. 건너뛴 영상 없음. `TrackerCheck selftest` 새 폴더(`bin\hold5d`)에 빌드해 **모두 통과(151)** ·
+  relink_rule 의 `app` 이 잴 때의 `hold5` 와, `lost15` 가 그 전 `app` 과 두 구역 모두 같다. 배포본은 다시 만들지 않았다
 - **2026-12-13, 데스크탑 — 배포본 `3149cfa`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **331 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
   파일별: FilePlayback 34 · Tracking 9 · Roi 33 · SceneChange 21 · ZoneEvents 26 · Incident 43 · ShoulderStop 13 · VlmAnnotation 6 · ViewIdentity 27 · CameraPose 12 · VfrPlayback 41 · ScreenHud 25 · NpuSwitch 41
   (FileDetectFault 는 Debug 전용이라 [INFO]). 12-09 배포본(292)에서 는 것은 그 뒤 더한 검수 · 갓길 정차 · VLM 내리기 알림 등의 검사다
