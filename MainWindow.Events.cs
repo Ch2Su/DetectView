@@ -113,8 +113,8 @@ namespace DetectView
 
         public Visibility ReviewVisibility => Reviewable ? Visibility.Visible : Visibility.Collapsed;
 
-        /// <summary>칩 글자 — "검수 전" · "정상" · "돌발" · "돌발 · 출동" · "보류" (UIA 이름이라 UI 테스트가 읽는다)</summary>
-        public string ReviewText => ReviewStore.RoleText(Review?.Role);
+        /// <summary>칩 글자 — "검수 전" · "정상" · "돌발" · "돌발 · 출동" · "보류" (UIA 이름이라 UI 테스트가 읽는다). 저장이 실패한 채면 앞에 "⚠ "</summary>
+        public string ReviewText => (Review?.Unsaved == true ? "⚠ " : "") + ReviewStore.RoleText(Review?.Role);
 
         public Brush ReviewFore => Review?.Role switch
         {
@@ -130,9 +130,11 @@ namespace DetectView
             "unsure" => Res("ReviewWarnBackBrush", Brushes.Transparent),
             _ => Res("ReviewDangerBackBrush", Brushes.Transparent),
         };
-        public Brush ReviewEdge => Review?.Role == null ? Res("EdgeBrush", Brushes.SlateGray) : ReviewFore;
+        public Brush ReviewEdge => Review?.Unsaved == true ? Res("WarnBrush", Brushes.Goldenrod) : Review?.Role == null ? Res("EdgeBrush", Brushes.SlateGray) : ReviewFore;
 
-        public string ReviewToolTip => Review?.Role == null
+        public string ReviewToolTip => Review?.Unsaved == true
+            ? $"⚠ 저장 안 됨: {ReviewStore.RoleLongText(Review.Role)} — 고른 것이 아직 <영상>.label.json 에 없습니다. [검수] → 다시 저장 (다음에 고를 때 · 영상을 바꿀 때 · 창을 닫을 때도 다시 씁니다)"
+            : Review?.Role == null
             ? "검수 — 누르면 정상 (오경보) · 돌발 · 판단 보류를 고릅니다 (행을 고른 채 1 · 2 · 3, 0 은 지우기). 고른 것은 영상 옆 <영상>.label.json 에 바로 저장됩니다"
             : $"검수: {ReviewStore.RoleLongText(Review.Role)} — 누르면 바꿉니다 (영상 옆 <영상>.label.json 에 저장됨)";
 

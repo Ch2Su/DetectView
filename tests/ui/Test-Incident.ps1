@@ -12,9 +12,16 @@
 #   4b) 다시 보기(2026-12-01): 유고 후보 행의 [다시 보기] → 0초부터 약 7.2초(선언 2초 뒤)까지 재생하고 멈춤 — 다시 선언된 판정은 보이고 로그는 그대로, 멈춘 시간은 0.1초까지
 #   4c) 검수(2026-12-12 — MainWindow.Review.cs): 다시 보기가 끝나면 판정 줄이 그 후보를 묻는다 → [돌발] · 칩 메뉴의 '돌발 — 출동 차량' · [정상] · 행에 숫자 3 · 0 —
 #      매번 칩 글자와 영상 옆 <영상>.label.json(role · src · track · box · incident · unmarked)을 본다. 지우면 파일이 사라진다
+#   4c-2) 검수 저장 실패(2026-12-13 UI/UX 리뷰 P1): 임시 파일 자리(<영상>.label.json.tmp)에 폴더를 두면 저장이 실패한다 → 칩 '⚠ 돌발' · [검수] 상태 '저장 실패' ·
+#      판정 줄 '· 저장 안 됨' · 닫기 툴팁 '저장하지 못했습니다' · 파일 없음. 막힌 채 [검수] → 다시 저장은 그대로 실패, 풀린 뒤엔 파일에 쓰이고 표시가 사라진다.
+#      예전엔 상태바 한 줄뿐이라 칩·진행률이 저장된 것과 같았고, 닫기 툴팁은 '고른 것은 이미 저장됐습니다'였다.
+#      잠깐의 잠김(다른 프로그램이 label 파일을 지우기 공유 없이 연 채 — 0.12초)은 저장이 다시 해 봐 실패가 안 된다
 #   4d) 놓친 사고 표시: [검수] 메뉴 → 멈춘 화면의 트럭을 실제 마우스로 누름 → '✚ … 놓친 사고 — 사용자 표시' 행 · 파일에 manual 표시(상자). 같은 차를 또 누르면 새로 안 생김,
 #      박스 밖을 누르면 점 표시(x·y) → 칩 메뉴로 지우면 행·표시가 사라짐. Esc 로 그만
 #   4e) [검수 끝]: 파일에서 unmarked 가 빠지고 다시 누르면 돌아옴
+#   7b) 저장 실패가 남은 채 같은 영상을 다시 열면(8) 내리기 전에 다시 쓴다 — [검수 끝]이 막혀 실패한 뒤 막힘을 풀고 연다
+#   9) 막힌 채 다시 열면 내리기 전에 다시 써도 실패 → 새로 연 영상의 상태 문구에 '검수를 저장하지 못한 채 영상을 내렸습니다' · 파일의 기록으로 열림.
+#      그 뒤 다시 막힌 채 고르고 막힘을 풀어 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝에서 앱을 닫는 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -245,6 +252,42 @@ try {
     Press-Key 0x30
     $ok0 = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '검수 전' -and -not (Test-Path $labelFile) } 3000
     Check '행에 숫자 3 → 보류 (unsure), 0 → 검수 전 · 파일이 사라짐' ($ok3 -and $ok0 -and (NameOf $reviewBtn) -eq '검수 0/1') "3: $ok3 · 0: $ok0 · 칩='$(Get-Chip (Find-Row $list $candPat))' · 파일 $(Test-Path $labelFile) · 버튼 '$(NameOf $reviewBtn)'"
+    # 4c-2) 검수 저장 실패 (2026-12-13 UI/UX 리뷰 P1): 임시 파일 자리에 폴더를 두면 저장이 실패한다(UnauthorizedAccess — 결함 주입 없이 배포본에서도).
+    #       고른 것은 화면에 남되 '저장 안 됨'이 칩 · [검수] 버튼 · 판정 줄에 남고 [검수] → 다시 저장으로 다시 쓴다
+    $block = "$labelFile.tmp"
+    $null = New-Item -ItemType Directory -Path $block -Force
+    $close = Need $root 'Btn_ReviewClose'
+    Click (Need $root 'Btn_ReviewIncident')
+    $ok = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '⚠ 돌발' -and $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
+    $qText = NameOf (Need $root 'Txt_ReviewQuestion')
+    Check '저장 실패: 칩 ⚠ 돌발 · [검수] 상태 저장 실패 · 판정 줄 저장 안 됨 · 닫기 툴팁도 · 파일 없음 · 상태바' `
+        ($ok -and $qText -like '* — 돌발 — 문제 차량 · 저장 안 됨' -and $close.Current.HelpText -like '*저장하지 못했습니다*' -and -not (Test-Path $labelFile) -and
+         (NameOf $status) -like '검수 저장 실패*' -and (NameOf $reviewBtn) -eq '검수 1/1') `
+        "칩='$(Get-Chip (Find-Row $list $candPat))' · 버튼 '$(NameOf $reviewBtn)' 상태='$($reviewBtn.Current.ItemStatus)' · 질문='$qText' · 닫기 툴팁='$($close.Current.HelpText)' · 파일 $(Test-Path $labelFile) · 상태바='$(NameOf $status)'"
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewRetry'
+    Start-Sleep -Milliseconds 400
+    Check '막힌 채 [검수] → 다시 저장: 그대로 실패 (칩 ⚠ 돌발 · 파일 없음)' ($menuOk -and (Get-Chip (Find-Row $list $candPat)) -eq '⚠ 돌발' -and $reviewBtn.Current.ItemStatus -eq '저장 실패' -and -not (Test-Path $labelFile)) `
+        "메뉴 $menuOk · 칩='$(Get-Chip (Find-Row $list $candPat))' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 파일 $(Test-Path $labelFile) · 상태바='$(NameOf $status)'"
+    Remove-Item $block -Force
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewRetry'
+    $ok = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '돌발' -and @(Get-Marks (Read-Label) 'candidate')[0].role -eq 'subject' } 3000
+    $qText = NameOf (Need $root 'Txt_ReviewQuestion')
+    Check '풀린 뒤 [검수] → 다시 저장: 파일에 subject · 칩 돌발 · 버튼 상태 비움 · 판정 줄·닫기 툴팁 되돌아옴' `
+        ($menuOk -and $ok -and $reviewBtn.Current.ItemStatus -eq '' -and $qText -notlike '*저장 안 됨*' -and $close.Current.HelpText -like '*이미 저장됐습니다*') `
+        "메뉴 $menuOk · 칩='$(Get-Chip (Find-Row $list $candPat))' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 질문='$qText' · 닫기 툴팁='$($close.Current.HelpText)' · 상태바='$(NameOf $status)'"
+    # 잠깐의 잠김: label 파일을 Get-Content 처럼(읽기·쓰기 공유 — 지우기 공유 없이) 연 채 고르면 바꿔 끼우기가 막힌다 — 0.12초 뒤 놓으면 저장이 다시 해 봐서 된다
+    # (2026-12-13 — 이 테스트의 Read-Label 이 앱의 저장과 겹쳐 4d 에서 '저장 실패'가 한 번 났다. ReviewStore.RetryLocked)
+    $lock = [IO.File]::Open($labelFile, 'Open', 'Read', 'ReadWrite')
+    try {
+        Click (Need $root 'Btn_ReviewUnsure')
+        Start-Sleep -Milliseconds 120
+    }
+    finally { $lock.Dispose() }
+    $ok = WaitFor { (Get-Chip (Find-Row $list $candPat)) -eq '보류' -and @(Get-Marks (Read-Label) 'candidate')[0].role -eq 'unsure' } 3000
+    Check '잠깐 잠긴 label 파일: 놓으면 저장됨 (칩 보류 · role unsure · 저장 실패 아님)' ($ok -and $reviewBtn.Current.ItemStatus -eq '') `
+        "칩='$(Get-Chip (Find-Row $list $candPat))' · role '$(@(Get-Marks (Read-Label) 'candidate')[0].role)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 상태바='$(NameOf $status)'"
     Click (Need $root 'Btn_ReviewIncident')   # 아래 단계(다시 선언된 후보에 이어지는지)를 위해 '돌발'로 둔다
     $null = WaitFor { @(Get-Marks (Read-Label) 'candidate').Count -eq 1 } 3000
     $cb = @(@(Get-Marks (Read-Label) 'candidate')[0].box)
@@ -367,17 +410,49 @@ try {
     Check '멈춘 채 구역을 지우면 그 자리에서 유고가 풀림 (헤더 표시·박스 강조 사라짐 · 관찰 끊김 (구역 변경) 행)' ($ok -and (NameOf $play) -eq '재생' -and [int]$range.Current.Value -eq $pausedAt) "재생 버튼='$(NameOf $play)' · 위치 $([int]$range.Current.Value) ms · 번호 '$(if ($m) { $m.Text })' · 유고 행: $(@(Get-LogItems $list | Where-Object { $_.Name -like '*유고*' } | ForEach-Object { $_.Name }) -join ' | ')"
     Check '멈춘 트럭의 박스는 그대로 (번호·정지는 남고 유고만 빠짐)' ($null -ne $m -and $marks.Incidents.Count -eq 1 -and $m.Stationary -contains $marks.Incidents[0]) "지우기 전 '$($marks.Text)' → 뒤 '$(if ($m) { $m.Text })'"
 
+    # 7b) 저장 실패가 남은 채 영상을 바꾸면 내리기 전에 다시 쓴다 (2026-12-13 UI/UX 리뷰 P1) — [검수 끝]을 막힌 채 누른 뒤 막힘을 풀고 8 에서 같은 영상을 연다
+    $null = New-Item -ItemType Directory -Path $block -Force
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
+    Check '[검수 끝]도 막히면 저장 실패 (파일엔 unmarked unknown 그대로)' ($menuOk -and $ok -and (Read-Label).unmarked -eq 'unknown') "메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · unmarked='$((Read-Label).unmarked)'"
+    Remove-Item $block -Force
+
     # 8) 같은 영상을 다시 열면 검수 파일을 읽는다 — 사유 없이 열리고, 저장된 사용자 표시는 재생이 그 시각을 지날 때 행으로 (구역은 7 에서 지웠다)
-    $fileBefore = Get-Content -Raw -Encoding utf8 $labelFile
     Open-VideoFile $root $Video
     $ok = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
     Check '다시 열기: 검수 파일을 사유 없이 읽음' ($ok -and (NameOf $status) -notlike '*검수 파일을 읽지 못했습니다*') "상태='$(NameOf $status)'"
+    Check '7b 의 저장 실패는 영상을 내리기 전에 다시 써짐 (unmarked 가 빠짐 · 버튼 상태 검수 끝)' ($null -ne (Read-Label) -and $null -eq (Read-Label).unmarked -and $reviewBtn.Current.ItemStatus -eq '검수 끝') `
+        "unmarked='$((Read-Label).unmarked)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)'"
+    $fileBefore = Get-Content -Raw -Encoding utf8 $labelFile
     $list = Need $root 'EventList'
     $ok = WaitFor { $null -ne (Find-Row $list $userPat) } 15000
     $uRow = Find-Row $list $userPat
     Click $play
     Check '다시 열어 재생: 저장된 사용자 표시가 그 시각에 행으로 돌아옴 (칩 돌발) · 파일은 그대로' ($ok -and (Get-Chip $uRow) -eq '돌발' -and (Get-Content -Raw -Encoding utf8 $labelFile) -eq $fileBefore) `
         "행 '$(if ($uRow) { NameOf $uRow })' · 칩='$(Get-Chip $uRow)' · 위치 $([int]$range.Current.Value) ms"
+
+    # 9a) 막힌 채 영상을 바꾸면 내리기 전에 다시 써도 실패한다 — 고른 것은 잃고 새로 연 영상의 상태 문구에 그 사유 (2026-12-13 UI/UX 리뷰 P1).
+    #     [검수 끝]을 막힌 채 거두고(파일은 검수 끝 그대로) 막힌 채 같은 영상을 연다 → 파일의 기록(검수 끝)으로 열린다
+    $null = New-Item -ItemType Directory -Path $block -Force
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
+    Open-VideoFile $root $Video
+    $opened = WaitFor { (NameOf $status) -like '검수를 저장하지 못한 채 영상을 내렸습니다 (test4.mp4.label.json)*' } 10000
+    Check '막힌 채 다시 열기: 상태 문구에 저장하지 못한 채 내렸다는 사유 · 파일의 기록(검수 끝)으로 열림' ($menuOk -and $ok -and $opened -and $reviewBtn.Current.ItemStatus -eq '검수 끝' -and $null -eq (Read-Label).unmarked) `
+        "메뉴 $menuOk · 막힌 동안 실패 $ok · 상태='$(NameOf $status)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · unmarked='$((Read-Label).unmarked)'"
+
+    # 9b) 저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 쓴다 — [검수 끝]을 막힌 채 다시 거둔 뒤 막힘을 풀고 창을 닫는다(Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
+    $stillDone = $null -eq (Read-Label).unmarked
+    Remove-Item $block -Force
+    $null = $proc.CloseMainWindow()
+    $exited = $proc.WaitForExit(20000)
+    Check '저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 써짐 (unmarked unknown 이 돌아옴)' ($menuOk -and $ok -and $stillDone -and $exited -and (Read-Label).unmarked -eq 'unknown') `
+        "메뉴 $menuOk · 막힌 동안 실패 $ok · 막힌 동안 파일 그대로 $stillDone · 닫힘 $exited · unmarked='$((Read-Label).unmarked)'"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

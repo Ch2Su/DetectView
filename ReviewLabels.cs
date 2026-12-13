@@ -37,6 +37,8 @@ namespace DetectView
         public string? Role { get; set; }
         /// <summary>파일에서 읽은 칸 가운데 앱이 모르는 것 (손으로 더한 note 등) — 쓸 때 그대로 둔다</summary>
         public JsonObject? Extra { get; init; }
+        /// <summary>화면 전용(파일에 안 쓴다) — 바꾼 뒤의 저장이 실패해 고른 값이 아직 파일에 없다. 칩에 ⚠ (MainWindow.Review.cs SaveReview)</summary>
+        public bool Unsaved { get; set; }
     }
 
     /// <summary>
@@ -175,7 +177,7 @@ namespace DetectView
             bool extraKeys = _doc.Any(kv => !OwnKeys.Contains(kv.Key));
             if (written.Count == 0 && _handMarks.Count == 0 && !Done && !extraKeys && !_incidentFloor)
             {
-                if (File.Exists(FilePath)) File.Delete(FilePath);
+                if (File.Exists(FilePath)) RetryLocked(() => File.Delete(FilePath));
                 return;
             }
             bool incident = _incidentFloor
@@ -193,7 +195,20 @@ namespace DetectView
 
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
-            File.Move(tmp, FilePath, overwrite: true);
+            RetryLocked(() => File.Move(tmp, FilePath, overwrite: true));
+        }
+
+        // 바꿔 끼우기·지우기는 다른 프로그램이 그 파일을 지우기 공유 없이 열고 있으면 'Access to the path is denied' 로 실패한다
+        // (편집기 · 백신 검사 · track_tokens 가 읽는 중 · UI 테스트의 Get-Content — 닫으면 바로 된다). 그런 잠김은 잠깐이라 몇 번(최대 0.2초) 다시 해 본다:
+        // 저장 실패는 칩 '⚠' · [검수] '저장 실패'로 크게 보이니(MainWindow.Review.cs) 잠깐의 잠김으로 헛경보가 나지 않게 (2026-12-13 — Test-Incident 4d 가 한 번 걸렸다).
+        // 계속 막히면(권한 · 임시 파일 자리의 폴더 — 그건 WriteAllText 에서 다시 해 보지 않고 바로 실패한다) 마지막 예외를 던진다
+        private static void RetryLocked(Action io)
+        {
+            for (int i = 0; ; i++)
+            {
+                try { io(); return; }
+                catch (Exception ex) when (i < 4 && ex is IOException or UnauthorizedAccessException) { System.Threading.Thread.Sleep(50); }
+            }
         }
 
         private static double R(double v, int digits) => Math.Round(v, digits, MidpointRounding.AwayFromZero);

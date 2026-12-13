@@ -61,7 +61,7 @@
   - 유고 후보 · 사용자 표시 행 끝(다시 보기 왼쪽)에 둥근 칩(`ReviewChip` 스타일 · `Btn_EventReview`) — 검수 전은 테두리만, 정상 초록 · 돌발 빨강 · 보류 호박(바탕은 그 색을 옅게 — `ReviewOkBackBrush`·`ReviewDangerBackBrush`·`ReviewWarnBackBrush`). 누르면 메뉴
   - 사용자가 찍은 차의 행은 후보 행과 같은 꼴에 파랑(`UserMarkRowBrush` · 막대 `AccentBrush` — 막대 색은 항목의 `RowEdgeBrush`), 라벨 `✚ TRUCK #126`(박스 밖이면 `✚ 점`)
   - 판정 줄: 옆 막대 빨강, 질문 글자 + [정상 (오경보)] [돌발] [판단 보류](앞에 옅은 단축키 숫자 — `ReviewStripButton` 의 `Tag`, 고른 값은 그 색 바탕·테두리·굵게) · [다음 후보 ›] · 닫기(✕). 뜨고 닫힐 때 영상 칸이 한 줄(약 36px)만큼 줄었다 는다(시안에서 알고 고른 대가)
-  - 머리줄 [검수 N/M] 은 메뉴 버튼(깃발 아이콘, 검수 끝이면 초록 체크, 놓친 사고 표시 중엔 강조 바탕). 시안은 머리줄에 [놓친 사고 표시] 버튼을 따로 뒀지만 최소 폭(900)에서 머리줄이 넘쳐 메뉴로 옮겼다
+  - 머리줄 [검수 N/M] 은 메뉴 버튼(깃발 아이콘, 검수 끝이면 초록 체크, 저장이 실패한 채면 호박색 경고 — 칩엔 `⚠ ` · 호박색 테두리, 놓친 사고 표시 중엔 강조 바탕). 시안은 머리줄에 [놓친 사고 표시] 버튼을 따로 뒀지만 최소 폭(900)에서 머리줄이 넘쳐 메뉴로 옮겼다
   - 메뉴(`ContextMenu` · `MenuItem`)는 앱에서 이 둘뿐이라 `App.xaml` 에 어두운 모양을 따로 그렸다(기본 모양은 밝은 바탕에 회색 세로줄). 하위 메뉴는 그리지 않는다
 - [VLM 설명] 토글은 켜지면 강조 바탕(`Ui.IsActive`). 유고 후보 행에 VLM 상태가 있으면 둘째 줄(`VLM` 표 · 단서 칩 · 설명 한 줄 — 칩 색은 위험 계열 / 강조 계열 / 기본, 모두 `App.xaml` 키)이 붙는다 — 사용자가 시안 셋 중 '두 줄 행'을 골랐다(docs/vlm-annotation.md)
 - 지금 뷰에 구역이 없으면 이벤트 버튼 오른쪽 끝에 `이 뷰(V2)엔 구역이 없습니다`. 구역을 그리는 동안엔 영상 아래 가운데에 조작 안내가 뜨고 점 셋부터 첫 점이 크게 보인다(`RoiLayer.DrawHint`·`DrawDraft`)
@@ -71,4 +71,4 @@
 - `x:Name` 들(UIA AutomationId), 버튼 `Content` 문자열(UIA 이름 — 아이콘은 `Ui.Glyph`), 문자열 툴팁(UIA HelpText)
 - 콤보 항목 `GPU`/`TensorRT`/`NPU`(TensorRT 는 같은 GPU 를 다른 런타임으로 쓰는 것이라 GPU 바로 아래), 슬라이더 템플릿의 `PART_Track`(Slider 와 `Window_Deactivated` 가 쓴다), 오버레이 창 제목 `DetectView Overlay`
 - 검출 수 칸의 UIA `ItemStatus`(범례 글자)와 `ItemType`(추적 번호)
-- 검수: 칩 글자(`검수 전` · `정상` · `돌발` · `돌발 · 출동` · `보류`), 메뉴 항목의 AutomationId(`Mnu_Review*`), [검수] 글자 `검수 N/M` 과 `ItemStatus`(`검수 끝` · `놓친 사고 표시 중`), 판정 줄 버튼 `ItemStatus` `고름`, 질문 글자 꼴, 안내 `Txt_MarkHint`
+- 검수: 칩 글자(`검수 전` · `정상` · `돌발` · `돌발 · 출동` · `보류`), 메뉴 항목의 AutomationId(`Mnu_Review*`), [검수] 글자 `검수 N/M` 과 `ItemStatus`(`검수 끝` · `놓친 사고 표시 중` · `저장 실패`), 저장 실패 칩의 `⚠ ` · 판정 줄 끝 `· 저장 안 됨` · 닫기 툴팁, 판정 줄 버튼 `ItemStatus` `고름`, 질문 글자 꼴, 안내 `Txt_MarkHint`

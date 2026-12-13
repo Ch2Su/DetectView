@@ -34,6 +34,11 @@ namespace DetectView
         private EventListItem? _stripItem;                      // 판정 줄이 묻고 있는 행
         private bool _markMode;                                 // 놓친 사고 표시 중 (멈춘 화면을 누르면 그 차를 기록)
         private double _shownFrameMs = double.NaN;              // 지금 화면에 보이는 프레임의 영상 시각 — 사용자 표시의 t
+        // 마지막 저장이 실패한 사유 (null = 화면과 파일이 같다). 실패하면 고른 것은 화면에만 남는다 — 칩 '⚠' · [검수] 버튼 · 판정 줄에 남기고
+        // 다음에 고를 때 · [검수] → 다시 저장 · 영상을 내릴 때 · 창을 닫을 때 다시 쓴다(파일은 늘 통째로 쓰니 한 번 성공하면 앞의 것도 다 들어간다).
+        // 예전엔 상태바 한 줄뿐이라 칩·진행률이 저장된 것과 같았고 다음 문구에 덮였다 (2026-12-13 UI/UX 리뷰 P1)
+        private string? _reviewSaveError;
+        private string? _reviewDropNote;                        // 다시 써도 실패한 채 영상을 내렸다 — 다음 상태 문구에 붙인다 (LoadReview · ResetToIdle)
 
         // ---------- 열기 · 내리기 ----------
 
@@ -49,15 +54,34 @@ namespace DetectView
                 warn = $"검수 파일을 읽지 못했습니다 ({Path.GetFileName(path)}): {ex.Message}";
                 try { File.Copy(path, path + ".bad", true); } catch { /* 복사 실패는 무시 — 사유는 이미 알렸다 */ }
             }
+            _reviewSaveError = null;
             _shownFrameMs = double.NaN;
             UpdateReviewUi();
+            if (TakeReviewDropNote() is { } dropped) warn = warn == null ? dropped : $"{dropped} · {warn}";
             return warn;
         }
 
-        // 소스를 내릴 때 (ClearRoi 옆) — 기록은 이미 파일에 있다
+        // 다시 써도 실패한 채 내린 영상의 사유 (한 번만 — 꺼내면 비운다). 다음 소스의 첫 상태 문구에 붙인다:
+        // 파일은 LoadReview · 정지·열기 실패는 ResetToIdle · 카메라는 시작 문구. HUD 는 루프가 상태를 계속 고쳐 써서 꺼내지 않고 HUD 를 내릴 때까지 붙여 둔다 (UpdateHudStatus)
+        private string? TakeReviewDropNote()
+        {
+            string? n = _reviewDropNote;
+            _reviewDropNote = null;
+            return n;
+        }
+
+        private string WithReviewDropNote(string status) => TakeReviewDropNote() is { } dropped ? $"{status} · {dropped}" : status;
+
+        // 소스를 내릴 때 (ClearRoi 옆) — 기록은 이미 파일에 있다. 저장이 실패한 채면 내리기 전에 한 번 더 쓴다
         private void ClearReview()
         {
+            if (_review != null && FlushReview() is { } why)
+            {
+                _reviewDropNote = $"검수를 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_review.FilePath)}): {why}";
+                Txt_Status.Text = _reviewDropNote;
+            }
             _review = null;
+            _reviewSaveError = null;
             _shownFrameMs = double.NaN;
             _replayItem = null;
             HideReviewStrip();
@@ -120,7 +144,7 @@ namespace DetectView
             m.Role = role;
             if (role != null) _review.Add(m); else _review.Remove(m);
             foreach (var r in _reviewRows) if (ReferenceEquals(r.Review, m)) r.RefreshReview();
-            SaveReview(role == null ? $"검수를 지웠습니다: {who}" : $"검수: {who} → {ReviewStore.RoleLongText(role)}");
+            SaveReview(role == null ? $"검수를 지웠습니다: {who}" : $"검수: {who} → {ReviewStore.RoleLongText(role)}", m);
         }
 
         // 사용자 표시를 지웠다 — 그 표시의 행을 로그에서 뺀다 (헤더 개수 · CSV 에서도)
@@ -136,20 +160,49 @@ namespace DetectView
             UpdateEventPanel();
         }
 
-        private void SaveReview(string okText)
+        // 기록을 파일로 (고를 때마다). changed = 이번에 바뀐 표시 — 실패하면 그 칩에 ⚠ (지운 사용자 표시 · 검수 끝은 행이 없어 [검수] 버튼에만)
+        private void SaveReview(string okText, ReviewMark? changed = null)
         {
             if (_review == null) return;
             try
             {
                 _review.Save();
+                _reviewSaveError = null;
                 Txt_Status.Text = $"{okText} ({Path.GetFileName(_review.FilePath)})";
             }
-            catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 고른 것은 화면에 남기고 알리기만
+            catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 고른 것은 화면에 남기고 '저장 안 됨'을 남긴다
             {
-                Txt_Status.Text = $"검수 저장 실패 ({Path.GetFileName(_review.FilePath)}): {ex.Message}";
+                _reviewSaveError = ex.Message;
+                if (changed != null) changed.Unsaved = true;
+                Txt_Status.Text = $"검수 저장 실패 ({Path.GetFileName(_review.FilePath)}): {ex.Message} — 고른 것은 아직 파일에 없습니다. [검수] → 다시 저장";
             }
+            AfterReviewSave();
+        }
+
+        // 저장에 성공했으면 '저장 안 됨' 칩을 모두 거둔다 (파일을 통째로 쓰니 앞서 실패한 것도 이번에 들어갔다)
+        private void AfterReviewSave()
+        {
+            if (_reviewSaveError == null && _review != null)
+            {
+                foreach (var m in _review.Marks) m.Unsaved = false;
+                foreach (var r in _reviewRows) if (r.Review != null) r.Review.Unsaved = false;
+            }
+            foreach (var r in _reviewRows) r.RefreshReview();
             RefreshReviewStrip();
             UpdateReviewUi();
+        }
+
+        // 저장이 실패한 채 남은 기록을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전. 다시 실패하면 사유 (실패가 없었으면 null)
+        private string? FlushReview()
+        {
+            if (_review == null || _reviewSaveError == null) return null;
+            try
+            {
+                _review.Save();
+                _reviewSaveError = null;
+                return null;
+            }
+            catch (Exception ex) { return ex.Message; }
         }
 
         private static string? RoleForKey(Key k) => k switch
@@ -236,6 +289,11 @@ namespace DetectView
             });
             string? role = it.Review?.Role;
             Txt_ReviewQuestion.Inlines.Add(new Run(role == null ? " — 이 후보는?" : $" — {ReviewStore.RoleLongText(role)}"));
+            if (it.Review?.Unsaved == true)
+                Txt_ReviewQuestion.Inlines.Add(new Run(" · 저장 안 됨") { Foreground = RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod), FontWeight = FontWeights.SemiBold });
+            Btn_ReviewClose.ToolTip = _reviewSaveError == null
+                ? "판정 줄을 닫습니다 (Esc) — 고른 것은 이미 저장됐습니다"
+                : "판정 줄을 닫습니다 (Esc) — ⚠ 검수를 저장하지 못했습니다. 고른 것은 화면에만 있습니다 ([검수] → 다시 저장)";
             SetStripActive(Btn_ReviewNormal, role == "normal", "ReviewOkBackBrush");
             SetStripActive(Btn_ReviewIncident, role is "subject" or "responder" or "both", "ReviewDangerBackBrush");
             SetStripActive(Btn_ReviewUnsure, role == "unsure", "ReviewWarnBackBrush");
@@ -337,10 +395,25 @@ namespace DetectView
             menu.Items.Add(done);
 
             menu.Items.Add(new Separator());
-            bool saved = File.Exists(_review.FilePath);
-            var info = new MenuItem { Header = saved ? $"저장: {Path.GetFileName(_review.FilePath)}" : "저장할 검수가 아직 없습니다", IsEnabled = false };
-            AutomationProperties.SetAutomationId(info, "Mnu_ReviewFile");
-            menu.Items.Add(info);
+            if (_reviewSaveError != null)
+            {
+                var retry = new MenuItem
+                {
+                    Header = $"⚠ 저장 실패 — 다시 저장 ({Path.GetFileName(_review.FilePath)})",
+                    Foreground = RoiTheme.Res<Brush>("WarnBrush", Brushes.Goldenrod),
+                    ToolTip = $"마지막 저장이 실패했습니다: {_reviewSaveError}\n고른 것은 화면에만 있습니다 — 누르면 다시 씁니다",
+                };
+                AutomationProperties.SetAutomationId(retry, "Mnu_ReviewRetry");
+                retry.Click += (_, _) => SaveReview("검수를 다시 저장했습니다");
+                menu.Items.Add(retry);
+            }
+            else
+            {
+                bool saved = File.Exists(_review.FilePath);
+                var info = new MenuItem { Header = saved ? $"저장: {Path.GetFileName(_review.FilePath)}" : "저장할 검수가 아직 없습니다", IsEnabled = false };
+                AutomationProperties.SetAutomationId(info, "Mnu_ReviewFile");
+                menu.Items.Add(info);
+            }
             menu.IsOpen = true;
         }
 
@@ -365,11 +438,14 @@ namespace DetectView
             Btn_Review.IsEnabled = file;
             Ui.SetIsActive(Btn_Review, _markMode);
             bool allDone = _review?.Done == true;
-            Ui.SetGlyph(Btn_Review, allDone ? "" : "");   // 검수 끝이면 체크, 아니면 깃발
-            Ui.SetGlyphBrush(Btn_Review, RoiTheme.Res<Brush>(allDone ? "OkBrush" : "AccentBrush", Brushes.LightSkyBlue));
-            AutomationProperties.SetItemStatus(Btn_Review, allDone ? "검수 끝" : _markMode ? "놓친 사고 표시 중" : "");
+            bool unsaved = file && _reviewSaveError != null;
+            // 저장 실패가 가장 먼저 — 경고 · 호박색. 글자(검수 N/M — UIA 이름)는 그대로 둔다
+            Ui.SetGlyph(Btn_Review, unsaved ? "" : allDone ? "" : "");   // 저장 실패면 경고, 검수 끝이면 체크, 아니면 깃발
+            Ui.SetGlyphBrush(Btn_Review, RoiTheme.Res<Brush>(unsaved ? "WarnBrush" : allDone ? "OkBrush" : "AccentBrush", Brushes.LightSkyBlue));
+            AutomationProperties.SetItemStatus(Btn_Review, unsaved ? "저장 실패" : allDone ? "검수 끝" : _markMode ? "놓친 사고 표시 중" : "");
             Btn_Review.ToolTip = !file ? "영상을 열면 유고 후보를 검수할 수 있습니다"
-                : $"검수 — 유고 후보 행의 칩으로 정상 · 돌발 · 판단 보류를 고르고, 놓친 사고는 멈춘 화면에서 표시합니다. 영상 옆 {Path.GetFileName(_review!.FilePath)} 에 바로 저장됩니다 (학습용 정답 — experiments/PixelRule)"
+                : (unsaved ? $"⚠ 검수를 저장하지 못했습니다 — {_reviewSaveError}\n고른 것은 아직 파일에 없습니다. 메뉴의 [다시 저장]으로 다시 씁니다 (다음에 고를 때 · 영상을 바꿀 때 · 창을 닫을 때도 다시 씁니다)\n\n" : "")
+                  + $"검수 — 유고 후보 행의 칩으로 정상 · 돌발 · 판단 보류를 고르고, 놓친 사고는 멈춘 화면에서 표시합니다. 영상 옆 {Path.GetFileName(_review!.FilePath)} 에 바로 저장됩니다 (학습용 정답 — experiments/PixelRule)"
                   + (marks.Count > 0 ? $"\n이 로그의 검수할 행 {marks.Count}개 중 {done}개를 골랐습니다" : "")
                   + (allDone ? "\n검수 끝 — 표시 안 한 차는 '아님'" : "");
         }
@@ -443,7 +519,7 @@ namespace DetectView
             _review.Add(mark);
             var item = AddUserMarkRow(mark);
             SelectLogRow(item);
-            SaveReview($"놓친 사고 표시: {item.LabelText} · {FormatTime(t, Math.Max(_durationMs, t) >= 3_600_000, true)} — 돌발");
+            SaveReview($"놓친 사고 표시: {item.LabelText} · {FormatTime(t, Math.Max(_durationMs, t) >= 3_600_000, true)} — 돌발", mark);
         }
 
         // 사용자 표시를 로그 행으로 (찍었을 때 · 저장된 표시를 재생이 지날 때). 구역은 발 위치(박스 아래 가운데, 점이면 그 자리)를 덮는 가장 작은 구역 — 무시 구역은 뺀다

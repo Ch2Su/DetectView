@@ -210,9 +210,11 @@ namespace DetectView
         {
             if (_overlay == null) return;
             string m = captureMethod == null ? "" : $" · 캡처 {captureMethod}";
-            Txt_Status.Text = _overlay.ExcludedFromCapture
+            // 검수를 저장하지 못한 채 영상을 내렸으면 그 사유를 HUD 를 내릴 때까지 붙여 둔다 (이 문구는 루프가 다시 쓴다 — 한 번만 붙이면 곧 지워진다. MainWindow.Review.cs)
+            string dropped = _reviewDropNote is { } d ? $" · {d}" : "";
+            Txt_Status.Text = (_overlay.ExcludedFromCapture
                 ? $"화면 HUD — 모니터 {_hudMonitor.Index} ({_hudMonitor.Width}×{_hudMonitor.Height}){m}"
-                : $"화면 HUD — 모니터 {_hudMonitor.Index} (주의: 오버레이 캡처 제외 미지원 OS){m}";
+                : $"화면 HUD — 모니터 {_hudMonitor.Index} (주의: 오버레이 캡처 제외 미지원 OS){m}") + dropped;
             // 자세한 해결 방법은 툴팁으로. 상태바는 폭을 넘으면 말줄임되므로 긴 안내를 넣을 수 없다
             Txt_Status.ToolTip = captureHelp;
         }

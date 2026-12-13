@@ -120,7 +120,7 @@ namespace DetectView
             PlaceholderText.Text = "파일을 열거나 카메라를 시작하세요";
 
             ApplyModeToUi();
-            Txt_Status.Text = status;
+            Txt_Status.Text = WithReviewDropNote(status);   // 검수를 저장하지 못한 채 내렸으면 그 사유도 (ClearReview)
             Txt_Resolution.Text = "";
             Txt_InferenceFps.Text = "";
             Txt_DetectionCount.Text = "";
@@ -334,6 +334,7 @@ namespace DetectView
             int exitCode = 0;
             try
             {
+                FlushReview();   // 검수 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 (MainWindow.Review.cs — 다시 실패하면 알릴 창이 없다)
                 await StopPlaybackAsync();
                 DisposeCapture();
                 CloseOverlay();
