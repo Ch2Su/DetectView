@@ -1163,6 +1163,29 @@ int SelfTest()
         Check(laneToShoulder.Count == 1 && laneToShoulder[0] is { ZoneId: 1, ZoneKind: RoiKind.Lane } && Near(laneToShoulder[0].Ms, 5000, 40)
               && shoulderToLane.Count == 1 && shoulderToLane[0] is { ZoneId: 2, ZoneKind: RoiKind.Shoulder } && Near(shoulderToLane[0].Ms, 5000, 40),
               $"멈춘 채 3초에 경계를 넘음: 차로→갓길 → {string.Join(" · ", laneToShoulder.Select(Sh))} (5000 Z1 차로) / 갓길→차로 → {string.Join(" · ", shoulderToLane.Select(Sh))} (5000 Z2 갓길)");
+
+        // 13) 선언된 후보의 긴 끊김 — 옵션 DeclaredLostMs (2026-12-13 실험용, 기본 0 = 위 5·10 그대로): 10초로 두면 선언된 차가 3초 안 보였다 같은 번호로 돌아와도
+        //     (재생 중 그 차만 안 보임 · 감지기가 안 불림 둘 다) 끝 행·다시 선언 없이 잇는다. 그대로 사라지면 10초 기다린 뒤 마지막으로 본 때로 '추적 끝'(시각은 5 와 같다),
+        //     10초 넘게 끊겼다 돌아오면 지금처럼 다시 센다. 선언 전 차는 이 옵션과 상관없이 못 본 시간을 정차로 세지 않는다(다시 보인 때부터 — 위 10 과 같은 10초에 선언)
+        var hold = new IncidentOptions { DeclaredLostMs = 10000 };
+        var hOccl = IncRun(i => i is >= 240 and < 330 ? [] : [V(1, 0.5, 0.7)], 400, new IncidentDetector(hold));
+        var hBlank = new List<ZoneEvent>();
+        var dhb = new IncidentDetector(hold);
+        for (int i = 0; i < 400; i++)
+            if (i is < 240 or >= 330) hBlank.AddRange(dhb.Update([V(1, 0.5, 0.7)], zs, i * 1000 / 30.0, W, H));
+        var dhg = new IncidentDetector(hold);
+        var hGone = IncRun(i => i < 240 ? [V(1, 0.5, 0.7)] : [], 530, dhg);   // 17.63초 — 마지막으로 본 7.97초에서 아직 10초가 안 됨
+        int hWaiting = dhg.ActiveCount;
+        hGone.AddRange(IncRun(i => [], 20, dhg, from: 530));
+        var hLong = IncRun(i => i is >= 240 and < 600 ? [] : [V(1, 0.5, 0.7)], 800, new IncidentDetector(hold));   // 12초 끊김
+        var hEarly = IncRun(i => i is >= 60 and < 150 ? [] : [V(1, 0.5, 0.7)], 360, new IncidentDetector(hold));    // 선언 전 3초 끊김
+        Check(hOccl.Count == 1 && hBlank.Count == 1 && dhb.ActiveCount == 1
+              && hWaiting == 1 && hGone.Count == 2 && hGone[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true, Note: "추적 끝" } && Near(hGone[1].Ms, 239 * 1000 / 30.0, 40) && dhg.ActiveCount == 0
+              && hLong.Count == 3 && hLong[1] is { Kind: ZoneEventKind.IncidentEnd, Lost: true } && Near(hLong[1].Ms, 239 * 1000 / 30.0, 40) && hLong[2] is { Kind: ZoneEventKind.Incident } && Near(hLong[2].Ms, 25000, 40)
+              && hEarly.Count == 1 && Near(hEarly[0].Ms, 10000, 40),
+              $"선언된 후보 10초까지 기다림: 3초 가림 → {hOccl.Count}건 · 3초 감지기 공백 → {hBlank.Count}건(지금도 후보 {dhb.ActiveCount}) (1 · 1 이어야) / " +
+              $"사라짐 → 17.63초에 아직 후보 {hWaiting} · {string.Join(" · ", hGone.Select(Ie))} (7967 추적 끝) / 12초 끊김 → {string.Join(" · ", hLong.Select(Ie))} (5000 · 7967 추적 끝 · 25000) / " +
+              $"선언 전 3초 끊김 → {string.Join(" · ", hEarly.Select(Ie))} (10000 이어야)");
     }
 
     // 한계 (통과·실패 없이 보이기만): 박스만으로는 움직임을 잴 수 없거나 나가는 차와 구분되지 않는 경우

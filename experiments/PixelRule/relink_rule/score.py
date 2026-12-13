@@ -6,7 +6,11 @@
 수는 트랙이 아니라 **차**로 센다 — 같은 차가 끊겨 트랙 여럿이 된 것을 잇는 실험이라, 정답 표시가 찍힌 트랙과 track_tokens.same_car 가 이은 조각을 한 차로 묶는다.
   다시 선언 = 같은 구간에서 앞서 선언된 박스와 IoU ≥ 0.3 인 자리에 또 선언 (같은 차가 두 행 — test5 화물차 38.4초 끊김 뒤 44.9초)
   추적 끝 = 선언된 후보가 '관찰 끊김 (추적 끝)'으로 끝난 수
---joins <변형,…>: 그 변형이 새로 이은 자리를 모두 적는다(눈으로 볼 목록 — 시각 · 공백 · 파일의 두 번호와 그 정답)."""
+  켜진 초 = 머리줄 '⚠ 유고 후보 N' 에 들어 있던 시간(선언부터 끝 행이 나온 프레임까지 — 화면 구간이 바뀌거나 영상이 끝나면 거기까지)을 돌발(정답 1) 차 · 오경보(정답 0) 따로,
+    그 차가 보이던 동안 / 안 보이다 다시 보인 공백(이어 준 가림 · 깜빡임) / 마지막으로 본 뒤 끝 행까지(끝을 기다림 — 영상이 먼저 끝나면 거기까지)로 나눠서
+  늦은 끝 = '추적 끝' 행이 마지막으로 본 때보다 몇 초 뒤에 나왔나(평균 · 가장 긺 — 2단계 hold 변형은 기다린 만큼 늦다)
+--joins <변형,…>: 그 변형이 새로 이은 자리를 모두 적는다(눈으로 볼 목록 — 시각 · 공백 · 파일의 두 번호와 그 정답).
+--diff <변형,…>: 그 변형의 선언 · 끝이 app 과 다른 영상마다 둘을 나란히 적는다(2단계 — 선언된 후보의 긴 끊김)."""
 import argparse, json, subprocess, sys
 from collections import defaultdict
 from pathlib import Path
@@ -45,7 +49,7 @@ def cars_of(stem: str) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--build"); ap.add_argument("--zones", default="full,app"); ap.add_argument("--joins", default="")
+    ap.add_argument("--build"); ap.add_argument("--zones", default="full,app"); ap.add_argument("--joins", default=""); ap.add_argument("--diff", default="")
     a = ap.parse_args()
     if a.build: exe = build(a.build)
     else:
@@ -61,7 +65,7 @@ def main() -> None:
         meta[stem] = (info, cars_of(stem), bool(json.loads((DATA / f"{stem}.label.json").read_text(encoding="utf-8")).get("incident")))
 
     for zm in a.zones.split(","):
-        rows = defaultdict(lambda: defaultdict(int)); joins = defaultdict(list); names = []
+        rows = defaultdict(lambda: defaultdict(float)); joins = defaultdict(list); names = []; diffs = defaultdict(list); late = defaultdict(list)
         car_total = defaultdict(set)
         for stem in stems:
             info, car, inc = meta[stem]
@@ -86,6 +90,23 @@ def main() -> None:
                 for c, role in caught:
                     r[f"car{role}"] += 1
                 r["lostend"] += sum(1 for e in d["ends"] if e["lost"])
+                late[n] += [e["at"] - e["ms"] for e in d["ends"] if e["lost"]]
+                for o in d["on"]:
+                    l = info.get(o["orig"], (9, 9))[0]
+                    k = "on1" if l == 1 else "on0" if l == 0 else "on9"
+                    r[k + "s"] += o["seen"] / 1000; r[k + "b"] += o["bridged"] / 1000; r[k + "t"] += o["tail"] / 1000
+            def evs(d):
+                out = []
+                for x in d["decl"]:
+                    out.append((x["ms"], f"선언 #{x['id']}({info.get(x['orig'], (9, 9))[0]}) {x['ms']/1000:.1f}"))
+                for e in d["ends"]:
+                    if e["note"] in ("영상 끝", "화면 구간 바뀜"): continue
+                    why = "추적 끝" if e["lost"] else (e["note"] or "해소")
+                    out.append((e["at"], f"끝 #{e['id']}({info.get(e['orig'], (9, 9))[0]}) {e['ms']/1000:.1f}({why}, {e['at']/1000:.1f}에)"))
+                return [t for _, t in sorted(out)]
+            for dn in filter(None, a.diff.split(",")):
+                if evs(res[dn]) != evs(res["app"]):
+                    diffs[dn].append(f"  {stem}{' (돌발 영상' if inc else ' (아님 영상'} · 끝 {res['app']['end']/1000:.1f}초)\n    app   : {' · '.join(evs(res['app']))}\n    {dn:6s}: {' · '.join(evs(res[dn]))}")
             for jn in filter(None, a.joins.split(",")):
                 for j in res[jn]["joins"]:
                     lf, lt = info.get(j["from"], (9, 9)), info.get(j["to"], (9, 9))
@@ -96,11 +117,16 @@ def main() -> None:
 
         n_sub = len(car_total[1]) + len(car_total[3]); n_resp = len(car_total[2])
         print(f"\n## 구역 {zm} — 영상 {len(stems)}개 · 정답 차 {n_sub + n_resp}(문제 차량 {n_sub} · 출동 차량 {n_resp}) · exe {exe.parent.name}")
-        print(f"{'변형':8s} {'트랙':>6s} {'이음':>5s} {'선언':>5s} {'문제 차량':>9s} {'출동':>6s} {'오경보':>6s} {'아님 영상':>8s} {'test4':>5s} {'모름':>4s} {'다시 선언':>8s} {'(정답 차)':>8s} {'추적 끝':>6s}")
+        print(f"{'변형':8s} {'트랙':>6s} {'이음':>5s} {'선언':>5s} {'문제 차량':>9s} {'출동':>6s} {'오경보':>6s} {'아님 영상':>8s} {'test4':>5s} {'모름':>4s} {'다시 선언':>8s} {'(정답 차)':>8s} {'추적 끝':>6s}"
+              f" {'켜진 초 돌발 보임/공백/끝 기다림':>24s} {'오경보 보임/공백/끝 기다림':>22s} {'늦은 끝 평균':>11s} {'(가장 긺)':>8s}")
         for n in names:
-            r = rows[n]
-            print(f"{n:8s} {r['tracks']:6d} {r['joins']:5d} {r['decl']:5d} {r['car1'] + r['car3']:4d}/{n_sub:<4d} {r['car2']:2d}/{n_resp:<3d}"
-                  f" {r['fp']:6d} {r['fp_neg']:8d} {r['fp4']:5d} {r['unk']:4d} {r['redecl']:8d} {r['redecl_pos']:8d} {r['lostend']:6d}")
+            r = rows[n]; lt = late[n]
+            print(f"{n:8s} {r['tracks']:6.0f} {r['joins']:5.0f} {r['decl']:5.0f} {r['car1'] + r['car3']:4.0f}/{n_sub:<4d} {r['car2']:2.0f}/{n_resp:<3d}"
+                  f" {r['fp']:6.0f} {r['fp_neg']:8.0f} {r['fp4']:5.0f} {r['unk']:4.0f} {r['redecl']:8.0f} {r['redecl_pos']:8.0f} {r['lostend']:6.0f}"
+                  f" {r['on1s']:11.1f} / {r['on1b']:4.1f} / {r['on1t']:4.1f} {r['on0s']:9.1f} / {r['on0b']:4.1f} / {r['on0t']:4.1f} {(sum(lt) / len(lt) / 1000 if lt else 0):11.2f} {(max(lt) / 1000 if lt else 0):8.2f}")
+        for dn, ds in diffs.items():
+            print(f"\n== {dn} 의 선언 · 끝이 app 과 다른 영상 {len(ds)}개 (괄호 = 정답: 1 돌발 · 0 아님 · -1/9 모름, 끝은 행의 시각(사유, 나온 때))")
+            print("\n".join(ds))
         for jn, js in joins.items():
             print(f"\n== {jn} 가 이은 자리 {len(js)}곳 (괄호 = 정답: 1 돌발 · 0 아님 · -1/9 모름)")
             print("\n".join(js))

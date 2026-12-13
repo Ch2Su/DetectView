@@ -17,6 +17,13 @@ namespace DetectView
         public double GraceMs { get; init; } = 1000;
         /// <summary>추적이 이만큼(ms) 끊기면 '추적 끝' (이보다 짧은 가림은 추적기가 이어 준다)</summary>
         public double LostMs { get; init; } = 1500;
+        /// <summary>
+        /// 이미 선언한 후보는 추적이 이만큼(ms)까지 끊겨도 끝내지 않고 기다린다 — 같은 번호로 돌아오면 끝 행·다시 선언 없이 잇는다(<see cref="LostMs"/> 보다 짧으면 <see cref="LostMs"/>).
+        /// 기본 0 = 지금 동작(선언 전과 같이 <see cref="LostMs"/>). 추적기는 멈춘 트랙을 10초(<see cref="Tracker.StationaryGapMs"/>)까지 같은 번호로 잇는데
+        /// 규칙은 1.5초에 끝내서, 검출이 깜빡이는 사고 차량이 끝난 뒤 5초를 다시 채우지 못해 표시가 꺼지거나 같은 차가 두 번 선언됐다 —
+        /// 5초·10초를 정답 붙은 영상으로 재는 중(2026-12-13 — experiments/PixelRule/README.md '선언된 후보의 긴 끊김'). 선언 전 차는 이 값과 상관없이 못 본 시간을 정차로 세지 않는다
+        /// </summary>
+        public double DeclaredLostMs { get; init; }
         /// <summary>같은 차로(갓길) 구역에 (자신 말고) 정지한 차량이 이만큼 이상이면 줄지어 선 정체로 보고 유고 후보로 치지 않는다 — 단 이미 선언한 것은 풀지 않는다.
         /// 갓길 구역은 그 구역 안에서 따로 센다(IC 출구 갓길에 선 줄)</summary>
         public int QueueOthers { get; init; } = 3;
@@ -104,6 +111,9 @@ namespace DetectView
             return ends;
         }
 
+        /// <summary>이 후보를 '추적 끝'으로 버리기까지 못 봐도 되는 시간 — 선언한 것만 <see cref="IncidentOptions.DeclaredLostMs"/> 까지 늘어난다</summary>
+        private double LostLimit(State s) => s.Declared ? Math.Max(_o.LostMs, _o.DeclaredLostMs) : _o.LostMs;
+
         private static ZoneEvent End(int id, State s, double ms, string note, bool lost) =>
             new(ZoneEventKind.IncidentEnd, ms, id, s.Label, s.ZoneId, s.ZoneKind, DwellMs: ms - s.Since, Lost: lost, Note: note);
 
@@ -152,7 +162,7 @@ namespace DetectView
             {
                 _seen.Add(d.TrackId);
                 _tracks.TryGetValue(d.TrackId, out State? s);
-                if (s != null && ms - s.LastSeenMs >= _o.LostMs)
+                if (s != null && ms - s.LastSeenMs >= LostLimit(s))
                 {
                     // LostMs 넘게 못 본 차가 다시 보였다 — 그사이 Update 가 불리지 않았으면(앱 루프는 검은 끊김·카메라가 움직이는 동안 감지기를 건너뛴다) 3) 의
                     // '추적 끝'이 아직 나지 않았다. 추적기는 멈춘 트랙을 10초까지 같은 번호로 다시 이으므로, 이 관측을 반영하기 전에 같은 판정을 하고 다시 보인 때부터 센다.
@@ -197,7 +207,7 @@ namespace DetectView
             // 3) 이번 프레임에 안 보인 트랙: 오래 안 보이면 후보를 버리고 선언돼 있으면 '추적 끝'으로 푼다
             foreach (var (id, s) in _tracks.ToList())
             {
-                if (_seen.Contains(id) || ms - s.LastSeenMs < _o.LostMs) continue;
+                if (_seen.Contains(id) || ms - s.LastSeenMs < LostLimit(s)) continue;
                 if (s.Declared) events.Add(End(id, s, s.LastSeenMs, "추적 끝", lost: true));
                 _tracks.Remove(id);
             }
