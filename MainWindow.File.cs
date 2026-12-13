@@ -37,59 +37,23 @@ namespace DetectView
             finally { _switchingMode = false; }
         }
 
-        /// <summary>
-        /// 영상 파일을 연다 — AV1 이면 하드웨어 디코딩(D3D11)으로. 파일을 여는 곳(재생·탐침·길이 분석·시크용 다시 열기)은 모두 이것을 쓴다(같은 파일을 서로 다른 디코더로 읽지 않게).
-        /// AV1 의 소프트웨어 디코딩은 1080p60 에 프레임당 17~30 ms 라(60fps 예산 16.7 ms) AV1 로 녹화한 mkv 가 0.4~0.65배속으로 돌았다(2026-12-06 실측 —
-        /// 그때 판 4.13 의 FFmpeg 4.4 는 AV1 하드웨어 디코더가 아예 없었고, 5.1 의 소프트웨어도 17~23 ms). 하드웨어는 5~6 ms 이고 시각(PTS)·프레임 시크 위치는 소프트웨어와 같다
-        /// (화소는 평균 1단계쯤 다르다 — 색 변환 경로). 다른 코덱은 그대로 소프트웨어다: 작은 H.264 는 하드웨어가 오히려 느리고(test4 1.4 → 2.2 ms),
-        /// 디코딩 결과가 바뀌면 검출도 달라져 지난 실측과 견줄 수 없게 된다. GPU 가 AV1 을 못 풀면 OpenCV 가 가속 없이 열어 준다(HwAcceleration 0) — 그땐 처음 연 것을 그대로 쓴다
-        /// </summary>
-        private static VideoCapture OpenFileCapture(string path)
-        {
-            var cap = new VideoCapture(path);
-            if (!cap.IsOpened()) return cap;
-            int fourcc = (int)cap.Get(VideoCaptureProperties.FourCC);
-            string codec = string.Concat(Enumerable.Range(0, 4).Select(i => (char)((fourcc >> (8 * i)) & 0xFF))).ToUpperInvariant();
-            if (codec != "AV01") return cap;
-
-            VideoCapture? hw = null;
-            try
-            {
-                hw = new VideoCapture(path, VideoCaptureAPIs.FFMPEG, [(int)VideoCaptureProperties.HwAcceleration, (int)VideoAccelerationType.Any]);
-                if (hw.IsOpened() && hw.Get(VideoCaptureProperties.HwAcceleration) > 0)
-                {
-                    cap.Dispose();
-                    return hw;
-                }
-            }
-            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"하드웨어 디코딩으로 열기 실패: {ex.Message}"); }
-            hw?.Dispose();
-            return cap;
-        }
-
         // 이전 소스는 이미 내렸다. 못 열면 소스 없음 상태로 둔다 (옛 모드가 남지 않게)
         private void OpenVideoFile(string path)
         {
             try
             {
-                var cap = OpenFileCapture(path);
-                if (!cap.IsOpened())
+                // 파일 읽기(열기 · 메타데이터 판정 · 시크 · 프레임 시각)는 VideoFileReader 가 맡는다 — 메타데이터를 못 믿는 파일을 어떻게 다루는지는 그쪽 생성자 주석
+                var file = VideoFileReader.Open(path);
+                if (file == null)
                 {
-                    cap.Dispose();
                     ResetToIdle("영상을 열 수 없습니다");
                     MessageBox.Show("영상을 열 수 없습니다.");
                     return;
                 }
 
-                double fps = cap.Get(VideoCaptureProperties.Fps);
-                double frameCount = cap.Get(VideoCaptureProperties.FrameCount);
-
-                _capture = cap;
+                _file = file;
                 _mode = SourceMode.File;
-                _currentFrameIdx = 0;
-                _seekRefineTargetMs = -1;
                 _filePath = path;
-                _lastPosMs = 0;
                 // 안전망: 드래그 끝을 어떤 이유로 놓쳐 '끄는 중' 표시가 남았어도 다음 파일까지 끌고 가지 않는다
                 // (남으면 재생 중 진행 표시가 멈추고 멈춘 채 시크해도 한 장 보기가 안 나온다 — MainWindow.xaml.cs 슬라이더 절)
                 _isUserDraggingSlider = false;
@@ -98,28 +62,10 @@ namespace DetectView
                 string fileName = path;
                 string shortName = System.IO.Path.GetFileName(fileName);
 
-                // 메타데이터 신뢰성 판단: fps가 정상 범위이고 프레임 수가 있으면 그대로 사용(CFR/mp4)
-                bool metaReliable = fps > 0 && fps <= 240 && !double.IsNaN(fps) && frameCount > 0;
-                // 메타데이터를 못 믿는 파일은 모두 프레임 시크(Set(PosFrames)) 없이 grab 으로만 이동한다 (ApplyPendingSeek).
-                //  - 길이 정보가 없으면(FRAME_COUNT ≤ 0·NaN) OpenCV 프레임 시크가 스트림을 망가뜨린다 (2026-09-23 실측)
-                //  - 길이는 있어도 fps 가 실제 속도가 아닌 파일(타임베이스 값 1000 이 fps 로 읽히는 VFR 녹화 등): OpenCV 는 넘긴
-                //    프레임 번호를 자기 fps 로 시각에 바꿔 그 앞 키프레임으로 간 뒤, 키프레임 시각을 그 fps 의 프레임 번호로 놓고
-                //    실제 프레임 한 장마다 1씩 세며 따라간다 → 어느 단위로 번호를 넘겨도 목표 시각에 서지 않는다.
-                //    지금까지처럼 분석 뒤 실측 평균 fps 로 번호를 만들면 '처음부터 N번째 프레임'에 서서, 프레임이 드문 정지 구간
-                //    뒤에선 목표를 지나친다 — 정밀화는 앞으로만 따라가므로 되돌아오지 못한다
-                //    (2026-10-31 tests/ui/media/vfr_fps1000_dur.webm — FPS=1000·FRAME_COUNT=24007, 실제 550장·평균 22.9fps:
-                //     16초 → 18.06초, 13초 → 15.76초, 9초 → 12.51초에 섰다. grab 으로는 16.009·13.024·9.015초, 시크 한 번 3~39 ms).
-                //    분석의 시크 탐침(ProbeSeekConsistent)이 통과해 fps 1000 을 그대로 쓰면 (목표 − 키프레임) ms 만큼의 '프레임'을
-                //    따라가 측정 9번 중 7번은 파일 끝까지 갔다. 키프레임이 목표 바로 앞이면 탐침 한 번은 우연히 맞을 수 있으므로
-                //    탐침 결과와 상관없이 grab 으로 간다 (탐침은 길이를 어떻게 구할지만 정한다 — AnalyzeAsync)
-                _seekByGrab = !metaReliable;
-                if (metaReliable)
+                if (file.MetaReliable)
                 {
                     // mp4 등: 분석 불필요, 즉시 재생
-                    _vfr = false;
-                    _fps = fps;
-                    _totalFrames = (int)frameCount;
-                    _durationMs = _totalFrames / _fps * 1000.0;
+                    _durationMs = file.MetaDurationMs;
 
                     VideoSlider.Maximum = _durationMs > 0 ? _durationMs : 1;
                     VideoSlider.Value = 0;
@@ -130,17 +76,14 @@ namespace DetectView
                 {
                     // 의심스러운 메타데이터(화면녹화 fps=1000 등): 재생은 즉시 시작하고
                     // 길이/슬라이더는 백그라운드 분석 완료 후 활성화 (대기 시간 제거)
-                    _vfr = true;          // 위치는 POS_MSEC로 추적(mp4·webm 모두 read 중엔 정확)
-                    _totalFrames = 0;
                     _durationMs = 0;
-                    _fps = 30.0;          // 임시값 (분석 후 보정)
 
                     VideoSlider.Maximum = 1;
                     VideoSlider.Value = 0;
                     ApplyModeToUi();      // _durationMs==0 → 슬라이더 비활성
                     Txt_Status.Text = AnalyzingStatus(shortName);
 
-                    _ = AnalyzeAsync(fileName, fps, frameCount, gen);
+                    _ = AnalyzeAsync(fileName, file.MetaFps, file.MetaFrameCount, gen);
                 }
 
                 // 이전 파일의 시크 요청, 위의 슬라이더 초기화(Value=0)가 남긴 요청을 버린다
@@ -153,7 +96,7 @@ namespace DetectView
                 _frameFailNote = null;
 
                 // 영상 옆 구역 파일(<영상>.roi.json)을 읽는다 (재생 시작 전에 — 시작하면 편집이 꺼진다). 못 읽으면 사유를 상태바에
-                string? roiWarning = LoadRoi(path, cap.Get(VideoCaptureProperties.FrameWidth), cap.Get(VideoCaptureProperties.FrameHeight));
+                string? roiWarning = LoadRoi(path, file.FrameWidth, file.FrameHeight);
                 // 영상 옆 검수 파일(<영상>.label.json — MainWindow.Review.cs)도. 못 읽으면 사유를 (구역 사유가 있으면 이어서)
                 string? reviewWarning = LoadReview(path);
                 if (roiWarning != null || reviewWarning != null) Txt_Status.Text = string.Join(" · ", new[] { roiWarning, reviewWarning }.Where(s => s != null));
@@ -173,42 +116,34 @@ namespace DetectView
         //  - 일관적이지 않으면(화면녹화 webm) grab-scan으로 실제 프레임 수/길이 측정
         private async Task AnalyzeAsync(string path, double fps, double frameCount, int gen)
         {
-            bool consistent = await Task.Run(() => ProbeSeekConsistent(path, fps, frameCount));
+            bool consistent = await Task.Run(() => VideoFileReader.ProbeSeekConsistent(path, fps, frameCount));
             if (gen != _loadGeneration || _mode != SourceMode.File) return;
 
             string shortName = System.IO.Path.GetFileName(path);
-            int frames;
             double durationMs;
-            double realFps;
 
             if (consistent)
             {
                 // 메타데이터 신뢰 가능 → 스캔 불필요 (빠름)
-                frames = (int)frameCount;
                 durationMs = frameCount / fps * 1000.0;
-                realFps = fps;
             }
             else
             {
                 // 메타데이터 불일치 → 실제 프레임 수/길이 측정 (느릴 수 있음). 그새 다른 소스로 바꾸면 중간에 멈춘다
                 // (예전엔 끝까지 훑은 뒤에야 결과를 버려, 긴 파일이면 수 초~15초 동안 파일·디스크를 붙잡았다)
-                var (f, d) = await Task.Run(() => ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
+                var (f, d) = await Task.Run(() => VideoFileReader.ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
                 if (gen != _loadGeneration || _mode != SourceMode.File) return;
                 if (f <= 0 || d <= 0)
                 {
                     SetStatusAfterAnalysis(shortName, $"파일: {shortName} (길이 분석 실패, 재생만 가능)");
                     return;
                 }
-                frames = f;
                 durationMs = d;
-                realFps = f / (d / 1000.0);
             }
 
-            // 이 경로의 파일은 열 때부터 _seekByGrab 이라 시크는 _fps·_totalFrames 를 쓰지 않는다 (위치는 PosMsec, 시크는 grab).
-            // 쓰이는 건 슬라이더 길이뿐 — 탐침이 우연히 통과한 fps=1000 녹화도 frameCount/fps 가 컨테이너 길이라 맞다
-            _totalFrames = frames;
+            // 이 경로의 파일은 열 때부터 grab 으로 시크하고 위치는 PosMsec 이라(VideoFileReader) 여기서 구한 것은 슬라이더 길이에만 쓰인다 —
+            // 탐침이 우연히 통과한 fps=1000 녹화도 frameCount/fps 가 컨테이너 길이라 맞다
             _durationMs = durationMs;
-            _fps = realFps;
 
             VideoSlider.Maximum = _durationMs;
             ApplyModeToUi();   // 슬라이더를 켠다 (SAHI 분석 중이면 끝날 때까지 꺼 둔다 — 직접 켜면 분석 중에 살아났다)
@@ -224,13 +159,11 @@ namespace DetectView
             string path = _filePath;
             string shortName = System.IO.Path.GetFileName(path);
             if (Txt_Status.Text == $"파일: {shortName}") Txt_Status.Text = AnalyzingStatus(shortName);
-            var (f, d) = await Task.Run(() => ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
+            var (f, d) = await Task.Run(() => VideoFileReader.ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
             if (gen != _loadGeneration || _mode != SourceMode.File) return;
             if (f > 0 && d > 0)
             {
-                _totalFrames = f;
                 _durationMs = d;
-                _fps = f / (d / 1000.0);
                 VideoSlider.Maximum = _durationMs;
                 ApplyModeToUi();
             }
@@ -244,57 +177,6 @@ namespace DetectView
         private void SetStatusAfterAnalysis(string shortName, string text)
         {
             if (Txt_Status.Text == AnalyzingStatus(shortName)) Txt_Status.Text = text;
-        }
-
-        // 보고된 frameCount의 중간 지점으로 프레임 seek 했을 때 타임스탬프가 일관적인지 확인.
-        // 일관적이면 frameCount/fps 메타데이터를 신뢰할 수 있어 느린 grab-scan을 생략한다.
-        private static bool ProbeSeekConsistent(string path, double fps, double frameCount)
-        {
-            if (frameCount <= 0 || fps <= 0) return false;
-            try
-            {
-                using var p = OpenFileCapture(path);
-                if (!p.IsOpened()) return false;
-
-                int target = (int)(frameCount / 2);
-                p.Set(VideoCaptureProperties.PosFrames, target);
-                if (!p.Grab()) return false;
-
-                double actual = p.Get(VideoCaptureProperties.PosMsec);
-                double expected = target / fps * 1000.0;
-                return Math.Abs(actual - expected) <= Math.Max(2000.0, expected * 0.1);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        // VFR/메타데이터 불량 파일: grab()으로 디코딩 없이 끝까지 훑어
-        // 실제 총 프레임 수와 길이(ms)를 실측한다. (demux만 하므로 비교적 빠름)
-        // stale 이 true 가 되면(다른 소스로 바뀜) 중간에 그만둔다 — 결과는 어차피 버려진다
-        private static (int frames, double durationMs) ScanFrames(string path, Func<bool> stale)
-        {
-            try
-            {
-                using var scan = OpenFileCapture(path);
-                if (!scan.IsOpened()) return (0, 0);
-
-                int count = 0;
-                double last = 0;
-                while (scan.Grab())
-                {
-                    count++;
-                    double m = scan.Get(VideoCaptureProperties.PosMsec);
-                    if (m > last) last = m;
-                    if ((count & 255) == 0 && stale()) return (0, 0);
-                }
-                return (count, last);
-            }
-            catch
-            {
-                return (0, 0);
-            }
         }
     }
 }

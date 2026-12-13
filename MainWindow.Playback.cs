@@ -13,15 +13,12 @@ namespace DetectView
     {
         // .NET 9 의 System.Threading.Lock 사용
         private readonly Lock _captureLock = new();
-        private VideoCapture? _capture;
+        private VideoCapture? _capture;   // 카메라
+        // 파일 — 열기 · 시크 · 프레임 시각(PTS) · VFR 알아보기는 VideoFileReader 가 맡는다(2026-12-13 이 파일에서 꺼냄). _capture 와 같은 락(_captureLock)으로 지킨다
+        private VideoFileReader? _file;
 
-        // 파일 위치/길이 상태
-        private double _fps = 30.0;
+        // 파일 길이(ms) — 슬라이더·시간 표시용 (UI 스레드 전용). 0 = 아직 모름(길이 분석 중) 또는 파일이 아님
         private double _durationMs;
-        private int _totalFrames;
-        private int _currentFrameIdx;
-        private bool _vfr;   // 가변 프레임레이트(화면녹화 webm 등): 위치를 POS_MSEC로 추적
-        private double _seekRefineTargetMs = -1;  // VFR seek 후 정밀 보정 목표(ms). -1=없음 (재생 루프 전용)
         // 슬라이더가 요청한 시크 위치(ms). NaN=요청 없음.
         // 시크 1회가 100ms 이상 걸리므로 UI 스레드는 값만 기록하고, 재생 루프가 최신 요청 1건만 적용한다
         private double _pendingSeekMs = double.NaN;
@@ -29,16 +26,7 @@ namespace DetectView
         private bool _isPlaybackUpdatingSlider;
         // 파일 끝까지 재생해 멈춘 상태 (UI 스레드 전용). 이 상태에서 재생을 누르면 처음부터 다시 튼다
         private bool _atEof;
-        // 프레임 시크(Set(PosFrames))를 쓰면 안 되는 파일 — 메타데이터를 믿을 수 없는 파일 전부(VFR 경로, OpenVideoFile):
-        // 길이가 없어 FRAME_COUNT 가 쓰레기값이거나, fps 가 실제 속도가 아닌 경우(타임베이스 값 1000 등).
-        // 이런 파일은 grab 으로만 이동하고, 뒤로 갈 땐 _filePath 로 다시 연다 (ApplyPendingSeek)
-        private bool _seekByGrab;
         private string? _filePath;
-        // 마지막으로 꺼낸 시크 목표(ms — 재생 루프 전용). 메타데이터를 믿던 파일이 시크 직후 VFR 로 드러나면 grab 경로로 이 목표에 다시 간다
-        private double _lastSeekTargetMs;
-        // 마지막으로 읽은 프레임의 영상 시각 (재생 루프 전용). EOF 뒤엔 캡처의 PosMsec 를 믿을 수 없어
-        // (되감을지 판단에 쓰면 "처음부터 다시"가 안 됐다) 루프가 직접 기억한다
-        private double _lastPosMs;
         // 일시정지 중 시크한 위치를 한 장 보여 달라는 요청 (UI → 재생 루프, Interlocked 1/0). 재생 신호 _playSignal 과 따로 둔다 —
         // 한 장 보인 뒤 루프가 _playSignal.Reset() 을 부르게 짜면, 그사이 눌린 '재생'의 Set() 을 덮어써 재생이 멈춘다
         // (Test-FilePlayback 이 시크 직후 곧바로 재생을 누른다)
@@ -85,6 +73,8 @@ namespace DetectView
             {
                 _capture?.Dispose();
                 _capture = null;
+                _file?.Dispose();
+                _file = null;
             }
             lock (_lastFrameLock)
             {
@@ -97,7 +87,7 @@ namespace DetectView
         // 드래그 중 요청이 여러 번 와도 마지막 값만 남으므로 UI 가 막히지 않는다.
         private void SeekToMs(double ms)
         {
-            if (_capture == null || _mode != SourceMode.File) return;
+            if (_file == null || _mode != SourceMode.File) return;
             if (_atEof)
             {
                 _atEof = false;   // 사용자가 위치를 옮겼으면 재생 시 그 위치부터 튼다
@@ -114,7 +104,7 @@ namespace DetectView
         // 예전엔 일시정지 중 시크하면 요청만 쌓이고 화면은 그대로라, 그 상태로 SAHI 를 누르면 슬라이더 위치가 아닌 옛 프레임을 분석했다
         private void RequestStepFrame()
         {
-            if (_mode != SourceMode.File || _isPlaying || _capture == null) return;
+            if (_mode != SourceMode.File || _isPlaying || _file == null) return;
             Interlocked.Exchange(ref _stepRequest, 1);
         }
 
@@ -136,52 +126,17 @@ namespace DetectView
             return true;
         }
 
-        // [재생 루프, _captureLock 안에서 호출] 대기 중인 시크 요청을 적용한다.
-        // 메타데이터를 믿는 파일(CFR/mp4)은 PosFrames 사용(가장 안정적) — 메타데이터를 못 믿는 파일(VFR 경로)은 예외(_seekByGrab, 아래).
-        // grab 경로는 목표 시각까지 따라잡도록 _seekRefineTargetMs 를 남긴다 (프레임 시크 쪽의 _vfr 정밀화는 지금은 _seekByGrab 과 같은
-        // 조건이라 쓰이지 않지만, VFR 에 프레임 시크를 다시 쓰게 되더라도 키프레임 스냅을 따라잡도록 남겨 둔다).
-        // 시크를 적용했으면 true (재생 시계를 새 위치에 다시 맞춰야 한다). _capture 를 새로 열어 바꿀 수 있다
-        private bool ApplyPendingSeek()
+        // [재생 루프, _captureLock 안에서 호출] 대기 중인 시크 요청을 꺼내 파일에 건다 (어떻게 가는지 — 프레임 시크 · grab 따라가기 · 다시 열기 — 는 VideoFileReader.Seek).
+        // 시크를 걸었으면 true (재생 시계를 새 위치에 다시 맞춰야 한다)
+        private bool ApplyPendingSeek(VideoFileReader file)
         {
-            var capture = _capture!;
             if (!SeekPending) return false;
             // 요청을 꺼내기 전에 '보일 프레임을 만드는 중'으로 표시한다. 꺼낸 뒤 세우면 그 틈에 SAHI 가 시크 대기도 처리 중도 없는 것으로 보고
             // 시크 전 프레임을 분석했다. 루프 맨 위에서 다시 내린다 (꺼내는 쪽은 이 루프뿐이라 아래 Exchange 는 NaN 이 아니다)
             _stepping = true;
             double ms = Interlocked.Exchange(ref _pendingSeekMs, double.NaN);
             if (double.IsNaN(ms)) return false;
-            _lastSeekTargetMs = Math.Max(0, ms);   // 프레임 시크가 VFR 에서 엉뚱한 곳에 섰으면 grab 으로 다시 간다 (재생 루프의 VFR 알아보기)
-
-            if (_seekByGrab)
-            {
-                // 길이 정보가 없는 파일(브라우저 MediaRecorder 로 녹화한 webm 이 대표적)은 FRAME_COUNT 가 음수 쓰레기값이고,
-                // OpenCV 가 시크 목표를 그 값으로 잘라 스트림이 망가진다: Set(PosFrames) 는 true 를 돌려주지만
-                // 이후 Read 가 곧바로 실패해 EOF 로 보인다 (2026-09-23 실측). 길이는 있어도 fps 가 실제 속도가 아닌 파일
-                // (타임베이스 값 1000 등)은 OpenCV 가 프레임을 그 fps 단위로 세어 엉뚱한 곳에 선다 (OpenVideoFile 주석, 2026-10-31 실측).
-                // 그래서 프레임 시크를 아예 쓰지 않는다 — 앞으로는 아래 정밀화(grab)로 따라가고, 뒤로는 파일을 다시 열어
-                // 처음부터 따라간다 (길면 느리지만 정확. fps=1000 파일엔 옛 프레임 시크도 목표 시각의 3% 쯤 되는 앞쪽 키프레임부터
-                // 프레임을 하나씩 디코딩했으므로 되감기 비용은 비슷하고, 앞으로 갈 땐 지금 위치부터라 오히려 덜 든다)
-                if (ms < _lastPosMs && _filePath != null)
-                {
-                    // 다시 열지 못하면(파일이 옮겨졌거나 지워짐 등) 지금 캡처로 계속한다.
-                    // 예외가 재생 루프 밖으로 나가면 재생이 영구히 죽으므로 여기서 받는다
-                    VideoCapture? reopened = null;
-                    try { reopened = OpenFileCapture(_filePath); }
-                    catch (Exception ex) { Debug.WriteLine($"시크용 다시 열기 실패: {ex.Message}"); }
-                    if (reopened != null && reopened.IsOpened()) { capture.Dispose(); _capture = reopened; }
-                    else reopened?.Dispose();
-                }
-                _seekRefineTargetMs = ms;
-                return true;
-            }
-
-            int frame = _fps > 0 ? (int)Math.Round(ms / 1000.0 * _fps) : 0;
-            if (_totalFrames > 0 && frame > _totalFrames - 1) frame = _totalFrames - 1;
-            if (frame < 0) frame = 0;
-
-            capture.Set(VideoCaptureProperties.PosFrames, frame);
-            _currentFrameIdx = frame;
-            _seekRefineTargetMs = _vfr ? ms : -1;
+            file.Seek(ms);
             return true;
         }
 
@@ -228,9 +183,6 @@ namespace DetectView
             var sw = new Stopwatch();
             int cameraFailures = 0;
             int inferFails = 0;            // 이어서 실패한 검출(ProcessFrame) 수 — InferFailLimit 에 닿으면 멈추고 알린다
-            // 메타데이터를 믿은 파일(CFR 판정)의 프레임 시각 확인 — 앞 프레임의 PTS(시크·열기 뒤 -1)와, PTS 가 번호로 센 시각과 이어서 어긋난 프레임 수
-            double cfrLastPts = -1;
-            int vfrSuspect = 0;
             double inferFailFromMs = 0;    // 그 연속 실패가 시작된 프레임의 영상 시각 (파일)
 
             // 재생 시계 (파일 전용): 영상 시각(posMs)이 벽시계와 같은 속도로 흐르도록 "이 프레임이 보일 시각"까지 기다린다.
@@ -245,6 +197,8 @@ namespace DetectView
             // 디코딩 버퍼. 처리 후 _lastFrame(SAHI용)과 맞바꿔 다음 Read 에 재사용한다
             // → 매 프레임 복제(Clone)도, 새 버퍼 할당도 없다
             var frame = new Mat();
+            // 멀리 가는 시크(grab 따라가기)를 중간에 멈출 조건 — 새 시크가 왔거나 정지·종료 (VideoFileReader.Read)
+            Func<bool> readInterrupted = () => SeekPending || ct.IsCancellationRequested;
 
             // 검출 뒤의 분석 단계(화면 전환 감지 → 화면 식별·자세 지켜보기 → 추적기 → 구역 이벤트 → 유고 규칙)는 AnalysisPipeline 한곳에 있다 — 실험 도구 TrackerCheck 도 같은 것을 쓴다.
             // 이 루프에서만 부른다(락 없음). 소스를 열 때마다 이 루프가 새로 시작해 번호도 새로 센다. 화면 전환 감지·구역·유고는 파일 전용이다(카메라는 추적기만 —
@@ -310,7 +264,6 @@ namespace DetectView
                     sw.Restart();
 
                     double posMs = 0;
-                    int currentFrameIdx = 0;
                     bool ended = false;
                     bool captureGone = false;
                     bool seeked = false;   // 이 프레임은 시크로 얻은 것 — 멈췄어도 들고 있지 않고 보인다 (아래)
@@ -321,13 +274,18 @@ namespace DetectView
                     // ★ lock 안에서는 await 금지 → 결과만 플래그로 받음
                     lock (_captureLock)
                     {
-                        if (_capture == null)
+                        if (isCamera)
+                        {
+                            if (_capture == null) captureGone = true;
+                            else if (!(_capture.Read(frame) && !frame.Empty())) ended = true;
+                        }
+                        else if (_file is not { } file)
                         {
                             captureGone = true;
                         }
                         else
                         {
-                            if (!isCamera && ApplyPendingSeek())   // _capture 가 바뀔 수 있음
+                            if (ApplyPendingSeek(file))
                             {
                                 mediaOriginMs = double.NaN; seeked = true; resetTracker = true;
                                 replayArm = Interlocked.Exchange(ref _replayPending, null);   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
@@ -337,87 +295,22 @@ namespace DetectView
                             // 그대로 읽으면 시크 위치 다음 프레임으로 한 장 더 나가 멈춘다(VFR 녹화면 수 초 뒤) → 읽지 않고 위로 돌아간다
                             else if (step) continue;
 
-                            bool ok = _capture.Read(frame) && !frame.Empty();
-                            // 파일: 시킹 직후 일시적 디코드 실패를 한 번 더 시도로 흡수
-                            if (!ok && !isCamera)
-                                ok = _capture.Read(frame) && !frame.Empty();
-
-                            if (!ok)
-                                ended = true;
-                            else if (!isCamera)
+                            // 프레임과 그 영상 시각(PTS — VFR 도 실제 타임스탬프). 시크 직후면 목표까지 따라간 프레임이다
+                            var read = file.Read(frame, readInterrupted);
+                            ended = read.Ended;
+                            posMs = read.PosMs;
+                            superseded = read.Superseded;
+                            if (read.VfrFound)
                             {
-                                if (_vfr)
+                                // 메타데이터를 믿고 연 파일이 VFR 로 드러났다 — 읽는 쪽은 이미 위치를 PTS 로, 시크를 grab 으로 바꿨다. 길이는 아래에서 다시 잰다(OnVfrDetectedAsync)
+                                vfrFound = true;
+                                if (!double.IsNaN(read.ReseekMs))
                                 {
-                                    posMs = _capture.Get(VideoCaptureProperties.PosMsec);  // VFR: 실제 타임스탬프
-
-                                    // seek 정밀화: 키프레임 스냅 지점에서 목표 시각까지
-                                    // 디코딩 없이 grab()으로 따라잡은 뒤 마지막 프레임만 디코딩
-                                    double target = _seekRefineTargetMs;
-                                    if (target >= 0)
-                                    {
-                                        bool grabbed = false;
-                                        int stalled = 0;
-                                        while (posMs + 1.0 < target)
-                                        {
-                                            // 멀리 가는 grab 은 수 초 걸릴 수 있다 (메타데이터를 못 믿는 파일(_seekByGrab)은 뒤로 갈 때 처음부터 따라간다).
-                                            // 그 사이 새 시크(슬라이더를 끄는 중)가 오면 여기서 멈추고 다음 반복에서 새 목표로 간다 —
-                                            // 옛 목표까지 다 따라가지 않도록. 정지·종료도 마찬가지 (StopPlaybackAsync 가 끝까지 기다리게 된다)
-                                            if (SeekPending || ct.IsCancellationRequested) { superseded = true; break; }
-                                            if (!_capture.Grab()) break;
-                                            grabbed = true;
-                                            double next = _capture.Get(VideoCaptureProperties.PosMsec);
-                                            // 시각이 늘지 않는 스트림(타임스탬프 없음 등)에서 끝없이 돌지 않게 한다. 횟수로 자르면
-                                            // (예전 20만 회) 긴 파일(60fps 55분 이상)에서 처음부터 따라가는 시크가 중간에 멈춰 엉뚱한 곳에 선다
-                                            stalled = next > posMs ? 0 : stalled + 1;
-                                            posMs = next;
-                                            if (stalled > 1000) break;
-                                        }
-                                        // grab 을 안 했으면 frame 은 이미 Read 가 디코딩한 그 프레임이다 (다시 변환할 필요 없음).
-                                        // 멈췄으면(superseded) 디코딩하지 않는다 — 예전엔 중간 프레임을 디코딩해 보이고 검출까지 한 뒤에야 새 시크로 갔다(2026-12-12 리뷰).
-                                        // 위치(_lastPosMs)는 따라간 곳 그대로 둔다 — 다음 시크가 앞으로 갈지 다시 열지를 그것으로 정한다
-                                        if (grabbed && !superseded && !_capture.Retrieve(frame))
-                                        {
-                                            // grab 한 프레임을 못 풀었다 — 그대로 두면 앞서 Read 가 푼 키프레임을 목표 시각으로 보인다. 다음 프레임을 한 번 더 읽고
-                                            // (위의 '한 번 더 시도'와 같다) 그것도 안 되면 끝으로 본다. 처음부터 끝으로 보지 않는 건 디코드가 한 번 삐끗한 곳을 '재생 완료'로 멈추지 않으려고
-                                            if (_capture.Read(frame) && !frame.Empty()) posMs = _capture.Get(VideoCaptureProperties.PosMsec);
-                                            else ended = true;
-                                        }
-                                        _seekRefineTargetMs = -1;
-                                    }
-                                    _lastPosMs = posMs;
-                                }
-                                else
-                                {
-                                    // 메타데이터를 믿은 파일(CFR 판정): 위치는 프레임의 실제 표시 시각(PTS — 앞 프레임보다 늘었을 때만 믿는다, 아니면 번호로 센 시각).
-                                    // 고정 간격 파일은 둘이 같다(2026-11-28 실측: test1~6 · 사고 영상 6개 모두 어긋남 0 ms). 평균 fps·프레임 수는 정상인데 간격이
-                                    // 일정하지 않은 파일(VFR — 휴대폰·NVR 녹화, 정지 구간이 드문 화면 녹화)은 번호로 센 시각이 실제와 몇 초씩 어긋나
-                                    // 이벤트·CSV 시각이 틀렸고, 프레임 시크도 엉뚱한 곳에 섰다(OpenCV 는 프레임을 fps 간격으로 센다 — docs/playback.md).
-                                    // 그래서 PTS 가 번호로 센 시각과 이어서(시크 직후는 한 번) 어긋나면 VFR 로 보고 메타데이터를 못 믿는 파일의 경로로 넘긴다:
-                                    // 위치는 PTS(_vfr), 시크는 grab(_seekByGrab), 길이는 실측으로 다시 잰다(OnVfrDetectedAsync) — 2026-11-28 ChatGPT 리뷰 5번
-                                    if (seeked) cfrLastPts = -1;
-                                    currentFrameIdx = _currentFrameIdx++;
-                                    double idxMs = currentFrameIdx / _fps * 1000.0;
-                                    double pts = _capture.Get(VideoCaptureProperties.PosMsec);
-                                    bool ptsOk = pts >= 0 && pts > cfrLastPts;
-                                    posMs = ptsOk ? pts : idxMs;
-                                    if (ptsOk) cfrLastPts = pts;
-                                    vfrSuspect = ptsOk && Math.Abs(pts - idxMs) > Math.Max(100.0, 2500.0 / _fps) ? vfrSuspect + 1 : 0;
-                                    if (vfrSuspect >= (seeked ? 1 : 3))
-                                    {
-                                        vfrSuspect = 0;
-                                        _vfr = true;
-                                        _seekByGrab = true;
-                                        _lastPosMs = posMs;
-                                        vfrFound = true;
-                                        if (seeked)
-                                        {
-                                            // 프레임 시크가 선 곳은 목표가 아니다 — grab 경로로 목표에 다시 간다 (멈춘 채 시크였으면 한 장 보기도 다시)
-                                            Interlocked.Exchange(ref _pendingSeekMs, _lastSeekTargetMs);
-                                            if (step) Interlocked.Exchange(ref _stepRequest, 1);
-                                            if (replayArm != null) { Volatile.Write(ref _replayPending, replayArm); replayArm = null; }   // 다시 보기도 다시 시크할 때 같이
-                                            reseek = true;
-                                        }
-                                    }
+                                    // 그게 시크 직후다: 프레임 시크가 선 곳은 목표가 아니다 — grab 경로로 목표에 다시 간다 (멈춘 채 시크였으면 한 장 보기도 다시)
+                                    Interlocked.Exchange(ref _pendingSeekMs, read.ReseekMs);
+                                    if (step) Interlocked.Exchange(ref _stepRequest, 1);
+                                    if (replayArm != null) { Volatile.Write(ref _replayPending, replayArm); replayArm = null; }   // 다시 보기도 다시 시크할 때 같이
+                                    reseek = true;
                                 }
                             }
                         }

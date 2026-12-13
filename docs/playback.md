@@ -1,9 +1,18 @@
 # 파일 재생 · 시크
 
-> 파일 재생·시크를 고치기 전에 읽는 참고서다 — 지금 코드(`MainWindow.File.cs` · `MainWindow.Playback.cs`) 기준. 꼭 지킬 규칙의 요약은 CLAUDE.md '도메인 지식 — 파일 재생 · 시크'.
+> 파일 재생·시크를 고치기 전에 읽는 참고서다 — 지금 코드(`VideoFileReader.cs` · `MainWindow.File.cs` · `MainWindow.Playback.cs`) 기준. 꼭 지킬 규칙의 요약은 CLAUDE.md '도메인 지식 — 파일 재생 · 시크'.
 > 2026-12-08 줄였다(고친 버그의 경과는 git 기록 `75780b9` 의 글에 있다). 날짜가 붙은 실측은 그때 PC 것이다 — 2026-11-17 전은 노트북, 그 뒤는 데스크탑.
 
 ## VFR 판정 · 시크 전략
+
+이 절의 일(열기 · 메타데이터를 믿을지 · 시크가 가는 법 · 프레임의 영상 시각 · 재생 중 VFR 알아보기)은 **`VideoFileReader.cs` 한곳**에 있다(2026-12-13 재생 루프와 파일 열기에서 꺼냈다 — WPF 를 모른다).
+아래의 `_vfr` · `_seekByGrab` · `_seekRefineTargetMs` · `_lastPosMs` · `_lastSeekTargetMs` 는 그 클래스의 필드다. 재생 루프는 `_captureLock` 안에서 `Seek(ms)` · `Read(frame, 멈출 조건)` 만 부르고
+돌려받은 `FrameRead`(끝 · 시각 · 따라가다 멈춤 · VFR 로 드러남 · 다시 시크할 목표)로 움직인다. 루프·UI 에 남은 것: 시크 요청을 꺼내는 순서(`ApplyPendingSeek` — `_stepping` 을 세운 뒤 꺼낸다, 아래 '멈춘 채 시크'),
+길이와 슬라이더(`_durationMs` — `AnalyzeAsync` · `OnVfrDetectedAsync`), 다시 시크할 때의 한 장 보기·다시 보기 되걸기.
+- **확인**: `TrackerCheck selftest` ⑮(`ReaderCheck.cs` — 영상·GPU 없이 몇 초): 기준은 OpenCV 로 처음부터 그냥 읽은 프레임별 시각·화소 MD5 이고, 읽는 쪽이 시크로 준 프레임이 **그 시각에 처음부터 읽어 갔으면 나왔을 프레임과 화소까지 같은지** 본다 —
+  그 자리에서 만든 고정 간격 영상(프레임 시크 · 끝 너머 시크 · 끝 뒤 처음으로)과 아래 세 종류 표본 · 프레임 없는 파일. 손으로 볼 땐 `TrackerCheck readseek <영상> [초 ...]`.
+  결함을 넣어 실패하는 것도 봤다(메타데이터를 못 믿는 파일에 프레임 시크 → 넷 실패 · 위치를 번호 시각으로 → 하나 실패). AV1 하드웨어 디코딩과 루프 쪽 순서는 ⑮ 가 보지 않는다(UI 테스트)
+- 실험 도구(`tracks` · `frame`)는 `VideoFileReader.Open(path, hardware: false)` 로 연다 — 프레임 시각은 앱과 같은 코드로, 디코딩은 늘 소프트웨어로(GPU·드라이버와 상관없이 같은 화소)
 
 화면 녹화 webm/mp4 는 **VFR(가변 프레임레이트)** 이고 메타데이터가 거짓이다. 본 것은 세 종류다(합성 표본은 `tests/ui/media/` — `Test-VfrPlayback` 이 쓴다):
 - **길이는 있지만 fps 가 타임베이스 값**: `FPS=1000` 이고 `FRAME_COUNT` 도 실제 장수가 아니며 `Set(POS_MSEC)` 가 `false` 를 돌려준다. 표본 `vfr_fps1000_dur.webm`(FPS=1000·FRAME_COUNT=24007, 실제 550장, 6~12초 정지 구간)
@@ -12,15 +21,15 @@
 - **평균 fps·프레임 수는 정상인데 간격이 일정하지 않음**(휴대폰·NVR 녹화, 정지 구간이 드문 화면 녹화): 번호로 센 시각이 실제와 몇 초씩 어긋난다. 표본 `vfr_cfrmeta.mp4`(FPS 23·552장 — 12초 프레임을 8.35초로, 최대 3.65초)
 
 판정과 시크:
-1. `metaReliable = fps > 0 && fps <= 240 && !NaN && frameCount > 0` 이면 CFR 로 보고 곧바로 재생한다
+1. `MetaReliable = fps > 0 && fps <= 240 && !NaN && frameCount > 0` 이면 CFR 로 보고 곧바로 재생한다
 2. 아니면 위치는 `PosMsec`(`_vfr`) · 시크는 grab 으로만(**`_seekByGrab`**) 하며 바로 재생하고, 길이는 백그라운드(`AnalyzeAsync`)에서 구한다(그동안 상태바 `분석 중(재생 가능)` · 슬라이더 꺼짐).
    `ProbeSeekConsistent()`(~0.1초 — 중간 프레임으로 시크해 실제/예상 시각을 견준다. `frameCount ≤ 0` 이면 시크 없이 false)가 통과하면 메타데이터의 길이를,
    아니면 `ScanFrames()` 의 전체 grab 스캔(수 초~15초 — **반드시 백그라운드에서**, `_loadGeneration` 이 바뀌면 중간에 멈춘다)을 쓴다.
    **탐침은 길이를 구하는 법만 정한다** — 통과해도 시크는 grab 이다(키프레임이 목표 바로 앞이면 탐침 한 번은 우연히 맞는다)
-3. 시크(`ApplyPendingSeek`)는 CFR 만 `Set(PosFrames)` 로 한다(`PosMsec` 시크는 못 믿는다). **`_seekByGrab` 파일엔 `Set(PosFrames)` 를 절대 쓰지 않는다**(길이 없음이든 fps 가 0·NaN·240 초과든, 탐침 결과와 상관없이) —
-   앞으로는 `_seekRefineTargetMs` 를 세워 지금 위치부터 목표 시각까지 `Grab()` 으로 따라잡고 마지막만 `Retrieve()`, 뒤로는 파일을 다시 열어(`_filePath`) 처음부터 따라간다(느리지만 정확)
-   - 되감을지는 캡처의 `PosMsec` 가 아니라 루프가 기억한 `_lastPosMs` 로 정한다(EOF 뒤엔 `PosMsec` 를 못 믿어 '끝난 뒤 재생 → 처음부터'가 안 된다)
-   - grab 은 새 시크가 오면 멈추고 새 목표로 가며(슬라이더를 끄는 동안 옛 목표까지 다 가지 않게), 정지·종료(`ct`)에도 멈춘다(안 그러면 `StopPlaybackAsync` 가 긴 grab 을 기다린다)
+3. 시크(`VideoFileReader.Seek`)는 CFR 만 `Set(PosFrames)` 로 한다(`PosMsec` 시크는 못 믿는다). **`_seekByGrab` 파일엔 `Set(PosFrames)` 를 절대 쓰지 않는다**(길이 없음이든 fps 가 0·NaN·240 초과든, 탐침 결과와 상관없이) —
+   앞으로는 `_seekRefineTargetMs` 를 세워 지금 위치부터 목표 시각까지 `Grab()` 으로 따라잡고 마지막만 `Retrieve()`, 뒤로는 파일을 다시 열어(`Path`) 처음부터 따라간다(느리지만 정확)
+   - 되감을지는 캡처의 `PosMsec` 가 아니라 읽는 쪽이 기억한 `_lastPosMs` 로 정한다(EOF 뒤엔 `PosMsec` 를 못 믿어 '끝난 뒤 재생 → 처음부터'가 안 된다)
+   - grab 은 새 시크가 오면 멈추고(`Read` 에 넘긴 멈출 조건 → `FrameRead.Superseded`) 새 목표로 가며(슬라이더를 끄는 동안 옛 목표까지 다 가지 않게), 정지·종료(`ct`)에도 멈춘다(안 그러면 `StopPlaybackAsync` 가 긴 grab 을 기다린다)
    - grab 을 **횟수로 자르지 않는다**(60fps 55분 넘는 파일의 처음부터 따라가기가 중간에 선다) — 시각이 1000번 이어서 늘지 않을 때만 멈춘다(타임스탬프 없는 스트림)
    - 다시 열지 못하면 지금 캡처로 계속한다(예외가 루프 밖으로 나가면 재생이 죽는다)
 4. **CFR 판정 파일도 위치는 프레임의 PTS 다**: 프레임마다 `PosMsec` 를 읽어 앞 프레임보다 늘었으면 그것을, 아니면 번호로 센 시각(`번호 / fps`)을 쓴다 — 번호 시각으로 되돌리지 말 것.
@@ -28,8 +37,8 @@
    - 고정 간격 파일은 둘이 같다(2026-11-28 데스크탑: test1~6 · 사고 영상 6개 · 재방문 합성 모두 프레임마다 어긋남 0 ms, 그중 10개에 프레임 시크 28번씩도 시크 직후 0 ms) — 이 파일들의 동작은 번호 시각 때와 같다
    - PTS 가 번호 시각과 `max(100 ms, 2.5프레임)` 넘게 **연속 3프레임**(시크 직후 첫 프레임은 한 번에) 어긋나면 VFR 로 보고 그 자리에서 2·3 의 경로로 넘긴다: 위치 PTS(`_vfr`) · 시크 grab(`_seekByGrab`) ·
      길이는 grab 스캔으로 다시(`OnVfrDetectedAsync` — 재는 동안 `분석 중(재생 가능)`, 슬라이더는 옛 길이로 쓸 수 있다). 표본은 재생 0.43초(13번째 프레임)에 알아본다
-   - 알아본 것이 시크 직후면 선 곳이 목표가 아니므로 그 프레임을 버리고 같은 목표로 grab 시크를 다시 건다(`_lastSeekTargetMs` — 한 장 보기·다시 보기가 실려 있었으면 그것도 다시)
-   - 확인: `Test-VfrPlayback` 세 번째 파일(프레임마다 새긴 시각 막대 부호를 화면에서 읽어 슬라이더와 견준다)
+   - 알아본 것이 시크 직후면 선 곳이 목표가 아니므로 그 프레임을 버리고 같은 목표로 grab 시크를 다시 건다(`FrameRead.ReseekMs` — 루프가 `_pendingSeekMs` 에 되걸고, 한 장 보기·다시 보기가 실려 있었으면 그것도 다시)
+   - 확인: `Test-VfrPlayback` 세 번째 파일(프레임마다 새긴 시각 막대 부호를 화면에서 읽어 슬라이더와 견준다) · 셀프 테스트 ⑮ 12·13
 
 **OpenCV(FFmpeg 백엔드)의 프레임 시크**는 넘긴 번호를 자기 fps 로 시각에 바꿔 그 앞 키프레임으로 간 뒤, **키프레임 시각을 그 fps 의 프레임 번호로 놓고 실제 프레임 한 장마다 1씩 세며** 따라간다.
 그래서 fps 가 실제 속도가 아닌 파일엔 어느 단위로 번호를 넘겨도 목표 시각에 서지 않는다. fps=1000 표본(2026-10-31 노트북): 실측 평균 fps 로 번호를 만들면 정지 구간 뒤 목표를 지나치고
@@ -39,7 +48,7 @@
 ## 시크는 UI 스레드에서 하지 않는다
 
 `Set(PosFrames)` 1회가 100~200 ms 다(2026-09-11 노트북 · 720p mp4 — 슬라이더 값 변경 1회당 UI 멈춤 117 ms(최대 210) → 지금 2~3 ms). UI(`SeekToMs`)는 `_pendingSeekMs` 에 값만 쓰고
-재생 루프가 다음 `Read` 직전에 최신 요청 1건만 적용한다(`ApplyPendingSeek`). 시크 대기 중엔 루프가 슬라이더·시간 표시를 되돌리지 않는다.
+재생 루프가 다음 `Read` 직전에 최신 요청 1건만 꺼내 건다(`ApplyPendingSeek` → `VideoFileReader.Seek`). 시크 대기 중엔 루프가 슬라이더·시간 표시를 되돌리지 않는다.
 슬라이더 값을 코드에서 바꿀 땐 `_isPlaybackUpdatingSlider` 로 감싼다(안 그러면 `ValueChanged` 가 시크를 요청한다).
 
 ## 재생 시계
@@ -124,7 +133,7 @@
 메타데이터는 멀쩡하고(CFR · 재생 시계 정상) OpenCvSharp 4.13 의 소프트웨어(libaom) 디코딩이 24.8 / 29.7 ms 라 0.50~0.65 / 0.40~0.45배속이었다
 (그때 모델 8클래스 640×384 · DirectML. 같은 60fps 인 H.264 test6 은 1.00배속. 디코딩 스레드 수 `OPENCV_FFMPEG_THREADS` 1~32 는 기본값이 이미 최선 근처 — 25~28 ms).
 
-- **지금**(OpenCvSharp5 5.1 — docs/runtime.md 'OpenCvSharp 판'): 파일은 `OpenFileCapture` 로만 연다(열기 · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기). 코덱이 AV1(FourCC `AV01`)이면
+- **지금**(OpenCvSharp5 5.1 — docs/runtime.md 'OpenCvSharp 판'): 파일은 `VideoFileReader.OpenCapture` 로만 연다(열기 · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기). 코덱이 AV1(FourCC `AV01`)이면
   `HwAcceleration = Any` 로 다시 연다(D3D11) — 디코딩 5.0~5.8 ms. 소프트웨어와 견줘 프레임별 PTS·프레임 시크가 선 위치·grab 으로 센 프레임 수가 **같고**(두 파일 1,200프레임 + 시크 다섯 곳),
   화소는 평균 1단계쯤 다르다(채널 값의 약 70% 가 ±1 안팎, 최대 30~69 — 색 변환 경로 차이로 보인다).
   GPU 가 AV1 을 못 풀면 OpenCV 가 가속 없이 열고(`HwAcceleration` 이 0) 그땐 처음 연 소프트웨어 캡처를 그대로 쓴다(5.1 의 소프트웨어는 16.8~23.1 ms)

@@ -131,7 +131,6 @@ namespace DetectView
         {
             _mode = SourceMode.Screen;
             _durationMs = 0;
-            _vfr = false;
             _smoothedFps = 0;
             _latestDets = null;
             _hudProblem = null;

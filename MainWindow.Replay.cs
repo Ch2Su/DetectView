@@ -20,7 +20,7 @@ namespace DetectView
         private const double ReplayLeadMs = 2000;   // 멈추기 시작하기 이만큼 전부터
         private const double ReplayTailMs = 2000;   // 선언 이만큼 뒤까지
 
-        // UI → 재생 루프: 다음에 꺼낼 시크에 실린 다시 보기 구간 (참조 교체 — 루프가 ApplyPendingSeek 로 시크를 꺼낼 때 같이 꺼낸다)
+        // UI → 재생 루프: 다음에 꺼낼 시크에 실린 다시 보기 구간 (참조 교체 — 루프가 ApplyPendingSeek 로 시크를 꺼낼 때 같이 꺼낸다 — 읽는 쪽이 다시 시크하라 하면 루프가 되건다)
         private ReplayRange? _replayPending;
         private bool _replayActive;          // [UI] 다시 보기 중 (끝나거나 다른 곳으로 옮기면 내린다 — 루프가 알린다)
         private string? _replayNote;         // [UI] 상태바에 띄운 다시 보기 문구 — 그대로일 때만 걷는다
@@ -65,7 +65,7 @@ namespace DetectView
         // [UI] 그 후보의 장면으로 옮기고 재생한다. 멈추기 시작한 때 = 선언 시각 − 선언 때까지 멈춘 시간(ZoneEvent.DwellMs)
         private bool StartReplay(ZoneEvent ev)
         {
-            if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _capture == null || _sahiBusy) return false;
+            if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _file == null || _sahiBusy) return false;
             double start = Math.Max(0, ev.Ms - ev.DwellMs - ReplayLeadMs);
             double end = ev.Ms + ReplayTailMs;
             if (_durationMs > 0) end = Math.Min(end, _durationMs);

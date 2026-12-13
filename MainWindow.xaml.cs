@@ -151,8 +151,8 @@ namespace DetectView
         // ---------- 재생/일시정지 버튼 ----------
         private void Btn_PlayPause_Click(object sender, RoutedEventArgs e)
         {
-            // 화면 HUD 모드는 VideoCapture 가 없으므로 별도로 허용
-            if (_capture == null && _mode != SourceMode.Screen) return;
+            // 화면 HUD 모드는 캡처(카메라)·파일이 없으므로 별도로 허용
+            if (_capture == null && _file == null && _mode != SourceMode.Screen) return;
 
             if (_isPlaying)
             {

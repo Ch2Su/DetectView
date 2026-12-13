@@ -25,6 +25,7 @@
     <Compile Include="..\..\CameraPoseWatch.cs" />
     <Compile Include="..\..\ViewSession.cs" />
     <Compile Include="..\..\AnalysisPipeline.cs" />
+    <Compile Include="..\..\VideoFileReader.cs" />
     <Compile Include="..\..\YoloLetterbox.cs" />
     <Compile Include="..\..\VlmAnnotator.cs" />
     <Compile Include="..\..\VlmCrop.cs" />

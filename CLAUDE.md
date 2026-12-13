@@ -137,10 +137,12 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — 파일 재생 · 시크
 
 자세한 설명·실측은 [docs/playback.md](docs/playback.md) — 이 영역을 고치기 전에 읽는다. 꼭 지킬 것:
-- 화면 녹화 webm/mp4 는 **VFR 이고 메타데이터가 거짓**이다(fps=1000·`FRAME_COUNT` 음수 쓰레기값 등). `metaReliable` → `ProbeSeekConsistent` → 백그라운드 `ScanFrames`(`_loadGeneration` 으로 무효화) 순으로 판정한다
+- 화면 녹화 webm/mp4 는 **VFR 이고 메타데이터가 거짓**이다(fps=1000·`FRAME_COUNT` 음수 쓰레기값 등). `MetaReliable` → `ProbeSeekConsistent` → 백그라운드 `ScanFrames`(`_loadGeneration` 으로 무효화) 순으로 판정한다
+- **파일 읽기(열기 · 메타데이터 판정 · 시크가 가는 법 · 프레임 시각 · 재생 중 VFR 알아보기)는 `VideoFileReader.cs` 한곳**(2026-12-13 재생 루프·파일 열기에서 꺼냄 — WPF 없음).
+  TrackerCheck 의 `tracks` 와 셀프 테스트 ⑮ 가 같은 클래스를 쓴다 — 고치면 ⑮ 를 돌린다. 시크 **요청을 꺼내는 순서**(`_pendingSeekMs` · `_stepping`)와 길이·슬라이더(`_durationMs`)는 루프·UI 에 남아 있다
 - 메타데이터를 못 믿는 파일(`_seekByGrab`)엔 **`Set(PosFrames)` 를 절대 쓰지 않는다**(길이 없는 파일은 스트림이 망가져 곧바로 EOF 로 보인다) — grab 정밀화로만 앞으로 가고 뒤로는 파일을 다시 연다.
   CFR 만 `PosFrames` 로 시크한다(`PosMsec` 은 못 믿는다)
-- **시크는 UI 스레드에서 하지 않는다** — UI 는 `_pendingSeekMs` 만 쓰고 재생 루프가 다음 `Read` 직전에 `ApplyPendingSeek`. 슬라이더 값을 코드로 바꿀 땐 `_isPlaybackUpdatingSlider` 로 감싼다
+- **시크는 UI 스레드에서 하지 않는다** — UI 는 `_pendingSeekMs` 만 쓰고 재생 루프가 다음 `Read` 직전에 `ApplyPendingSeek`(→ `VideoFileReader.Seek`). 슬라이더 값을 코드로 바꿀 땐 `_isPlaybackUpdatingSlider` 로 감싼다
 - 재생 속도는 **재생 시계**(`WaitUntilDueAsync` — 각 프레임을 그 영상 시각에 보인다)로 맞춘다. 프레임마다 '1/fps − 처리 시간'만큼 기다리기로 되돌리지 말 것(0.82·0.41배속이 났었다).
   루프는 프레임을 건너뛰지 않는다 — 처리가 늦으면 그만큼 느리게 돈다
 - **재생 루프는 EOF·카메라 유실에서 절대 `break` 하지 않는다**(`continue` 로 `_playSignal` 에 파킹). EOF 뒤 재생은 처음부터(`_atEof`)
@@ -152,7 +154,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   단 **멈춘 채 옮긴 한 장**(한 장 보기)은 건너뛰지 않고 그 위치의 프레임을 박스 없이 보인다(`_lastFrame` 도 바꾼다 — 상태바에 위치·사유, 검출 수 칸 '검출 실패').
   그 한 장도 검출한 프레임과 **같은 길**(시크 뒤 정리·화면 식별·뷰/구역/유고 표시)로 내보내고 추적기·감지기에만 넣지 않는다(`detectFailWhy` — 그림만 따로 보내면 뷰·구역·유고 표시와 구역 편집이 옮기기 전 화면 것으로 남는다)
 - 디코딩 버퍼는 `_lastFrame` 과 맞바꿔 재사용한다(매 프레임 `Clone()` 금지), `BitmapSource.Create` 는 `IntPtr` 오버로드
-- 파일은 **`OpenFileCapture` 로만** 연다(열기 · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기): AV1 이면 하드웨어 디코딩(D3D11), 다른 코덱은 소프트웨어 그대로다.
+- 파일은 **`VideoFileReader.OpenCapture` 로만** 연다(열기 `VideoFileReader.Open` · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기): AV1 이면 하드웨어 디코딩(D3D11), 다른 코덱은 소프트웨어 그대로다.
   다른 코덱까지 하드웨어로 넓히지 말 것(작은 H.264 는 하드웨어가 오히려 느리고 화소가 평균 1단계쯤 달라져 검출을 지난 실측과 견줄 수 없게 된다).
   어댑터를 고르는 `HwDevice` 는 `VideoAccelerationType.D3D11` 과만 쓴다(`Any` 와 주면 안 열린다 — docs/playback.md 'AV1')
 
@@ -348,7 +350,7 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
 
 ## 테스트
 
-`tests/ui/` — 실제 앱을 띄워 UI Automation 으로 조작하는 회귀 테스트. 단위 테스트는 없다(추적기·구역·유고·뷰 식별 로직과 그것들을 잇는 분석 단계는 `experiments/TrackerCheck selftest`).
+`tests/ui/` — 실제 앱을 띄워 UI Automation 으로 조작하는 회귀 테스트. 단위 테스트는 없다(추적기·구역·유고·뷰 식별 로직, 그것들을 잇는 분석 단계, 파일 읽기·시크는 `experiments/TrackerCheck selftest`).
 테스트 파일마다 무엇을 보는지 · 최근 통과 기록 · 함정 · 테스트가 확인하지 않는 것은 [docs/testing.md](docs/testing.md) — 테스트를 고치거나 결과를 견줄 땐 거기를 본다.
 
 ```bash
@@ -376,8 +378,8 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-13 데스크탑, 10클래스 1280×736 · 분석 단계를 `AnalysisPipeline` 으로 꺼낸 판(`a716498`) — 배포본 `Run-All` 331 모두 통과 ·
-  Debug `Run-All` 414 모두 통과(둘 다 다시 돌린 것 없음) · `TrackerCheck selftest` 모두 통과(162)
+- 마지막 전체 통과: 2026-12-13 데스크탑, 10클래스 1280×736 · 파일 읽기를 `VideoFileReader` 로 꺼낸 판 — Debug `Run-All` 414 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(178). 배포본은 그 앞 판(`a716498`) — `Run-All` 331 모두 통과
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

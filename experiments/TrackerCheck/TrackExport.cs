@@ -7,7 +7,7 @@ using Tracker = DetectView.Tracker;   // OpenCvSharp.Tracker 와 겹친다
 
 // tracks: 영상 하나를 앱의 파일 재생 루프와 같은 분석 단계(AnalysisPipeline — 검출 → 같은 자리 중복 제거 → 화면 전환 감지 · 뷰 지켜보기 → 추적기)로 돌려 프레임마다 추적된 박스를 JSONL 로 남긴다.
 // experiments/PixelRule/track_tokens.py 가 이것을 차마다 궤적 토큰으로 바꾼다 — 돌발 영상(라벨링 도구가 받는 30초 클립)이 쌓이면 '돌발인가'를 좌표로 배우게 하려는 준비다.
-// 앱과 다른 점: 구역이 없어 구역 이벤트 · 유고 규칙은 아무것도 내지 않는다(임의의 카메라엔 구역이 없다 — 있으면 파이썬 쪽이 <영상>.roi.json 을 읽는다), 영상은 OpenCV 기본 디코더로 연다(AV1 하드웨어 디코딩 없음),
+// 앱과 다른 점: 구역이 없어 구역 이벤트 · 유고 규칙은 아무것도 내지 않는다(임의의 카메라엔 구역이 없다 — 있으면 파이썬 쪽이 <영상>.roi.json 을 읽는다), 영상은 앱과 같은 VideoFileReader 로 읽되(프레임 시각이 같다) 늘 소프트웨어로 푼다(AV1 하드웨어 디코딩 없음 — GPU·드라이버와 상관없이 같은 화소),
 // 뷰 등록부는 빈 채로 시작한다(구역 파일의 뷰를 읽지 않는다 — 여기서 쓰는 것은 '언제 추적기에 넣지 않고 언제 비우는가'뿐).
 //   첫 줄:   {"video":"test4.mp4","fw":1280,"fh":720,"fps":30,"from_ms":0,"to_ms":null,"model":"…"}
 //   프레임:  {"f":0,"ms":0,"seg":0,"state":"ok","dets":[[id,"truck",0.91,x,y,w,h,1],…]}
@@ -31,9 +31,9 @@ internal static class TrackExport
         }
         double fromMs = Opt("From", 0), toMs = Opt("To", double.PositiveInfinity);
 
-        using var cap = new VideoCapture(paths[0]);
-        if (!cap.IsOpened()) throw new FileNotFoundException(paths[0]);
-        int fw = cap.FrameWidth, fh = cap.FrameHeight;
+        using var reader = VideoFileReader.Open(paths[0], hardware: false) ?? throw new FileNotFoundException(paths[0]);
+        int fw = (int)reader.FrameWidth, fh = (int)reader.FrameHeight;
+        Func<bool> never = () => false;
         using var yolo = openModel();
         var meta = yolo.OnnxModel?.CustomMetaData;
 
@@ -55,12 +55,14 @@ internal static class TrackExport
 
         using (var w = new StreamWriter(paths[1], false, new UTF8Encoding(false)) { NewLine = "\n" })
         {
-            w.WriteLine(string.Create(inv, $"{{\"video\":{Json(Path.GetFileName(paths[0]))},\"fw\":{fw},\"fh\":{fh},\"fps\":{cap.Fps:R},\"from_ms\":{fromMs:R}," +
+            w.WriteLine(string.Create(inv, $"{{\"video\":{Json(Path.GetFileName(paths[0]))},\"fw\":{fw},\"fh\":{fh},\"fps\":{reader.MetaFps:R},\"from_ms\":{fromMs:R}," +
                                            $"\"to_ms\":{(double.IsInfinity(toMs) ? "null" : toMs.ToString("R", inv))},\"model\":{Json($"{meta?.GetValueOrDefault("description")} · {meta?.GetValueOrDefault("date")}")}}}"));
             // 시작 위치까지는 디코딩만 한다(Set(PosFrames) 는 메타데이터를 못 믿는 파일에서 스트림을 망가뜨린다 — 루트 CLAUDE.md '파일 재생 · 시크')
-            for (; cap.Read(frame) && !frame.Empty(); n++)
+            for (; ; n++)
             {
-                double ms = cap.Get(VideoCaptureProperties.PosMsec);   // 앱 재생 루프와 같은 시각
+                var read = reader.Read(frame, never);
+                if (read.Ended) break;
+                double ms = read.PosMs;   // 앱 재생 루프와 같은 시각 (같은 코드)
                 if (ms < fromMs) continue;
                 if (ms > toMs) break;
 
@@ -106,15 +108,16 @@ internal static class TrackExport
             Console.WriteLine("사용법: frame <영상> <출력.png> <초>");
             return 2;
         }
-        using var cap = new VideoCapture(args[0]);
-        if (!cap.IsOpened()) throw new FileNotFoundException(args[0]);
+        using var reader = VideoFileReader.Open(args[0], hardware: false) ?? throw new FileNotFoundException(args[0]);
         using var frame = new Mat();
         using var kept = new Mat();
         double at = double.NaN;
-        // tracks 와 같은 시각(PosMsec)으로 센다 — 시크하지 않고 읽어 가며 찾는다
-        while (cap.Read(frame) && !frame.Empty())
+        // tracks 와 같은 시각으로 센다 — 시크하지 않고 읽어 가며 찾는다
+        while (true)
         {
-            at = cap.Get(VideoCaptureProperties.PosMsec);
+            var read = reader.Read(frame, () => false);
+            if (read.Ended) break;
+            at = read.PosMs;
             frame.CopyTo(kept);
             if (at >= sec * 1000) break;
         }

@@ -99,11 +99,7 @@ namespace DetectView
                 // 지연(latency) 최소화 — 항상 최신 프레임을 보도록 버퍼 최소화
                 try { cap.Set(VideoCaptureProperties.BufferSize, 1); } catch { }
 
-                double fps = cap.Get(VideoCaptureProperties.Fps);
-                _fps = (fps > 0 && !double.IsNaN(fps)) ? fps : 30.0;
                 _durationMs = 0;
-                _vfr = false;
-                _seekRefineTargetMs = -1;
                 _loadGeneration++;
 
                 _capture = cap;

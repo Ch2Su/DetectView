@@ -18,9 +18,9 @@
 |---|---|
 | `MainWindow.xaml` | 메인 창 배치 — 왼쪽 패널·영상 칸·재생 줄·이벤트 로그·상태바. `x:Name`·버튼 글자·툴팁은 UI 테스트가 찾는 것 (docs/ui-design.md) |
 | `MainWindow.xaml.cs` | 공용 상태(`_mode`, 재생 루프 제어)와 모드 공통 UI — 정지·재생/일시정지·슬라이더·`ApplyModeToUi`(버튼 상태·지금 소스 버튼·상태 점)·소스 정리(`TearDownSourceAsync`·`ResetToIdle`)·제목 표시줄 색·종료 |
-| `MainWindow.File.cs` | 파일 열기(`OpenFileCapture` — AV1 만 하드웨어 디코딩), VFR 메타데이터 분석(`AnalyzeAsync`/`ProbeSeekConsistent`/`ScanFrames`) |
+| `MainWindow.File.cs` | 파일 열기(`OpenVideoFile` — 읽기는 `VideoFileReader`), 길이 분석 결과를 슬라이더에(`AnalyzeAsync` · `OnVfrDetectedAsync`) |
 | `MainWindow.Camera.cs` | 카메라 열거(DirectShow)·시작 |
-| `MainWindow.Playback.cs` | 파일/카메라 공용 재생 루프(`PlaybackLoop`), 재생 시계(원본 속도), 시크(`SeekToMs`→`ApplyPendingSeek`), EOF·카메라 유실, 검출 연속 실패 시 멈춤. 보이는 프레임마다 분석 단계(`AnalysisPipeline.Step`)를 부르고 그 결과(박스·이벤트·배지·후보 수)를 화면에 보낸다 |
+| `MainWindow.Playback.cs` | 파일/카메라 공용 재생 루프(`PlaybackLoop`), 재생 시계(원본 속도), 시크 요청(`SeekToMs`→`ApplyPendingSeek`→`VideoFileReader.Seek`), EOF·카메라 유실, 검출 연속 실패 시 멈춤. 보이는 프레임마다 분석 단계(`AnalysisPipeline.Step`)를 부르고 그 결과(박스·이벤트·배지·후보 수)를 화면에 보낸다 |
 | `MainWindow.Sahi.cs` | SAHI 버튼·실행·결과 그리기 |
 | `Sahi.cs` † | SAHI 순수 알고리즘 (`TileOrigins`, 앱이 쓰는 `TouchesInnerEdge`·`MergeCutPieces`, 비교용 `MergeNms`·`MergeNmm`, IoU/IoS) |
 
@@ -60,6 +60,7 @@
 | `ViewIdentity.cs` † | 화면 식별 — `ViewMatcher`(ORB + RANSAC 호모그래피로 두 화면이 같은 카메라 자세인지)·`ViewRegistry`(아는 뷰를 알아보고 처음 보는 안정 화면은 새 뷰로 기억, 보조 기준 화면 `AddRecent`)·`ViewInfo`(번호 + 기준 화면 JPEG — 구역 파일에 들어감)·`OverlayMask`(화면 고정 글자 자리) |
 | `CameraPoseWatch.cs` † | 자세 지켜보기 — 뷰를 알아본 뒤 1초마다 ORB 로 카메라 자세를 보고, 천천히 하는 줌·팬이 뷰의 허용 범위를 벗어나면 Moved(멈춘 뒤 가로 960 SIFT 로 잰다) |
 | `ViewSession.cs` † | 파일 재생의 화면 식별 + 자세 지켜보기를 한곳에 — 언제 식별하고, 카메라가 움직였을 때 무엇을 배우고 버리는지. 재생 루프와 `TrackerCheck` 의 셀프 테스트 ⑬·`posewatch` 가 같은 것을 쓴다 |
+| `VideoFileReader.cs` † | 영상 파일 하나를 읽는다(2026-12-13 재생 루프·파일 열기에서 꺼냄) — 열기(`Open` · `OpenCapture` — AV1 만 하드웨어 디코딩) · 메타데이터를 믿을지(`MetaReliable`) · 시크(`Seek` — CFR 은 프레임 시크, 못 믿는 파일은 grab 따라가기 · 뒤로는 다시 열기) · 프레임과 그 영상 시각(`Read` → `FrameRead` — PTS, 재생 중 VFR 알아보기) · 길이 분석(`ProbeSeekConsistent` · `ScanFrames`). 락 없음(앱은 `_captureLock` 안에서 부른다). 재생 루프와 `TrackerCheck` 의 `tracks` · `frame` · 셀프 테스트 ⑮ 가 같은 것을 쓴다 |
 | `AnalysisPipeline.cs` † | 검출 뒤의 분석 단계를 한곳에(2026-12-13 재생 루프에서 꺼냄) — 화면 전환 감지 → 화면 식별·자세 지켜보기(`ViewSession`) → 추적기 → 구역 이벤트 → 유고 규칙. 언제 비우고(시크 · 구역 변경 · 화면 전환), 언제 추적기에 안 넣고(움직이는 중 · 검은 끊김 · 검출 실패한 한 장), 어느 구역으로 판정하는지(지금 뷰의 것), 다시 보는 동안 무엇을 로그에서 빼는지(`AnalysisInput.Quiet`). 프레임 하나에 `Step` 한 번 → `AnalysisStep`(박스 · 이벤트 · 배지 · 후보 수). 재생 루프와 `TrackerCheck` 의 `tracks` · 셀프 테스트 ⑭ 가 같은 것을 쓴다. 배지 종류 `SceneBadgeKind` 도 여기 |
 | `ZoneEvents.cs` † | 구역 진입·나감 이벤트(`ZoneEventDetector`) — 추적기를 거친 박스의 발 위치가 구역 안인지로 본다. 이벤트 `ZoneEvent`(유고 후보의 상자 `Box` — 프레임 0~1 `NormBox`, 사용자 표시 `UserMark` 도 같은 꼴) |
 | `IncidentRules.cs` † | 유고 규칙(`IncidentDetector`) — 차로에 멈춘 차량이 정지로 5초 이어지면 유고 후보. 이벤트는 `ZoneEvent`(Incident·IncidentEnd) |
