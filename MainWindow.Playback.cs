@@ -75,6 +75,11 @@ namespace DetectView
                 _capture = null;
                 _file?.Dispose();
                 _file = null;
+                // 그 파일로 가려던 시크 요청(다시 보기 구간 포함)도 같이 버린다 — 예전엔 파일을 열 때(OpenVideoFile)만 비워서
+                // 시크 직후 카메라·HUD 로 바꾸면 꺼낼 루프가 없는 요청이 다음 파일을 열 때까지 남았다(읽는 곳이 모두 파일 모드를 봐서 해는 없었다).
+                // 꺼내는 쪽(ApplyPendingSeek)과 같은 _captureLock 안이라, 내린 파일에 시크를 거는 틈도 없다
+                Interlocked.Exchange(ref _pendingSeekMs, double.NaN);
+                Volatile.Write(ref _replayPending, null);
             }
             lock (_lastFrameLock)
             {
@@ -113,7 +118,7 @@ namespace DetectView
         // (예전엔 1초 뒤 그냥 넘어가 옛 프레임을 분석했고, 늦게 나온 프레임과 SAHI 결과가 서로 덮었다)
         // 시크 대기도 본다: 재생 중이던 루프는 남은 한 장 보기 요청을 지운 뒤(루프 맨 위) 시크를 꺼낼 때에야 _stepping 을 세워서,
         // 그 사이에 보면 요청도 처리 중도 없는 것으로 보였다. ApplyPendingSeek 는 _stepping 을 세운 뒤 시크를 꺼내므로 SeekPending 을 먼저 읽는다.
-        // 파일일 때만 본다 — 시크 직후 카메라로 바꾸면 꺼낼 루프가 없는 시크 요청이 남는다(파일을 열 때만 비운다).
+        // 파일일 때만 본다 — 시크 요청은 소스를 내릴 때(DisposeCapture) 비우지만, 혹시 남아도 꺼낼 루프가 없는 카메라·HUD 에서 기다리지 않게.
         // 재생 중 '들고 있기' 문을 지난 프레임도 _stepping 으로 기다린다 — 안 그러면 그 프레임이 SAHI 결과 뒤에 나가 결과를 덮었다(2026-12-12)
         private async Task<bool> WaitForStepFrameAsync(int gen, int timeoutMs)
         {

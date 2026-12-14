@@ -88,7 +88,8 @@
   재생 중 프레임은 위 '들고 있기' 문에서 세운다 — 시크가 없어도 SAHI 는 이미 화면에 나가기로 정해진 프레임이 나올 때까지 기다린다
 - `_stepRequest`(아직 꺼내지 않은 요청)
 - `SeekPending`(파일만) — 재생 중이던 루프는 남은 한 장 보기 요청을 맨 위에서 지운 뒤 시크를 꺼낼 때에야 `_stepping` 을 세워서 그 몇 µs 틈엔 요청도 처리 중도 없다.
-  `ApplyPendingSeek` 이 `_stepping` 을 세운 뒤 시크를 꺼내므로 기다리는 쪽은 `SeekPending` 을 먼저 읽는다. 파일만 보는 건 `_pendingSeekMs` 를 파일을 열 때만 비워서다(시크 직후 카메라로 바꾸면 남아 카메라 SAHI 가 10초 기다리다 실패한다)
+  `ApplyPendingSeek` 이 `_stepping` 을 세운 뒤 시크를 꺼내므로 기다리는 쪽은 `SeekPending` 을 먼저 읽는다. 파일만 보는 건 예전에 `_pendingSeekMs` 를 파일을 열 때만 비워서였다(시크 직후 카메라로 바꾸면 남아 카메라 SAHI 가 10초 기다리다 실패했다).
+  지금은 소스를 내릴 때(`DisposeCapture` — 파일을 놓는 `_captureLock` 안) 시크 요청과 다시 보기 구간(`_replayPending`)도 비우고(2026-12-14), 파일만 보는 조건은 안전망으로 남겼다
 
 10초 안에 안 끝나면 분석하지 않고 `시크한 위치를 아직 읽는 중 — 잠시 뒤 다시 누르세요` 를 띄운다. SAHI 동안엔 재생·SAHI 버튼과 **슬라이더도** 끈다(`_sahiBusy` 를 `ApplyModeToUi` 가 본다 — 분석 중 시크한 한 장을 옛 프레임의 결과가 덮지 않게).
 완료 문구 끝의 프레임 위치(`정밀 분석 완료: N개 (mm:ss.f)` — 파일만, `_lastFramePosMs` 를 `_lastFrame` 과 같이 바꾼다)로 UI 테스트가 시크한 위치를 분석했는지 본다.
