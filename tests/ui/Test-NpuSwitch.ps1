@@ -8,6 +8,7 @@
 #      재생 중 다시 TensorRT(캐시 — '엔진 만드는 중'이 없어야 한다)
 #   3) 실패 경로: 짝 모델 없음 · 다른 모델의 짝 · FP32 를 짝 이름으로 — NPU·TensorRT 각각. 항목이 막히고 사유가 툴팁에, GPU 에 머문다.
 #      exe 폴더를 하드 링크로 본뜬 옆 폴더(<exe 폴더>.npu-test)에서 파일을 바꾼다 — 원래 폴더(배포 폴더 포함)는 건드리지 않는다
+#   3b) 켤 때 확인한 뒤 짝을 바꾸고 고르면 다시 확인해 막는다 (2026-12-14 — 고를 땐 시작 때의 확인을 다시 쓰되 두 파일의 크기·수정 시각이 바뀌면 다시 확인, TensorRT 로 본다)
 #   4) 준비하는 사이 다른 장치를 골랐는데 앞 준비가 실패 (2026-11-25 — Debug 빌드의 결함 주입 trt-prep-fail: TensorRT 준비가 2.5초 뒤 실패):
 #      GPU 로 물린 뒤엔 실패 문구가 뜨지 않고 선택이 GPU 그대로, 물리지 않은 준비의 실패는 그대로 알린다
 #   5) 기본 장치(2026-12-06): 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 TensorRT 로, --gpu 면 GPU 그대로 (다른 테스트는 모두 --gpu 로 띄운다 — Common.ps1 Start-DetectView)
@@ -587,6 +588,34 @@ try {
         $line = @($help -split "`n" | Where-Object { $_ -like "$($c.Device): *" -or $_ -like "$($c.Device) 를 쓸 수 없음*" -or $_ -like "*$($c.Device) 를 쓸 수 없음*" }) | Select-Object -Last 1
         Check "실패 경로: $($c.Name)" ((-not $enabled) -and $help -match $c.Expect -and $proc.MainWindowTitle -match '\(DirectML\)$') `
             "$($c.Device) 항목 열림=$enabled · 툴팁 줄='$(if ($line) { $line } else { ($help -split "`n")[-1] })'"
+        Stop-DetectView $proc; $proc = $null
+    }
+
+    # ---------- 3b) 켤 때 확인한 뒤 짝을 바꾸고 고른다 ----------
+    # 고를 땐 시작 때 확인한 결과를 다시 쓰고(다시 확인하면 켤 때 TensorRT 로 바뀌는 것이 0.4~0.6초 늦었다) 두 파일(best.onnx · 짝)의 크기·수정 시각이
+    # 바뀌었을 때만 다시 확인한다(PairStamp). 다시 확인하지 않으면 옛 확인(옛 짝의 MD5 = 캐시 키)으로 바뀐 파일을 TensorRT 에 넣는다 —
+    # 앱이 떠 있는 채 FP32 원본을 짝 이름으로 바꿔 넣고, 고르면 '짝이 아님'으로 막히는지 본다(도장을 안 보게 바꾸면 TensorRT 로 바뀌어 실패한다 — 결함 주입으로 확인)
+    if (-not $hasFp16) { Note '켤 때 확인한 뒤 짝을 바꿈' '건너뜀 — 원래 폴더에 FP16 짝이 없음' }
+    else {
+        Remove-Item $model -Force; Copy-Item (Join-Path $ExeDir 'best.onnx') $model
+        Remove-Item $fp16 -Force -ErrorAction SilentlyContinue; Copy-Item (Join-Path $ExeDir 'best.fp16.onnx') $fp16
+        $proc = Start-DetectView $mirror
+        $root = $proc.Root
+        $help = Wait-DeviceCheck $root
+        $trtLine = @($help -split "`n" | Where-Object { $_ -like '*TensorRT*' }) | Select-Object -First 1
+        if ($help -match 'TensorRT 를 쓸 수 없음') { Note '켤 때 확인한 뒤 짝을 바꿈' "건너뜀 — TensorRT 항목이 막혀 있음 ('$trtLine')" }
+        else {
+            Remove-Item $fp16 -Force; Copy-Item $model $fp16   # 시작 때 확인은 끝났다 — 크기·수정 시각이 다른 파일(FP32 원본)로
+            $picked = Select-Device $root 'TensorRT'
+            $failed = WaitFor { (Get-DeviceStatus $root) -eq '추론 장치 전환 실패 (툴팁)' } 15000
+            $after = (Need $root 'InferenceSelector').Current.HelpText
+            $line = @($after -split "`n" | Where-Object { $_ -like '*TensorRT 를 쓸 수 없음*' }) | Select-Object -Last 1
+            $proc.Refresh()
+            Check '켤 때 확인한 뒤 짝을 바꾸고 고르면 다시 확인해 막음 (FP32 를 짝 이름으로 — 상태바 실패 · 항목 사유 · GPU 그대로)' `
+                ($picked -and $failed -and $after -match 'TensorRT 를 쓸 수 없음: best\.fp16\.onnx 가 FP16 짝 모델이 아님' -and
+                 (Get-SelectedDevice $root) -eq 'GPU' -and $proc.MainWindowTitle -match '\(DirectML\)$') `
+                "고름=$picked · 상태바='$(Get-DeviceStatus $root)' · 툴팁 줄='$line' · 선택='$(Get-SelectedDevice $root)' · 제목='$($proc.MainWindowTitle)'"
+        }
         Stop-DetectView $proc; $proc = $null
     }
 

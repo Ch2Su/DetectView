@@ -42,7 +42,12 @@
 ### 준비 단계 (`PrepareNpuYoloAsync` · `PrepareTrtYoloAsync` — 길이 같다)
 
 1. **짝 확인**(`CheckNpuModel` · `CheckTrtModel`): 파일이 있고 · 짝 표시(NPU `npu_quant` · TensorRT `fp16_source_md5`)가 있고 · 적힌 원본 MD5(`npu_source_md5` · `fp16_source_md5`)가 지금 `best.onnx` 의 MD5 와 같은가.
-   메타데이터는 CPU·그래프 최적화 끔 세션으로만 읽는다. 안 맞으면 컴파일 전에 거부하고 항목을 닫는다 — 배포 폴더의 `best.onnx` 가 수시로 바뀌어, 옛 짝이 남으면 엉뚱한 모델이 돌기 때문이다
+   메타데이터는 CPU·그래프 최적화 끔 세션으로만 읽는다. 안 맞으면 컴파일 전에 거부하고 항목을 닫는다 — 배포 폴더의 `best.onnx` 가 수시로 바뀌어, 옛 짝이 남으면 엉뚱한 모델이 돌기 때문이다.
+   **고를 땐 켤 때 확인한 결과를 다시 쓴다** — 확인할 때 찍은 두 파일(`best.onnx` · 짝)의 크기·수정 시각(`PairStamp`)이 그대로일 때만이고, 바뀌었으면(그사이 `Make-*.ps1` · 보관 모델 복사) 처음부터 다시 확인한다.
+   도장은 확인을 시작하기 전에 찍는다(확인하는 사이 바뀌면 다음에 어긋나 다시 확인). 도장을 보지 않고 옛 확인을 쓰면 캐시 키(옛 짝의 MD5)가 새 파일과 어긋나 옛 컴파일·엔진 결과를 새 모델에 쓸 수 있다
+   (`Test-NpuSwitch` 3b — 앱이 뜬 채 짝을 FP32 원본으로 바꾸고 TensorRT 를 고르면 막힌다). 켤 때 확인은 `best.onnx` 의 MD5 를 두 짝이 나눠 쓴다(예전엔 짝마다 따로 쟀다).
+   데스크탑 실측(2026-12-14, 다섯 번): 켤 때 확인 NPU 짝 0.48~0.70초 · TensorRT 짝 0.47~0.56초(그 가운데 `best.onnx` 78 MB MD5 0.19~0.27초 · FP16 짝 메타데이터 읽기 0.14~0.24초 · FP16 짝 MD5 0.10초).
+   켤 때 TensorRT 로 바꾸는 길이 늘 준비를 지나는데 예전엔 거기서 TensorRT 짝을 다시 확인해(0.43~0.57초) 그만큼 늦게 바뀌었다 — 고친 판(Debug)을 다섯 번 켜 보면 TensorRT 로 바뀌기까지 5.2~6.2초(셋은 5.2초), 계측을 넣은 옛 판은 6.3~8.6초(실행마다 흔들리는 값이다)
 2. **EP 준비·등록**(`EnsureProviderReadyAsync`): **그 EP 만** `EnsureReadyAsync`(필요할 때만 내려받는다) → `TryRegister` → EP 장치 찾기. 카탈로그 전체 `EnsureAndRegisterCertifiedAsync` 는 쓰지 않는다(다른 EP 까지 내려받느라 노트북에서 8분).
    EP 의 WinRT 객체는 `Task.Run` 안에서만 쓰고 평범한 값(`NpuPrep` · `TrtPrep`)만 UI 로 돌려준다. 이미 받은 EP 도 새 프로세스에선 NotReady 라 프로세스의 첫 전환은 여기를 지난다
    (진행률 `Progress` 를 UI 스레드에서 만드는 까닭 · 기다린 뒤 `Task.Yield` 하는 까닭은 코드 주석)

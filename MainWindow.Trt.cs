@@ -27,7 +27,7 @@ namespace DetectView
         private const string TrtEpName = "NvTensorRTRTXExecutionProvider";
 
         /// <summary>FP16 짝 확인 결과. Ok 면 ModelMd5(캐시 키)가 차 있다</summary>
-        private sealed record TrtModelCheck(bool Ok, string Message, string ModelPath, string? ModelMd5 = null);
+        private sealed record TrtModelCheck(bool Ok, string Message, string ModelPath, string? ModelMd5 = null, PairStamp? Stamp = null);
 
         // best.onnx → best.fp16.onnx (tools/Make-Fp16Model.ps1 이 원본 옆에 만드는 이름)
         private static string TrtModelPath =>
@@ -35,14 +35,16 @@ namespace DetectView
 
         /// <summary>
         /// best.fp16.onnx 가 지금 best.onnx 를 FP16 으로 바꾼 짝인지 확인한다 (tools/fp16_convert.py 가 넣은 메타데이터 fp16_source_md5).
-        /// 배포 폴더의 best.onnx 를 수시로 바꿔 쓰므로, 옛 짝이 남아 있으면 엉뚱한 모델이 TensorRT 로 돈다 — NPU 짝(CheckNpuModel)과 같은 까닭
+        /// 배포 폴더의 best.onnx 를 수시로 바꿔 쓰므로, 옛 짝이 남아 있으면 엉뚱한 모델이 TensorRT 로 돈다 — NPU 짝(CheckNpuModel)과 같은 까닭.
+        /// modelMd5 도 CheckNpuModel 과 같다 (시작 때 두 짝이 원본 MD5 를 나눠 쓴다)
         /// </summary>
-        private static TrtModelCheck CheckTrtModel(string modelPath)
+        private static TrtModelCheck CheckTrtModel(string modelPath, Func<string>? modelMd5 = null)
         {
             string path = TrtModelPath;
             string name = System.IO.Path.GetFileName(path);
             if (!System.IO.File.Exists(path))
                 return new(false, $"{name} 없음 — tools\\Make-Fp16Model.ps1 로 만드세요", path);
+            var stamp = PairStamp.Of(modelPath, path);   // 읽기 전에 (PairStamp 주석 — MainWindow.Npu.cs)
 
             // 메타데이터만 읽는다 (CPU·그래프 최적화 끔 — 여기서는 엔진을 만들지 않는다. FP16 그래프도 CPU 로 열린다 — tools/fp16_convert.py 가 확인)
             Dictionary<string, string> meta;
@@ -52,9 +54,9 @@ namespace DetectView
 
             if (!meta.TryGetValue("fp16_source_md5", out var pair))
                 return new(false, $"{name} 가 FP16 짝 모델이 아님 — tools\\Make-Fp16Model.ps1 로 만드세요", path);
-            if (!string.Equals(pair, Md5(modelPath), StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(pair, modelMd5?.Invoke() ?? Md5(modelPath), StringComparison.OrdinalIgnoreCase))
                 return new(false, $"{ModelFileName} 가 바뀌어 {name} 와 짝이 안 맞음 — tools\\Make-Fp16Model.ps1 로 다시 만드세요", path);
-            return new(true, "FP16", path, Md5(path));
+            return new(true, "FP16", path, Md5(path), stamp);
         }
 
         /// <summary>시작 때 확인 결과를 항목·툴팁에 (InitInferenceDeviceAsync). error = 확인이 예외로 끝났을 때의 사유</summary>
@@ -84,7 +86,12 @@ namespace DetectView
         private async Task<(Yolo Yolo, string Title)> PrepareTrtYoloAsync()
         {
             SetPrepStage("TensorRT 확인 중");
-            var check = await Task.Run(() => CheckTrtModel(ModelPath));
+            // 시작 때 확인한 뒤 두 파일이 그대로면 그 결과를 쓴다 — 켤 때 TensorRT 로 바꾸는 길이 늘 여기를 지나는데, 다시 확인하면
+            // 데스크탑에서 0.43~0.57초(메타데이터 읽기 · best.onnx 78 MB · 짝 MD5) 바뀌는 것이 늦었다 (2026-12-14 실측 · PairStamp)
+            var check = _trtCheck is { Ok: true, Stamp: { } stamp } known && stamp.IsCurrent(ModelPath, known.ModelPath)
+                ? known
+                : await Task.Run(() => CheckTrtModel(ModelPath));
+            _trtCheck = check;
             if (!check.Ok)
             {
                 SetTrtUnavailable(check.Message);   // 짝 모델 문제는 고치기 전까진 다시 해도 같다 → 항목을 닫는다

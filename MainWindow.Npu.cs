@@ -51,9 +51,36 @@ namespace DetectView
         private bool _inferenceClosed;  // 창이 닫힘 — 늦게 끝난 준비가 _yolo 를 되살리지 않게 (_yoloLock 안에서 읽고 쓴다)
         private string _gpuName = "GPU";
         private string _trtGpuName = "GPU";     // TensorRT 가 고른 GPU 의 이름(PrepareTrtYoloAsync — 제목과 같다). DirectML 의 GPU(_gpuName)와 다른 장일 수 있다
+        // 시작 때(InitInferenceDeviceAsync) 확인한 짝 — 고를 때 두 파일이 그대로면 다시 확인하지 않고 쓴다(ReuseOrCheck). 준비에서 다시 확인하면 그 결과로 바꾼다
+        private NpuModelCheck? _npuCheck;
+        private TrtModelCheck? _trtCheck;
 
-        /// <summary>짝 모델 확인 결과. Ok 면 Quant(양자화 방식)·NpuModelMd5(캐시 키)가 차 있다</summary>
-        private sealed record NpuModelCheck(bool Ok, string Message, string NpuModelPath, string? Quant = null, string? NpuModelMd5 = null);
+        /// <summary>짝 모델 확인 결과. Ok 면 Quant(양자화 방식)·NpuModelMd5(캐시 키)·Stamp(확인할 때의 두 파일)가 차 있다</summary>
+        private sealed record NpuModelCheck(bool Ok, string Message, string NpuModelPath, string? Quant = null, string? NpuModelMd5 = null,
+                                            PairStamp? Stamp = null);
+
+        /// <summary>
+        /// 짝을 확인할 때의 두 파일(best.onnx · 짝)의 크기·수정 시각. 고를 때 이것이 그대로면 시작 때 확인한 결과를 다시 쓴다 —
+        /// 그사이 모델이나 짝을 바꿨으면(tools 의 Make-*.ps1 · 보관 모델 복사 — 크기나 시각이 바뀐다) 처음부터 다시 확인한다.
+        /// 바뀐 짝을 옛 확인으로 쓰면 캐시 키(옛 짝의 MD5)가 새 파일과 어긋나 옛 컴파일·엔진 결과를 새 모델에 쓸 수 있다(CacheKeyFor 주석) — 그래서 확인을 빼지 않고 도장을 본다.
+        /// 확인을 시작하기 <b>전에</b> 찍는다: 확인하는 사이 파일이 바뀌면 다음에 도장이 어긋나 다시 확인한다
+        /// </summary>
+        private sealed record PairStamp(long ModelLength, DateTime ModelWriteUtc, long PairLength, DateTime PairWriteUtc)
+        {
+            public static PairStamp Of(string modelPath, string pairPath)
+            {
+                var m = new System.IO.FileInfo(modelPath);
+                var p = new System.IO.FileInfo(pairPath);
+                return new(m.Length, m.LastWriteTimeUtc, p.Length, p.LastWriteTimeUtc);
+            }
+
+            // 파일이 없어졌거나 못 읽으면 그대로가 아니다 (다시 확인해 사유를 낸다)
+            public bool IsCurrent(string modelPath, string pairPath)
+            {
+                try { return Equals(Of(modelPath, pairPath)); }
+                catch (Exception) { return false; }
+            }
+        }
 
         // best.onnx → best.npu.onnx (tools/Make-NpuModel.ps1 이 원본 옆에 만드는 이름)
         private static string NpuModelPath =>
@@ -91,8 +118,11 @@ namespace DetectView
                 NpuModelCheck? npu = null; TrtModelCheck? trt = null;
                 string? npuError = null, trtError = null, catalogError = null;
                 ExecutionProviderReadyState? npuState = null, trtState = null;
-                try { npu = CheckNpuModel(ModelPath); } catch (Exception ex) { npuError = ex.Message; }
-                try { trt = CheckTrtModel(ModelPath); } catch (Exception ex) { trtError = ex.Message; }
+                // best.onnx(78 MB)의 MD5 는 두 짝이 같이 쓴다 — 한 번만 잰다(데스크탑 약 0.2초, 2026-12-14 실측 — 예전엔 짝마다 따로 쟀다).
+                // 못 읽으면 두 확인 모두 그 예외로 실패한다(Lazy 가 예외도 기억한다 — 예전처럼 짝마다 사유가 남는다)
+                var modelMd5 = new Lazy<string>(() => Md5(ModelPath));
+                try { npu = CheckNpuModel(ModelPath, () => modelMd5.Value); } catch (Exception ex) { npuError = ex.Message; }
+                try { trt = CheckTrtModel(ModelPath, () => modelMd5.Value); } catch (Exception ex) { trtError = ex.Message; }
                 if (npu?.Ok == true || trt?.Ok == true)
                 {
                     try
@@ -105,6 +135,8 @@ namespace DetectView
                 }
                 return (npu, npuError, trt, trtError, npuState, trtState, catalogError);
             });
+            _npuCheck = r.npu;   // 고를 때 다시 쓴다 (PrepareNpuYoloAsync · PrepareTrtYoloAsync)
+            _trtCheck = r.trt;
 
             if ((r.npuError ?? (r.npu?.Ok == true ? r.catalogError : null)) is { } npuFail) SetNpuUnavailable($"확인 실패: {npuFail}");
             else if (!r.npu!.Ok) SetNpuUnavailable(r.npu.Message);
@@ -206,7 +238,10 @@ namespace DetectView
         private async Task<(Yolo Yolo, string Title)> PrepareNpuYoloAsync()
         {
             SetPrepStage("NPU 확인 중");
-            var check = await Task.Run(() => CheckNpuModel(ModelPath));
+            var check = _npuCheck is { Ok: true, Stamp: { } stamp } known && stamp.IsCurrent(ModelPath, known.NpuModelPath)
+                ? known   // 시작 때 확인한 뒤 두 파일이 그대로다 (PairStamp)
+                : await Task.Run(() => CheckNpuModel(ModelPath));
+            _npuCheck = check;
             if (!check.Ok)
             {
                 SetNpuUnavailable(check.Message);   // 짝 모델 문제는 고치기 전까진 다시 해도 같다 → 항목을 닫는다
@@ -374,14 +409,16 @@ namespace DetectView
         /// <summary>
         /// best.npu.onnx 가 지금 best.onnx 의 짝인지 확인한다 (tools/Make-NpuModel.ps1 이 넣은 메타데이터로).
         /// 배포 폴더의 best.onnx 를 수시로 바꿔 쓰므로, 옛 짝이 남아 있으면 엉뚱한 모델이 NPU 에서 돈다.
-        /// 양자화 표시(npu_quant)가 없는 모델도 거부한다 — FP32 를 NPU 에 넣으면 EP 가 BF16 컴파일에 실패하고 프로세스를 끝냈다
+        /// 양자화 표시(npu_quant)가 없는 모델도 거부한다 — FP32 를 NPU 에 넣으면 EP 가 BF16 컴파일에 실패하고 프로세스를 끝냈다.
+        /// modelMd5: 원본의 MD5 를 이미 쟀거나 잴 수단이 있으면 (시작 때 두 짝이 나눠 쓴다) — 없으면 여기서 잰다
         /// </summary>
-        private static NpuModelCheck CheckNpuModel(string modelPath)
+        private static NpuModelCheck CheckNpuModel(string modelPath, Func<string>? modelMd5 = null)
         {
             string npuPath = NpuModelPath;
             string name = System.IO.Path.GetFileName(npuPath);
             if (!System.IO.File.Exists(npuPath))
                 return new(false, $"{name} 없음 — tools\\Make-NpuModel.ps1 로 만드세요", npuPath);
+            var stamp = PairStamp.Of(modelPath, npuPath);   // 읽기 전에 (PairStamp 주석)
 
             // 메타데이터만 읽는다 (CPU·그래프 최적화 끔 — 여기서는 NPU 컴파일을 하지 않는다)
             Dictionary<string, string> meta;
@@ -392,9 +429,9 @@ namespace DetectView
             if (!meta.TryGetValue("npu_quant", out var quant))
                 return new(false, $"{name} 가 양자화 모델이 아님 — tools\\Make-NpuModel.ps1 로 만드세요", npuPath);
             if (!meta.TryGetValue("npu_source_md5", out var pair) ||
-                !string.Equals(pair, Md5(modelPath), StringComparison.OrdinalIgnoreCase))
+                !string.Equals(pair, modelMd5?.Invoke() ?? Md5(modelPath), StringComparison.OrdinalIgnoreCase))
                 return new(false, $"{ModelFileName} 가 바뀌어 {name} 와 짝이 안 맞음 — tools\\Make-NpuModel.ps1 로 다시 만드세요", npuPath);
-            return new(true, quant, npuPath, quant, Md5(npuPath));
+            return new(true, quant, npuPath, quant, Md5(npuPath), stamp);
         }
 
         private static string Md5(string path)

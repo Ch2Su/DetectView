@@ -300,6 +300,7 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
   확인하는 동안 TensorRT·NPU 항목은 막혀 있다(고를 수 있는 건 지금 장치인 GPU 뿐). `--npu` 인데 확인에서 못 쓴다고 나오면 준비하지 않고 GPU 에 머물며 실패로 알린다
 - 가속 장치는 **짝 모델**이 있고 지금 `best.onnx` 의 짝일 때만 쓴다 — NPU 는 `<이름>.npu.onnx`(`tools\Make-NpuModel.ps1` — A16W8·가중치 채널별 QDQ, 메타데이터 `npu_quant`·`npu_source_md5`),
   TensorRT 는 `<이름>.fp16.onnx`(`tools\Make-Fp16Model.ps1` — FP16, 입출력 FP32, 메타데이터 `fp16_source_md5`). 두 도구는 결과가 원본과 같은 파일이면 멈추고 임시 파일에 다 쓴 뒤 옮긴다.
+  짝 확인은 켤 때 한 번 하고 고를 땐 그 결과를 쓴다 — **두 파일의 크기·수정 시각(`PairStamp`)이 바뀌었으면 다시 확인한다**(옛 확인으로 바뀐 짝을 쓰면 캐시 키가 어긋난다 — `Test-NpuSwitch` 3b).
   **FP32 를 NPU 에 넣지 말 것**(EP 의 BF16 변환이 실패하고 1.5시간 뒤 프로세스가 끝난다). **FP16 짝은 DirectML 로 못 연다**(그래프 융합 실패 — `best.onnx` 자리에 두면 앱이 안 뜬다)
 - 장치 전환은 `MainWindow.Npu.cs` 의 상태 기계 하나(`_onDevice`·`_wantDevice`·`_prepDevice`). 확인 · EP 준비 · 컴파일·엔진 만들기는 모두 스레드 풀에서(UI 스레드에서 EP 카탈로그를 조회하면 창이 수 초 멈춘다),
   진행은 상태바 `Txt_Device`. **준비는 한 번에 하나** — 진행 중 같은 장치를 다시 고르면 기다리고, 다른 가속 장치를 고르면 '… 준비 대기'를 띄웠다가 앞 준비가 끝난 뒤 시작한다.
@@ -384,8 +385,8 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-13 데스크탑, 10클래스 1280×736 · 저장하지 못한 채 닫기 · 영상 바꾸기 전에 묻는 창 판 — Debug `Run-All` 438 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(179). 배포본도 같은 판(`5a6deca`) — `Run-All -ExeDir publish` 355 모두 통과(표본 수가 한 번 모자란 `Test-ShoulderStop` 만 다시 돌림)
+- 마지막 전체 통과: 2026-12-14 데스크탑, 10클래스 1280×736 · 시크 요청 비우기 · 짝 확인 다시 쓰기 판 — Debug `Run-All` 440 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(179 — 12-13). 배포본은 앞 판(`5a6deca`) — `Run-All -ExeDir publish` 355 모두 통과(표본 수가 한 번 모자란 `Test-ShoulderStop` 만 다시 돌림)
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다
