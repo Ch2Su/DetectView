@@ -7,7 +7,7 @@ CCTV 영상에서 차로에 멈춰 선 차량(유고 후보)을 찾아 주는 �
 ## 프로젝트 요약
 
 - **무엇**: 동영상·웹캠·모니터 화면에서 사람과 차량을 실시간으로 검출하고, 도로 CCTV에서 차로에 5초 넘게 멈춘 차를 유고(사고·고장) 후보로 알려 주는 Windows 앱
-- **구분**: 개인 프로젝트 (GUI프로그래밍 수업의 자유 주제 C# 과제로 시작해, 제출한 뒤 계속 발전시키는 중)
+- **구분**: 개인 프로젝트 (수업의 자유 주제 C# 과제로 시작해, 제출한 뒤 계속 발전시키는 중)
 - **기간**: 2026-11 ~ 진행 중
 - **기술**: C# · .NET 10 WPF, ONNX Runtime(Windows ML), DirectML · TensorRT · NPU, OpenCV
 - **모델**: 직접 모으고 검수한 데이터로 파인튜닝한 YOLO26m 10클래스. 데이터와 학습은 [Local-Auto-Image-Labeling](https://github.com/Ch2Su/Local-Auto-Image-Labeling)에서 했습니다
