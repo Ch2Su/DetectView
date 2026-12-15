@@ -371,6 +371,12 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-16, 데스크탑 — 배포본 `26a427e`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` 357 항목 중 **352 통과 · 5 실패**(건너뛴 영상 없음).
+  다섯 다 표본 수만 모자랐고 모인 표본의 값은 맞았다 — `Test-ShoulderStop` 의 '표본을 충분히 모음'(44 / 문턱 60) · '카메라가 돈 뒤'(7 / 8), `Test-ViewIdentity` 의 '표본을 충분히 모음'(90 / 100) · 'B: 헤더 V2'(14 / 15) · 'B: 알림 배지'(9 / 10).
+  앞 배포본(`5a6deca`)과 번갈아 세 번씩 다시 돌린 표본 수: `Test-ShoulderStop` 앞 61 · 62 · 58, 새 61 · 58 · 62 / `Test-ViewIdentity` 앞 125 · 123 · 124, 새 130 · 120 · 123 — **두 판이 같다**(전체 실행 때 UIA 응답이 느렸던 것).
+  `Test-ViewIdentity` 는 여섯 번 모두 통과(27), `Test-ShoulderStop` 은 두 판 다 세 번 중 한 번 58개로 실패했다 — 배포본에서 모이는 표본이 58~62개라 문턱 60 에 걸쳐 있다.
+  파일별(다시 돌린 것 포함): `FilePlayback` 34 · `Tracking` 9 · `Roi` 47 · `SceneChange` 21 · `ZoneEvents` 26 · `Incident` 53 · `ShoulderStop` 13 · `VlmAnnotation` 6 · `ViewIdentity` 27 · `CameraPose` 12 · `VfrPlayback` 41 ·
+  `FileDetectFault` 0(Debug 전용) · `ScreenHud` 25 · `NpuSwitch` 43 — 앞 배포본(355)보다 `NpuSwitch` +2(새 3b)
 - **2026-12-14, 데스크탑 — 소스를 내릴 때 시크 요청 비우기 · 짝 확인을 켤 때 한 번(고를 땐 도장이 그대로면 다시 씀) 판**:
   Debug `Run-All` **440 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — `Test-NpuSwitch` 44 → 46: 새 3b 와 그 단계가 띄운 앱의 '모델 로드').
   3b 는 도장을 보지 않게 바꾼 빌드(`IsCurrent` 가 늘 참)에서 실패한다(앱이 바꿔 넣은 FP32 를 TensorRT 로 열어 제목이 `(TensorRT · FP16)`). 고치기 전 빌드에서도 통과하는 안전 검사다.

@@ -383,10 +383,10 @@ pwsh tests/ui/Run-All.ps1
 - UIA 루트는 **`Start-DetectView` 가 돌려준 프로세스의 `.Root`** 를 쓴다(`Wait-AppRoot` 가 WPF 트리가 붙을 때까지 기다려 확인한 루트). `$AE::FromHandle` 로 다시 잡지 말 것 —
   창이 뜬 직후에 잡은 루트는 WPF 요소가 안 보이는 Win32 프록시일 수 있고 그 루트로는 끝까지 못 찾는다.
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
-- 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
+- 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
 - 마지막 전체 통과: 2026-12-14 데스크탑, 10클래스 1280×736 · 시크 요청 비우기 · 짝 확인 다시 쓰기 판 — Debug `Run-All` 440 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(179 — 12-13). 배포본은 앞 판(`5a6deca`) — `Run-All -ExeDir publish` 355 모두 통과(표본 수가 한 번 모자란 `Test-ShoulderStop` 만 다시 돌림)
+  `TrackerCheck selftest` 모두 통과(179 — 12-13). 배포본은 `26a427e`(12-16, 코드는 같은 판) — `Run-All -ExeDir publish` 357 중 표본 수만 모자란 5건(`Test-ShoulderStop` · `Test-ViewIdentity`)은 다시 돌려 통과(앞 배포본과 번갈아 대조해 표본 수가 같았다)
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

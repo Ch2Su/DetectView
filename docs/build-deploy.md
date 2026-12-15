@@ -17,7 +17,13 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-13 밤 — 지금 배포본 `5a6deca`** (`5f62e20` 에 구역 끝 행 '관찰 끊김 (구역 벗어남)' · 검수 · 구역 저장 실패 표시 · 저장하지 못한 채 닫기 · 영상 바꾸기 전에 묻는 창을 더한 판):
+- **2026-12-16 — 지금 배포본 `26a427e`** (`5a6deca` 에 소스를 내릴 때 시크 요청 비우기(`5615bf7`) · 짝 확인을 켤 때 한 번(`8aa7bd1`)을 더한 판 — 그 뒤 README 커밋 여섯은 더한 것을 다시 빼서 파일이 `8aa7bd1` 과 같다):
+  `DetectView.exe` **148,240,064 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…`).
+  모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). 새 exe 의 첫 실행은 3.6초에 `(DirectML)` · 8.7초에 `(TensorRT · FP16)`.
+  앞 판과 번갈아 다섯 번씩 띄우면 DirectML 제목 뒤 TensorRT 로 바뀌기까지 평균 **3.96 → 3.36초**(켜서부터 6.0 → 5.4초 — 다섯 번 모두 빨랐다).
+  `Run-All -ExeDir publish` 357 항목 중 **352 통과 · 5 실패**(건너뛴 영상 없음) — 다섯 다 표본 수만 모자랐고(`Test-ShoulderStop` 2 · `Test-ViewIdentity` 3) 같은 exe 로 다시 돌려 통과했다.
+  앞 배포본과 번갈아 돌린 표본 수도 같아 이 판 탓이 아니다(docs/testing.md '최근 통과 기록'). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-13 밤 — `5a6deca` (`5f62e20` 에 구역 끝 행 '관찰 끊김 (구역 벗어남)' · 검수 · 구역 저장 실패 표시 · 저장하지 못한 채 닫기 · 영상 바꾸기 전에 묻는 창을 더한 판):
   `DetectView.exe` **148,238,609 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…`).
   띄우면 2.7초에 `(DirectML)`, 6.6초에 `(TensorRT · FP16)` · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
   `Run-All -ExeDir publish` **355 항목 모두 통과**(건너뛴 영상 없음 — `Test-ShoulderStop` 의 표본 수 검사가 58개로 한 번 모자라 그 파일만 다시 돌려 62개로 통과). 스마트 앱 컨트롤에 막히지 않았다
@@ -45,7 +51,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 - **`publish\best.onnx` 는 루트의 것과 다를 수 있고 사용자가 수시로 바꾼다 — 건드리지 말 것**(YOLO26s ↔ COCO 80클래스 YOLO26x 등, 한 세션 안에서도 바뀐 적이 있다).
   사용자 승인을 받아 바꾼 것은 세 번(11-06 · 11-08 · 12-06)이고, 그때마다 앞 모델과 짝을 이름을 바꿔 옆에 보관했다
-- **지금(2026-12-06~ · 12-13 배포 때 확인)**: 루트와 같은 10클래스 YOLO26m 1280×736 — `best.onnx` MD5 `A828ADCA…` · `best.npu.onnx` `70E5D956…` · `best.fp16.onnx` `CFEDE35C…`(셋 다 루트 것과 바이트까지 같다)
+- **지금(2026-12-06~ · 12-16 배포 때 확인)**: 루트와 같은 10클래스 YOLO26m 1280×736 — `best.onnx` MD5 `A828ADCA…` · `best.npu.onnx` `70E5D956…` · `best.fp16.onnx` `CFEDE35C…`(셋 다 루트 것과 바이트까지 같다)
 - 옆에 보관한 옛 모델(앱은 `best.onnx` · `best.npu.onnx` · `best.fp16.onnx` 만 읽는다):
 
   | 파일 | 모델 | MD5 (원본 · NPU 짝 · FP16 짝) |
