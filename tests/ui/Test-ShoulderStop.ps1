@@ -76,7 +76,8 @@ try {
     Check '파일 재생 시작 (구역 파일을 읽음)' $ok "상태='$(NameOf $status)'"
 
     # 9.5초까지 재생하고 멈춰(카메라가 도는 10.5초 전) 선언된 화면을 본 뒤, 이어 14.6초까지 — 카메라가 돈 뒤(11.7초~) 표본을 넉넉히(13.6초까지는 7개뿐인 실행이 있었다).
-    # 표본 수는 UIA 읽기 속도에 달렸다(약 5개/초) — 멈췄다 잇는 사이가 빠져 Test-Incident 의 80 보다 낮게 잡는다
+    # 표본 수는 UIA 읽기 속도에 달렸다(초당 4~5개 — 평소 54~67개). 전체 문턱은 표본이 전반적으로 성긴지만 거칠게 보니 Test-SceneChange 와 같은 40 으로 둔다
+    # (60 이던 때는 평소 값에 걸쳐 앱이 멀쩡해도 세 번에 한 번 실패했다). 값을 보는 구간마다 최소 표본 수는 아래 검사들이 따로 요구한다(10 · 10 · 8)
     $s = Sample-Playback $root $count 9500 20000
     Click $play
     $null = WaitFor { (NameOf $play) -eq '재생' } 3000
@@ -106,7 +107,7 @@ try {
     $null = WaitFor { (NameOf $play) -eq '일시정지' } 3000
     $s2 = Sample-Playback $root $count 14600 20000
     $all = @($s) + @($s2)
-    Check '표본을 충분히 모음' ($all.Count -ge 60 -and $all[-1].Pos -ge 14500) "표본 $($all.Count)개 · 마지막 위치 $([int]$all[-1].Pos) ms"
+    Check '표본을 충분히 모음' ($all.Count -ge 40 -and $all[-1].Pos -ge 14500) "표본 $($all.Count)개 · 마지막 위치 $([int]$all[-1].Pos) ms"
 
     # 1) 선언 전
     $early = @($all | Where-Object { $_.Pos -ge 1500 -and $_.Pos -lt 4800 })
