@@ -63,7 +63,7 @@ function Sample-Playback($Root, $Range, $Count, [double]$FromMs, [double]$ToMs, 
         $i2 = ById $Root 'Txt_EventIncident'
         $ind2 = if ($i2) { try { $i2.Current.Name } catch { $null } } else { '' }
         if ($null -ne $marks -and $null -ne $ind1 -and $ind1 -eq $ind2) {
-            $samples.Add([pscustomobject]@{ Pos = $pos; Indicator = $ind1; Ids = @($marks.Ids); Stationary = @($marks.Stationary); Incidents = @($marks.Incidents) })
+            $samples.Add([pscustomobject]@{ Pos = $pos; Indicator = $ind1; Ids = @($marks.Ids); Stationary = @($marks.Stationary); Incidents = @($marks.Incidents); Marks = $marks.Text })
         }
         if ($pos -ge $ToMs) { break }
         Start-Sleep -Milliseconds 30
@@ -157,9 +157,14 @@ try {
     $withInd = @($during | Where-Object { $_.Indicator -eq $INC })
     $withBox = @($during | Where-Object { $_.Incidents.Count -gt 0 })
     $incId = if ($withBox.Count) { $withBox[0].Incidents[0] } else { 0 }
-    $boxAlsoStill = @($withBox | Where-Object { $_.Stationary -contains $incId })
+    # 박스 번호 표시는 그 트럭의 박스가 보인 표본에서 본다 — 검출이 그 차를 놓친 프레임엔 박스가 없어 번호 표시도 없다(헤더는 남는다).
+    # 지금 모델은 이 구간 99프레임 중 셋(8.63 · 8.77 · 8.80초)에서 놓쳐 표본 0~2개가 거기 걸린다 — 전체 표본의 90%로 재던 때는 그것만으로 한계에 닿았다.
+    # 박스가 보이면 표시는 늘 붙어 있어야 하고(하나라도 없으면 실패), 박스가 보인 표본이 80%에 못 미쳐도(번호가 바뀌었거나 검출이 크게 빠졌다) 실패다
+    $visible = @($during | Where-Object { $_.Ids -contains $incId })
+    $noMark = @($visible | Where-Object { -not ($_.Incidents -contains $incId -and $_.Stationary -contains $incId) })
+    $hidden = @($during | Where-Object { $_.Ids -notcontains $incId })
     Check '선언 뒤(7~10.3초): 헤더에 ⚠ 유고 후보 1' ($during.Count -ge 10 -and $withInd.Count -ge [Math]::Floor($during.Count * 0.9)) "표본 $($during.Count)개 중 $($withInd.Count)개 · 표시='$($withInd[0].Indicator)'"
-    Check '선언 뒤: 멈춘 트럭의 박스 번호에 유고가 붙음 (같은 번호가 정지이기도 함)' ($withBox.Count -ge [Math]::Floor($during.Count * 0.9) -and $boxAlsoStill.Count -eq $withBox.Count) "유고 번호 #$incId · 박스 강조 표본 $($withBox.Count)/$($during.Count)"
+    Check '선언 뒤: 멈춘 트럭의 박스 번호에 유고가 붙음 (같은 번호가 정지이기도 함)' ($during.Count -ge 10 -and $visible.Count -ge [Math]::Floor($during.Count * 0.8) -and $noMark.Count -eq 0) "유고 번호 #$incId · 박스가 보인 표본 $($visible.Count)/$($during.Count) · 그중 표시 없는 것 $($noMark.Count)개$(if ($noMark.Count) { ' — ' + (@($noMark | ForEach-Object { "$([int]$_.Pos) ms [$($_.Marks)]" }) -join ', ') })$(if ($hidden.Count) { ' · 박스가 없던 위치 ' + (@($hidden | ForEach-Object { [int]$_.Pos }) -join ', ') + ' ms' })"
     $firstAt = @($s | Where-Object { $_.Indicator -eq $INC } | Select-Object -First 1)
     Check '선언 시각이 약 5.2초 (정지 판정이 0.2초쯤에 나오고 그 위에 5초)' ($firstAt.Count -eq 1 -and $firstAt[0].Pos -ge 5000 -and $firstAt[0].Pos -le 7000) "처음 보인 위치 $(if ($firstAt.Count) { [int]$firstAt[0].Pos }) ms"
 
@@ -367,7 +372,8 @@ try {
     $null = WaitFor { (Get-LogItems $list).Count -eq 0 } 3000
     Click $play
     $s2 = Sample-Playback $root $range $count 2000 9300 20000
-    $declared = @($s2 | Where-Object { $_.Indicator -eq $INC })
+    # 첫 표본은 시크가 적용되기 전에 읽힐 수 있다(위치는 방금 넣은 2000, 헤더는 다시 보기가 남긴 옛 표시 — 드물게 그렇게 읽힌다) — 시크한 자리의 표본은 선언으로 세지 않는다
+    $declared = @($s2 | Where-Object { $_.Pos -gt 2000 -and $_.Indicator -eq $INC })
     Check '시크(2초) 뒤 다시 세어 8초 안에 유고 후보가 다시 선언됨' ($declared.Count -gt 0 -and $declared[0].Pos -ge 7000 -and $declared[0].Pos -le 9300) "처음 보인 위치 $(if ($declared.Count) { [int]$declared[0].Pos }) ms · 표본 $($s2.Count)개"
     # 검수: 다시 선언된 후보(새 번호)엔 고른 '돌발'이 그대로 붙고(자리 · 멈춘 구간으로 같은 후보를 알아본다), 저장된 사용자 표시는 재생이 지나며 다시 행으로
     $null = WaitFor { $null -ne (Find-Row $list $candPat) -and $null -ne (Find-Row $list $userPat) } 3000
