@@ -134,7 +134,12 @@ namespace DetectView
                      ?? throw new InvalidOperationException("이 PC 에 맞는 NVIDIA TensorRT 실행 공급자가 없음 (NVIDIA RTX 30 이후 GPU 에서만)");
             await EnsureProviderReadyAsync(ep, progress);
             ep.TryRegister();   // 이미 등록돼 있으면 false 일 수 있다 — 장치가 보이는지로 판단한다
-            var device = WindowsMlExecutionProvider.FindEpDevice(TrtEpName, OrtHardwareDeviceType.GPU)
+            // 앱이 고른 GPU(DirectML 세션과 같은 어댑터)의 TensorRT 장치를 쓴다. 목록의 첫 장치를 쓰던 때, 같은 GPU 가 두 장인 데스크탑에서 목록이 어댑터 1 부터 나와
+            // TensorRT 가 GPU 1 에서 돌았고 '앱과 다른 장'으로 보낸 VLM 과 한 장에 올랐다 (2026-12-18 — WindowsMlExecutionProvider.PickFor).
+            // 고른 장이 TensorRT 를 못 쓰면(NVIDIA RTX 가 아님) 첫 TensorRT 장치
+            var (bestName, best) = SelectBestGpu();
+            var device = (best is { } b ? WindowsMlExecutionProvider.FindGpuDevice(TrtEpName, b) : null)
+                         ?? WindowsMlExecutionProvider.FindEpDevice(TrtEpName, OrtHardwareDeviceType.GPU)
                          ?? throw new InvalidOperationException("TensorRT 장치를 찾지 못함 (실행 공급자 등록 실패)");
 
             // 엔진 커널 캐시(nv_runtime_cache_path — JIT 로 만든 커널, 2026-11-08 NpuBench: 첫 세션 약 10초 → 캐시 뒤 1.5~3초).
@@ -149,15 +154,19 @@ namespace DetectView
                 ["nv_runtime_cache_path"] = keyDir,
             };
 
-            // 제목의 GPU 이름 — DXGI 어댑터를 PCI ID 로 맞춘다 (EP 장치 정보엔 제조사뿐이다)
+            // 제목의 GPU 이름 — 고른 어댑터와 같은 GPU 면 그 이름, 아니면 DXGI 어댑터를 PCI ID 로 맞춘다 (EP 장치 정보엔 제조사뿐이다)
             // 열거가 실패해도 준비는 잇는다 — 이름만 제조사로 (SelectBestGpu 와 같게. 예전엔 여기서 던지면 TensorRT 전환 전체가 실패했다)
             var hw = device.HardwareDevice;
             string gpuName = $"{hw.Vendor} GPU";
-            try
+            if (best is { } chosen && chosen.VendorId == hw.VendorId && chosen.DeviceId == hw.DeviceId) gpuName = bestName;
+            else
             {
-                if (GpuAdapters.Enumerate().FirstOrDefault(a => a.VendorId == hw.VendorId && a.DeviceId == hw.DeviceId).Name is { Length: > 0 } n) gpuName = n;
+                try
+                {
+                    if (GpuAdapters.Enumerate().FirstOrDefault(a => a.VendorId == hw.VendorId && a.DeviceId == hw.DeviceId).Name is { Length: > 0 } n) gpuName = n;
+                }
+                catch (Exception ex) { Debug.WriteLine($"TensorRT GPU 이름 읽기 실패: {ex.Message}"); }
             }
-            catch (Exception ex) { Debug.WriteLine($"TensorRT GPU 이름 읽기 실패: {ex.Message}"); }
             return new(device, epOptions, cacheKey, HasFiles(keyDir), keyWarning, gpuName);
         }
     }

@@ -202,9 +202,10 @@ int SceneScan(string[] paths)
 Yolo OpenModel(Action<string> log, bool nearest = false)
 {
     string modelPath = Path.Combine(repo, "best.onnx");
-    var (gpuName, vendorId, deviceId) = SelectBestGpu();
-    var device = WindowsMlExecutionProvider.FindDmlDevice(vendorId, deviceId)
-                 ?? throw new InvalidOperationException("DirectML 장치를 PCI ID 로 찾지 못함");
+    var best = GpuAdapters.Best(GpuAdapters.Enumerate()) ?? throw new InvalidOperationException("GPU 어댑터 없음");
+    string gpuName = best.Name;
+    var device = WindowsMlExecutionProvider.FindDmlDevice(best)   // 본 앱 CreateGpuYolo 와 같은 장 (LUID)
+                 ?? throw new InvalidOperationException("고른 어댑터의 DirectML 장치를 찾지 못함");
     var yolo = new Yolo(new YoloOptions
     {
         ExecutionProvider = new WindowsMlExecutionProvider(modelPath, device),
@@ -1685,10 +1686,6 @@ static Scalar Palette(int id)
     return new Scalar(b * 255, g * 255, r * 255);
 }
 
-// 본 앱 SelectBestGpu 와 같은 판정 — 루트 GpuAdapters.cs 를 그대로 링크한다 (내장이 아닌 GPU 우선, 그중 전용 VRAM 최대)
-static (string name, uint vendorId, uint deviceId) SelectBestGpu() =>
-    GpuAdapters.Best(GpuAdapters.Enumerate()) is { } a ? (a.Name, a.VendorId, a.DeviceId) : ("GPU", 0u, 0u);
-
 // ---------- gpu: 내장/외장 판정 점검 (이슈 #3) ----------
 // 이 PC 처럼 VRAM 기준도 같은 답(외장 7.9GB > 내장 0.45GB)을 내는 곳에선 DXCore 읽기가 깨져도 창 제목·HUD 안내·UI 테스트가
 // 그대로라 아무것도 드러나지 않는다 → 실제 어댑터의 내장 여부를 찍어 못 읽었으면 실패로 치고, 내장 쪽 VRAM 이 더 큰 PC(AMD VGM 등)는
@@ -1753,6 +1750,44 @@ static int GpuCheck()
     Vlm("NVIDIA 하나", [V(0, 16, false, Nv)], -1);
     Vlm("앱이 AMD 외장 (NVIDIA 둘이 더 작음)", [V(0, 24, false, Amd), V(1, 8, false, Nv), V(2, 8, false, Nv)], -1);
     Expect(OllamaVlmClient.MainGpuFor([]) == -1, "VLM GPU — 어댑터 없음 → -1");
+
+    // EP 장치 고르기 (WindowsMlExecutionProvider.PickFor — 2026-12-18): EP 장치 목록은 DXGI 순서가 아니고 같은 GPU 두 장은 PCI ID 도 같다.
+    // 'ID 가 같은 첫 장치'를 쓰던 때 데스크탑에서 앱(DirectML · TensorRT)이 고른 장이 아닌 GPU 1 에서 돌아, '앱과 다른 장'으로 보낸 VLM 과 한 장에 올랐다
+    static WindowsMlExecutionProvider.DeviceKey K(uint vendor, uint device, long? luid, int? number) => new(vendor, device, luid, number);
+    static GpuAdapters.Adapter Card(int index, uint vendor, uint device, long luid) => new(index, $"#{index}", vendor, device, luid, 16UL << 30, false);
+    const uint Ti = 0x2D04, Igpu = 0x1114;
+    var card0 = Card(0, Nv, Ti, 58555);
+    var card1 = Card(1, Nv, Ti, 71503);
+    void Pick(string what, WindowsMlExecutionProvider.DeviceKey[] devices, GpuAdapters.Adapter adapter, int want)
+    {
+        int got = WindowsMlExecutionProvider.PickFor(devices, adapter);
+        Expect(got == want, $"EP 장치 — {what}: {got} (기대 {want})");
+    }
+    Pick("같은 GPU 두 장 · 목록이 어댑터 1 부터 → LUID 가 같은 장", [K(Nv, Ti, 71503, 1), K(Nv, Ti, 58555, 0)], card0, 1);
+    Pick("같은 GPU 두 장 · 고른 장이 어댑터 1", [K(Nv, Ti, 71503, 1), K(Nv, Ti, 58555, 0)], card1, 0);
+    Pick("같은 GPU 두 장 · 목록이 DXGI 순서", [K(Nv, Ti, 58555, 0), K(Nv, Ti, 71503, 1)], card0, 0);
+    Pick("LUID 못 읽음 → DXGI 순번", [K(Nv, Ti, null, 1), K(Nv, Ti, null, 0)], card0, 1);
+    Pick("LUID · 순번 못 읽음 → PCI ID 의 첫 장치 (예전 동작)", [K(Nv, Ti, null, null), K(Nv, Ti, null, null)], card0, 0);
+    Pick("LUID 가 모두 어긋남(읽는 꼴이 다름) → PCI ID 의 첫 장치", [K(Nv, Ti, 1, 1), K(Nv, Ti, 2, 0)], card0, 0);
+    Pick("LUID 를 읽은 장치는 순번이 같아도 다른 장 — LUID 못 읽은 쪽", [K(Nv, Ti, 71503, 0), K(Nv, Ti, null, 0)], card0, 1);
+    Pick("노트북 — AMD 내장이 먼저, NVIDIA 를 고름", [K(Amd, Igpu, 111, 0), K(Nv, Ti, 222, 1)], Card(1, Nv, Ti, 222), 1);
+    Pick("고른 장에 이 EP 의 장치가 없음 (AMD 를 골랐는데 NVIDIA 장치만)", [K(Nv, Ti, 222, 1)], Card(0, Amd, Igpu, 111), -1);
+    Pick("장치 없음", [], card0, -1);
+
+    // 이 PC: 고른 어댑터와 같은 장의 DirectML 장치가 잡히는가 (EP 목록 순서는 부팅마다 다를 수 있다 — 목록도 찍어 둔다)
+    if (GpuAdapters.Best(real) is { } bestReal)
+    {
+        Console.WriteLine($"[이 PC 의 DirectML 장치] (EP 목록 순서) — 고른 어댑터 #{bestReal.Index} LUID {bestReal.Luid}");
+        var dml = WindowsMlExecutionProvider.FindDmlDevice(bestReal);
+        foreach (var d in Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetEpDevices())
+        {
+            var k = WindowsMlExecutionProvider.KeyOf(d);
+            Console.WriteLine($"  {d.EpName} · {k.VendorId:X4}:{k.DeviceId:X4} · LUID {k.Luid?.ToString() ?? "못 읽음"} · DXGI 순번 {k.AdapterNumber?.ToString() ?? "못 읽음"}");
+        }
+        var key = dml != null ? WindowsMlExecutionProvider.KeyOf(dml) : default;
+        Expect(dml != null && key.Luid == bestReal.Luid,
+               $"이 PC — DirectML 장치가 고른 어댑터와 같은 장: 장치 LUID {key.Luid?.ToString() ?? "못 읽음"} · DXGI 순번 {key.AdapterNumber?.ToString() ?? "못 읽음"}");
+    }
 
     Console.WriteLine(failures == 0 ? "모두 통과" : $"실패 {failures}건");
     return failures;

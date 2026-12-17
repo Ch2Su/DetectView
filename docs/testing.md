@@ -318,7 +318,10 @@ HUD 시작 → 캡처 방식 → 화면 받음 → 일시정지/재개 → 카�
    고치기 전 빌드(늘 다시 확인)에서도 통과한다 — 고친 것의 안전 조건을 지키는 검사다. FP16 짝이 없거나 TensorRT 항목이 막혀 있으면 [INFO]
 - **4)** (Debug 만 — 결함 `trt-prep-fail`: TensorRT 준비가 짝 확인 2.5초 뒤 실패) 준비하는 사이 GPU 로 물리면 실패가 지나가도 상태바에 실패 문구가 없고 선택이 GPU,
    물리지 않은 준비의 실패는 그대로 `추론 장치 전환 실패 (툴팁)` + 선택 GPU. TensorRT 항목이 막혀 있으면 [INFO]
-- **5) 기본 장치** — 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 제목이 `(TensorRT · FP16)` 로, `--gpu` 면 확인 뒤에도 DirectML 그대로
+- **5) 기본 장치** — 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 제목이 `(TensorRT · FP16)` 로, `--gpu` 면 확인 뒤에도 DirectML 그대로.
+   **같은 GPU 가 두 장인 PC**(데스크탑)에선 두 번 다 추론이 앱이 고른 GPU 에서 도는지도 본다(2026-12-18 — `Test-InferenceOnChosenGpu`): 앱 프로세스의 전용 GPU 메모리(성능 카운터 `GPU Process Memory`)가
+   32 MiB 넘게 잡힌 어댑터가 하나여야 한다. EP 장치를 목록의 첫 장치로 고르던 판은 창을 그리는 장 130 MiB + 추론하는 장 181~184 MiB 로 나뉘어 둘 다 실패한다(고친 판은 한 장에 311~316 MiB).
+   EP 목록이 DXGI 순서로 나오는 날엔 옛 코드도 통과한다 — 규칙 자체는 `TrackerCheck gpu` 가 만든 목록으로 본다. GPU 이름이 서로 다른 PC(하이브리드 노트북 — 창은 내장 · 추론은 외장)나 카운터를 못 읽으면 [INFO]
 
 **1280×736 모델(12-06~)에선 NPU 배속 검사 셋이 NPU PC 에서 실패한다 — 앱 잘못이 아니라 NPU 가 원본 속도를 못 내서다**(docs/npu.md).
 2026-12-08 노트북(Debug, 전원 연결, 60fps 영상으로 돌림 — 기본 영상 test1(30fps)로는 재지 않았다): **55 통과 · 3 실패** —
@@ -392,6 +395,14 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 - `mkrevisit`(`Test-ViewIdentity` 의 합성 영상) · `scene`(화면 전환 감지의 d — 인자 없이 돌리면 `publish\test*.mp4` 라 test6 하나에 15분쯤 걸린다) · `dedup` · `sahi` · `vlm`(`check_app_parity.py`)
 
 ## 최근 통과 기록
+
+- **2026-12-18 아침, 데스크탑 — 추론 장치를 고른 어댑터와 LUID 로 맞춘 판**(docs/npu.md '어느 GPU 에서 도는가'): Debug `Run-All` **461 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
+  459 에서 는 2 는 `Test-NpuSwitch` 5 의 새 검사 둘이다(46 → 48) — 앱의 전용 GPU 메모리가 한 장에만(TensorRT 314 MiB · DirectML 311 MiB, 다른 장 0).
+  두 검사는 고치기 전 배포본(`4b68f31`)에서 먼저 실패를 봤다(`Test-NpuSwitch -ExeDir publish`: 130 + 184 MiB · 130 + 181 MiB 로 두 장에 나뉨 — 나머지는 통과).
+  **그 배포본으로 `Run-All -ExeDir publish` 를 돌리면 이 둘이 실패한다**(EP 목록이 어댑터 1 부터 나오는 날 — 다시 배포하기 전까지).
+  `TrackerCheck`(`bin\rev1218e`) `gpu` 모두 통과(38 — 새 11: 만든 목록 10 + 이 PC 의 DirectML 장치) · `selftest` 모두 통과(202). '이 PC' 검사는 옛 방식(PCI ID 가 같은 첫 장치)으로 부르면 실패했다
+  (`bin\rev1218c`: 장치 LUID 71503 ≠ 고른 어댑터 58555). RuntimeParity 두 빌드는 컴파일만 봤다(검출 비교는 다시 돌리지 않았다 — 장치를 고르는 줄만 바뀌었다).
+  확인하지 못한 것: 하이브리드 노트북(AMD 내장 + NVIDIA) · EP 목록이 DXGI 순서로 나오는 부팅(옛 코드도 통과한다) · 추론이 캡처와 같은 GPU 0 에서 돌 때의 HUD FPS(다시 재지 않았다 — `Test-ScreenHud` 는 통과)
 
 - **2026-12-18 새벽, 데스크탑 — 배포본 `4b68f31`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **367 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
   앞 배포본(357)에서 는 10 은 `Test-Incident` 53 → 63 — 표시한 프레임으로 옮기기(9a-2)와 잠긴 검수 파일(10)은 결함 주입 없이 돌아 배포본에서도 본다. 다른 파일의 수는 같다.

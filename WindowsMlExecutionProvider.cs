@@ -75,23 +75,76 @@ namespace DetectView
         }
 
         /// <summary>
-        /// DXGI 어댑터의 PCI 벤더·장치 ID 로 DirectML EP 장치를 찾는다.
-        /// DirectML 장치가 여럿일 수 있다(하이브리드 노트북은 AMD 내장·NVIDIA 둘) — 어댑터 순번이 아니라 ID 로 맞춘다.
-        /// 같은 GPU 가 두 장이면(데스크탑) ID 도 같아 그중 먼저 열거된 장치가 잡힌다
+        /// 고른 DXGI 어댑터와 같은 장의 DirectML EP 장치 (<see cref="FindGpuDevice"/> — LUID 로 맞춘다).
+        /// DirectML 장치가 여럿일 수 있다(하이브리드 노트북은 AMD 내장·NVIDIA 둘, 데스크탑은 같은 GPU 두 장).
         /// 못 찾으면 null (호출 측이 대체 장치를 고른다)
         /// </summary>
-        public static OrtEpDevice? FindDmlDevice(uint vendorId, uint deviceId)
-        {
-            EnsureEnv();
-            return OrtEnv.Instance().GetEpDevices().FirstOrDefault(d =>
-                d.EpName == DmlEpName && d.HardwareDevice.VendorId == vendorId && d.HardwareDevice.DeviceId == deviceId);
-        }
+        internal static OrtEpDevice? FindDmlDevice(GpuAdapters.Adapter adapter) => FindGpuDevice(DmlEpName, adapter);
 
-        /// <summary>ID 로 못 찾았을 때의 대체: 첫 DirectML GPU (없으면 null)</summary>
+        /// <summary>고른 어댑터의 장치를 못 찾았을 때의 대체: 첫 DirectML GPU (없으면 null)</summary>
         public static OrtEpDevice? FirstDmlDevice()
         {
             EnsureEnv();
             return OrtEnv.Instance().GetEpDevices().FirstOrDefault(d => d.EpName == DmlEpName);
+        }
+
+        /// <summary>EP 장치 하나에서 '어느 장인가'를 가리는 데 쓰는 값. LUID · DXGI 순번은 못 읽으면 null</summary>
+        internal readonly record struct DeviceKey(uint VendorId, uint DeviceId, long? Luid, int? AdapterNumber);
+
+        /// <summary>EP 장치의 하드웨어 메타데이터에서 LUID(10진수 글자 — 16진수로 와도 읽는다) · DXGI 순번을 읽는다. 메타데이터가 없으면 ID 만</summary>
+        internal static DeviceKey KeyOf(OrtEpDevice device)
+        {
+            var hw = device.HardwareDevice;
+            long? luid = null;
+            int? number = null;
+            try
+            {
+                var meta = hw.Metadata.Entries;
+                if (meta.TryGetValue("LUID", out var l))
+                {
+                    l = l.Trim();
+                    bool hex = l.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
+                    if (ulong.TryParse(hex ? l[2..] : l, hex ? System.Globalization.NumberStyles.AllowHexSpecifier : System.Globalization.NumberStyles.None,
+                                       System.Globalization.CultureInfo.InvariantCulture, out ulong u))
+                        luid = unchecked((long)u);
+                }
+                if (meta.TryGetValue("DxgiAdapterNumber", out var n)
+                    && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int i))
+                    number = i;
+            }
+            catch { /* 메타데이터를 안 주는 런타임 — PCI ID 로만 맞춘다 */ }
+            return new(hw.VendorId, hw.DeviceId, luid, number);
+        }
+
+        /// <summary>
+        /// EP 장치 목록에서 이 DXGI 어댑터와 <b>같은 장</b>을 고른다 (목록의 순번 — 없으면 -1).
+        /// EP 장치 목록의 순서는 DXGI 열거 순서가 아니고, 같은 GPU 가 두 장이면 PCI 벤더·장치 ID 도 같아 ID 로는 못 가른다 —
+        /// 데스크탑(RTX 5060 Ti 두 장, 2026-12-18)에서 목록이 어댑터 1 부터 나와 'ID 가 같은 첫 장치'가 앱이 고른 장(바탕화면이 있는 GPU 0)이 아닌
+        /// GPU 1 이 됐다. 앱은 자기가 GPU 0 에 있다고 보고 VLM 을 '다른 장'인 GPU 1 로 보내므로(<c>OllamaVlmClient.MainGpuFor</c>) 둘이 한 장에 올라가 서로 느려졌다.
+        /// ① LUID 가 같은 장치 ② LUID 를 못 읽은 장치 가운데 DXGI 순번·PCI ID 가 같은 것 ③ PCI ID 가 같은 첫 장치(예전 동작 — 어느 장인지는 모른다)
+        /// </summary>
+        internal static int PickFor(IReadOnlyList<DeviceKey> devices, GpuAdapters.Adapter adapter)
+        {
+            for (int i = 0; i < devices.Count; i++)
+                if (devices[i].Luid == adapter.Luid) return i;
+            for (int i = 0; i < devices.Count; i++)
+                if (devices[i].Luid == null && devices[i].AdapterNumber == adapter.Index
+                    && devices[i].VendorId == adapter.VendorId && devices[i].DeviceId == adapter.DeviceId) return i;
+            for (int i = 0; i < devices.Count; i++)
+                if (devices[i].VendorId == adapter.VendorId && devices[i].DeviceId == adapter.DeviceId) return i;
+            return -1;
+        }
+
+        /// <summary>
+        /// 고른 DXGI 어댑터와 같은 장의 EP 장치 (<see cref="PickFor"/> — DirectML · TensorRT 가 같이 쓴다). 그 장에 이 EP 의 장치가 없으면 null (호출 측이 대체 장치를 고른다).
+        /// EP 카탈로그에서 받는 공급자(TensorRT)는 등록한 뒤에야 보인다
+        /// </summary>
+        internal static OrtEpDevice? FindGpuDevice(string epName, GpuAdapters.Adapter adapter)
+        {
+            EnsureEnv();
+            var devices = OrtEnv.Instance().GetEpDevices().Where(d => d.EpName == epName).ToList();
+            int i = PickFor(devices.ConvertAll(KeyOf), adapter);
+            return i >= 0 ? devices[i] : null;
         }
 
         /// <summary>등록된 실행 공급자의 장치 (예: VitisAIExecutionProvider · NPU). EP 카탈로그에서 등록한 뒤에야 보인다</summary>

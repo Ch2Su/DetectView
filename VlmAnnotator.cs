@@ -314,7 +314,8 @@ namespace DetectView
         /// Ollama 의 순번은 Ollama(CUDA)가 센 것이라 DXGI 어댑터와 직접 맞출 길이 없다 — NVIDIA 어댑터가 둘 이상이고 앱의 GPU(<see cref="GpuAdapters.Best"/>)가
         /// 그중 하나일 때만, DXGI 의 NVIDIA 순서가 Ollama 의 순서와 같다고 보고 앱의 GPU 가 첫째면 1, 아니면 0 을 보낸다.
         /// 맞춤이 틀려도 VLM 이 앱과 같은 장에 오를 뿐이다(고치기 전과 같다). NVIDIA 가 하나이거나(노트북 — AMD 내장 + NVIDIA) 앱이 NVIDIA 가 아니면 보내지 않는다.
-        /// 앱의 DirectML 장치는 같은 벤더·장치 ID 의 첫 장치라(<c>FindDmlDevice</c>) 같은 카드 두 장이면 DXGI Best 와 같은 장이라는 보장은 없다 — 이 PC 에선 같았다(GPU 0)
+        /// 앱의 추론 장치(DirectML · TensorRT)는 그 Best 어댑터와 같은 장으로 고른다(<c>WindowsMlExecutionProvider.PickFor</c> — LUID). 2026-12-18 전엔 EP 장치 목록에서
+        /// 벤더·장치 ID 가 같은 첫 장치를 썼는데, 목록이 어댑터 1 부터 나온 날 앱이 GPU 1 에서 돌아 여기서 보낸 순번 1 과 겹쳤다(재생 중 VLM 1.6 → 2.2~2.8초 · VLM 요청 동안 추론 5.7 → 10 ms)
         /// </summary>
         private static int PickMainGpu()
         {

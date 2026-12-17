@@ -12,6 +12,7 @@
 #   4) 준비하는 사이 다른 장치를 골랐는데 앞 준비가 실패 (2026-11-25 — Debug 빌드의 결함 주입 trt-prep-fail: TensorRT 준비가 2.5초 뒤 실패):
 #      GPU 로 물린 뒤엔 실패 문구가 뜨지 않고 선택이 GPU 그대로, 물리지 않은 준비의 실패는 그대로 알린다
 #   5) 기본 장치(2026-12-06): 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 TensorRT 로, --gpu 면 GPU 그대로 (다른 테스트는 모두 --gpu 로 띄운다 — Common.ps1 Start-DetectView)
+#      + 같은 GPU 가 두 장인 PC 에선 추론(TensorRT · DirectML)이 앱이 고른 GPU 한 장에서 도는지 — 앱의 GPU 메모리가 다른 장에 잡히면 안 된다 (2026-12-18)
 #   NPU(AMD Ryzen AI · VitisAI)가 없는 PC 거나 짝 모델이 없으면 2) 는, NVIDIA RTX 가 아니거나 FP16 짝이 없으면 2b) 는 [INFO] 로 건너뛴다
 #   (1)·3) 은 둘 없이도 돈다)
 #
@@ -271,6 +272,32 @@ function Wait-Device($Proc, $Root, [string]$Pattern, [int]$TimeoutSec, $Latency 
         Start-Sleep -Milliseconds 250
     }
     return @{ Ok = $false; Seconds = $sw.Elapsed.TotalSeconds; Seen = $seen }
+}
+
+# 앱 프로세스의 어댑터(LUID)별 전용 GPU 메모리(MiB) — 성능 카운터 'GPU Process Memory'. 못 읽으면 $null
+function Get-AppGpuMemory([int]$ProcId) {
+    $bs = [char]92
+    try { $c = Get-Counter ("{0}GPU Process Memory(pid_{1}_*){0}Dedicated Usage" -f $bs, $ProcId) -ErrorAction Stop }
+    catch { return $null }
+    $mem = @{}
+    foreach ($s in $c.CounterSamples) {
+        if ($s.InstanceName -match 'luid_0x[0-9a-f]+_0x([0-9a-f]+)') { $mem[$Matches[1]] = [double]$mem[$Matches[1]] + $s.CookedValue / 1MB }
+    }
+    $mem
+}
+
+# 추론이 앱이 고른 GPU 에서 도는가 (2026-12-18). 같은 GPU 가 두 장인 PC 에서 Windows ML 의 EP 장치 목록이 DXGI 순서와 달리 나온 날,
+# 'PCI ID 가 같은 첫 장치'를 쓰던 앱의 추론(DirectML · TensorRT)이 바탕화면이 없는 장으로 가 '앱과 다른 장'으로 보낸 VLM 과 한 장에 올랐다.
+# 그러면 앱의 GPU 메모리가 두 장에 나뉜다(창을 그리는 장 130 MiB + 추론하는 장 180 MiB — 고친 뒤엔 한 장에 310 MiB · 다른 장 0, 데스크탑 실측).
+# 같은 이름의 GPU 가 둘 이상일 때만 본다 — 하이브리드 노트북은 창은 내장 · 추론은 외장이라 나뉘는 게 정상이다.
+# 목록 순서가 DXGI 와 같은 날엔 고치기 전 코드도 통과한다 (순서는 부팅마다 다를 수 있다 — 규칙 자체는 TrackerCheck gpu 가 만든 목록으로 본다)
+function Test-InferenceOnChosenGpu($Proc, [string]$Label) {
+    $same = @(Get-CimInstance Win32_VideoController | Group-Object Name | Where-Object { $_.Count -ge 2 })
+    if ($same.Count -eq 0) { Note $Label '같은 GPU 가 두 장인 PC 가 아니라 건너뜀'; return }
+    $mem = Get-AppGpuMemory $Proc.Id
+    if ($null -eq $mem -or $mem.Count -eq 0) { Note $Label 'GPU 메모리 카운터를 못 읽어 건너뜀'; return }
+    $used = @($mem.GetEnumerator() | Where-Object { $_.Value -ge 32 })
+    Check $Label ($used.Count -eq 1) (($mem.GetEnumerator() | Sort-Object Name | ForEach-Object { 'LUID 0x{0} {1:N0} MiB' -f $_.Name, $_.Value }) -join ' · ')
 }
 
 # exe 폴더를 하드 링크로 본뜬다 (같은 볼륨이면 복사 없이 금방). 안 되면 복사. 바꿀 파일은 링크를 지우고 새로 놓는다
@@ -662,6 +689,7 @@ try {
     if ($help -notmatch 'TensorRT 를 쓸 수 없음') {
         Check '기본 장치: 인자 없이 띄우면 TensorRT 로' ($title -match '\(TensorRT · FP16\)$' -and (Get-SelectedDevice $root) -eq 'TensorRT' -and -not (Get-DeviceStatus $root)) `
             "제목='$title' · 선택='$(Get-SelectedDevice $root)' · 상태바='$(Get-DeviceStatus $root)'"
+        Test-InferenceOnChosenGpu $proc 'TensorRT 가 앱이 고른 GPU 한 장에서 (GPU 메모리가 다른 장에 없음)'
     }
     else {
         Check '기본 장치: TensorRT 를 못 쓰면 GPU 에 머묾' ($title -match '\(DirectML\)$' -and (Get-SelectedDevice $root) -eq 'GPU') `
@@ -675,6 +703,7 @@ try {
     $proc.Refresh()
     Check '--gpu 로 띄우면 확인 뒤에도 GPU 그대로' ($proc.MainWindowTitle -match '\(DirectML\)$' -and (Get-SelectedDevice $root) -eq 'GPU' -and -not (Get-DeviceStatus $root)) `
         "제목='$($proc.MainWindowTitle)' · 선택='$(Get-SelectedDevice $root)'"
+    Test-InferenceOnChosenGpu $proc 'DirectML 이 앱이 고른 GPU 한 장에서 (GPU 메모리가 다른 장에 없음)'
     Stop-DetectView $proc; $proc = $null
 }
 catch { Check '예외' $false (Format-Error $_) }

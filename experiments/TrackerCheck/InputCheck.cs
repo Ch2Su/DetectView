@@ -47,12 +47,12 @@ static class InputCheck
     static readonly (string Name, SKSamplingOptions Sampling, InterpolationFlags Cv)[] Modes =
         [("nearest", OldSampling, NearestExact), ("linear", AppSampling, InterpolationFlags.Linear)];
 
-    /// <summary>본 앱 CreateGpuYolo 와 같은 GPU(GpuAdapters.Best → PCI ID 로 DirectML 장치)에 세션을 만든다. options 의 축소 방식은 실행 중에 바꿔도 다음 검출부터 듣는다</summary>
+    /// <summary>본 앱 CreateGpuYolo 와 같은 GPU(GpuAdapters.Best → 그 어댑터와 같은 장의 DirectML 장치)에 세션을 만든다. options 의 축소 방식은 실행 중에 바꿔도 다음 검출부터 듣는다</summary>
     public static (Yolo Yolo, YoloOptions Options, string Gpu) Open(string modelPath, SKSamplingOptions sampling)
     {
         var best = GpuAdapters.Best(GpuAdapters.Enumerate());
-        var device = WindowsMlExecutionProvider.FindDmlDevice(best?.VendorId ?? 0, best?.DeviceId ?? 0)
-                     ?? throw new InvalidOperationException("DirectML 장치를 PCI ID 로 찾지 못함");
+        var device = (best is { } b ? WindowsMlExecutionProvider.FindDmlDevice(b) : null)
+                     ?? throw new InvalidOperationException("고른 어댑터의 DirectML 장치를 찾지 못함");
         var options = new YoloOptions
         {
             ExecutionProvider = new WindowsMlExecutionProvider(modelPath, device),

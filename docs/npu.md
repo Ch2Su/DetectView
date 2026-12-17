@@ -15,6 +15,30 @@
 가속 장치 둘의 EP 는 **Windows ML EP 카탈로그**로 들어온다 — 새 NuGet 이 없다(CLAUDE.md '절대 건드리면 안 되는 것들' 1번). 카탈로그는 그 PC 에 맞는 EP 만 준다(TensorRT 는 NVIDIA RTX 30 이후, VitisAI 는 AMD NPU).
 셋 다 같은 `WindowsMlExecutionProvider` 에 EP 장치만 바꿔 넘기고 입력(`YoloLetterbox`)·출력 해석은 같다. 가속 장치는 **짝 모델이 지금 `best.onnx` 의 짝일 때만** 쓴다.
 
+### 어느 GPU 에서 도는가 (2026-12-18)
+
+GPU(DirectML)와 TensorRT 는 **앱이 고른 어댑터 한 장**에서 돈다(`SelectBestGpu` → `GpuAdapters.Best` — 같은 GPU 가 두 장이면 DXGI 순번이 앞선 장 = 바탕화면이 있는 GPU 0).
+EP 장치는 그 어댑터와 **LUID 가 같은 것**을 고른다(`WindowsMlExecutionProvider.PickFor` — 장치의 하드웨어 메타데이터 `LUID` · `DxgiAdapterNumber` 를 읽는다):
+① LUID 가 같은 장치 ② LUID 를 못 읽은 장치 가운데 DXGI 순번·PCI ID 가 같은 것 ③ PCI ID 가 같은 첫 장치(예전 동작 — 어느 장인지는 모른다).
+TensorRT 는 고른 장에 장치가 없으면(NVIDIA RTX 가 아닌 장을 골랐을 때) 첫 TensorRT 장치로 간다.
+
+- **까닭**: Windows ML 의 EP 장치 목록은 DXGI 열거 순서가 아니고, 같은 GPU 두 장은 PCI 벤더·장치 ID 도 같다. 'ID 가 같은 첫 장치'(DirectML) · '첫 GPU 장치'(TensorRT)를 쓰던 때,
+  데스크탑(RTX 5060 Ti 두 장)에서 목록이 어댑터 1 부터 나온 날 추론이 GPU 1 에서 돌았다(12-18. 12-05 실측 땐 GPU 0 이었다 — 순서는 부팅·드라이버에 따라 달라지는 것으로 보인다).
+  앱은 자기가 GPU 0 에 있다고 보고 VLM 을 GPU 1 로 보내므로([vlm-annotation.md](vlm-annotation.md) '올릴 GPU') 둘이 한 장에 올랐다
+- **실측**(데스크탑 12-18 · Debug 빌드 · test6 재생 중 · VLM 4B 는 GPU 1 · 요청은 앱과 같은 것 세 번):
+
+  | | 앱 프로세스의 전용 GPU 메모리 · 엔진 사용률 (GPU 0 / GPU 1) | 재생 중 VLM 요청 한 번 | 처리 FPS 중앙 (최소) |
+  |---|---|---|---|
+  | DirectML — 고치기 전 | 185 MiB · 12% / **710 MiB · 61%** | 2.74~2.76초 | 35.7 (21.2) |
+  | DirectML — 고친 뒤 | **894 MiB · 61%** / 0 · 0% | 1.66~1.98초 | 35.6 (33.9) |
+  | TensorRT — 고치기 전 | 304 MiB · 7% / **280 MiB · 34%** | 2.18~2.20초 | 74.5 (51.8) |
+  | TensorRT — 고친 뒤 | **464 MiB · 36%** / 0 · 0% | 1.69~1.90초 | 76.4 (69.1) |
+
+  앱이 쉴 때 같은 요청은 1.58~1.95초다. 재생 없이 띄우기만 해도 갈린다 — 고치기 전 130 + 181~184 MiB 로 두 장에 나뉘고 고친 뒤 한 장에 311~316 MiB(다른 장 0)
+- **확인**: `TrackerCheck gpu`(만든 목록으로 규칙 + 이 PC 의 DirectML 장치가 고른 어댑터와 같은 LUID 인지 — 옛 방식은 그날 장치 LUID 71503 ≠ 어댑터 58555 로 실패) ·
+  `Test-NpuSwitch` 5(같은 GPU 가 두 장인 PC 에서 앱의 GPU 메모리가 한 장에만 — 고치기 전 배포본은 둘 다 실패). 목록이 DXGI 순서로 나오는 날엔 옛 코드도 통과한다
+- 하이브리드 노트북(AMD 내장 + NVIDIA)에선 확인하지 않았다 — 거긴 PCI ID 가 달라 예전 방식으로도 맞았고, LUID 가 같은 장치가 없으면 ③ 으로 내려가 예전과 같다
+
 ## 앱의 장치 전환 (`MainWindow.Npu.cs` — TensorRT 쪽은 `MainWindow.Trt.cs`)
 
 ### 켤 때 · 기본 장치
@@ -63,7 +87,8 @@
 - 콤보 툴팁은 `지금: …` · `GPU: …` · `TensorRT: …` · `NPU: …` 순(NPU 가 끝 줄). 준비한 뒤엔 항목 툴팁 끝에 `컴파일 캐시 키: …`(NPU) · `엔진 캐시 키: …`(TensorRT)가 붙는다 — 테스트가 이 줄로 키 폴더를 찾는다
 - 쓸 수 없는 사유는 `NPU 를 쓸 수 없음: …` · `TensorRT 를 쓸 수 없음: …` 뒤에 붙는다(짝 없음 · 양자화 모델/FP16 짝 모델이 아님 · `best.onnx 가 바뀌어 … 와 짝이 안 맞음` · 실행 공급자가 없음 · 확인 실패).
   GPU 로드 실패 때만 접두어 없이 `GPU 모델 로드에 실패해 쓸 수 없음`
-- TensorRT 제목의 GPU 이름은 EP 장치의 PCI ID 로 DXGI 어댑터에서 찾는다(EP 장치 정보엔 제조사뿐)
+- TensorRT 제목의 GPU 이름은 고른 어댑터의 이름이다(장치가 다른 GPU 면 EP 장치의 PCI ID 로 DXGI 어댑터에서 찾는다 — EP 장치 정보엔 제조사뿐).
+  같은 GPU 가 두 장이면 이름이 같아 제목으로는 어느 장인지 알 수 없다(위 '어느 GPU 에서 도는가')
 
 ## 캐시 키 (`CacheKeyFor` — 두 가속 장치 공용)
 

@@ -84,7 +84,9 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 - 실행 공급자는 직접 둔다: `WindowsMlExecutionProvider.cs`(YoloDotNet `IExecutionProvider` 구현 — YoloDotNet 의 DirectML 공급자 MIT 소스 바탕). YoloDotNet 본체는 ORT 를 참조하지 않고 세션을 리플렉션으로 읽는다.
   원본과 다른 점 둘: FP16 출력 버퍼를 **모든 차원의 곱**으로 잡는다, 생성자에서 세션을 만든 뒤 실패하면 세션을 해제하고 넘긴다
 - **TensorRT 도 이 런타임으로 쓴다** — Windows ML EP 카탈로그의 NVIDIA TensorRT for RTX EP(`NvTensorRTRTXExecutionProvider`). 새 NuGet 을 넣지 말 것(위 이름 겹침). 실측·대가는 "추론 장치"
-- DirectML 장치는 DXGI 어댑터의 **PCI 벤더·장치 ID 로** 맞춘다(`SelectBestGpu` → `FindDmlDevice`). 같은 GPU 가 두 장이면 ID 가 같은데 앱은 GPU 0(바탕화면이 있는 장)에서 돈다.
+- 추론 장치(DirectML · TensorRT)는 고른 DXGI 어댑터(`SelectBestGpu` — `GpuAdapters.Best`)와 **같은 장을 LUID 로** 맞춘다(`WindowsMlExecutionProvider.PickFor` ← `FindDmlDevice` · `FindGpuDevice`).
+  같은 GPU 가 두 장이면 앱은 GPU 0(바탕화면이 있는 장)에서 돈다. **EP 장치 목록의 '첫 장치'나 PCI ID 만으로 고르던 길로 되돌리지 말 것** — 목록은 DXGI 순서가 아니고(부팅마다 다를 수 있다) 같은 GPU 두 장은 PCI ID 도 같아,
+  추론이 GPU 1 에서 돌아 '앱과 다른 장'으로 보낸 VLM 과 한 장에 올랐다(2026-12-18 — docs/npu.md '어느 GPU 에서 도는가' · `Test-NpuSwitch` 5 · `TrackerCheck gpu`).
   못 찾으면 첫 DirectML 장치로 돌고 제목에 `<벤더> GPU` 로 드러난다
 - 검증법: 출력의 `runtimes\win-x64\native\onnxruntime.dll` 이 **23.1 MB · 파일 버전 1.30.1**, `DirectML.dll` 17.8 MB(1.15.4). 실행 중 프로세스 모듈에 이 둘이 올라와 있어야 한다
 - TFM 은 `net10.0-windows10.0.19041.0`(Windows ML 의 WinRT API 때문). **22621 이상으로 올리지 말 것** — `Vortice.DXGI` 가 그 TFM 전용 빌드로 바뀐다
@@ -297,7 +299,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - Ollama 는 사용자가 띄운다 — 앱은 HTTP 로만 부른다(새 NuGet 없음). 끄거나 창을 닫으면 모델을 내린다(GPU 메모리 약 4 GB). CPU 로 돌려도 앱이 GPU 때만큼 또는 더 느려져 GPU 로 돈다
 - UI 테스트는 가짜 VLM(`DETECTVIEW_TEST_FAULTS=vlm-fake` 등 — Debug 만)으로 돈다. 행의 UIA 이름(`DisplayName`)은 그대로 두고 VLM 은 ItemStatus·툴팁(HelpText)으로 낸다
 - **VLM 을 올릴 GPU**(사용자 결정 — docs/vlm-annotation.md '올릴 GPU'): NVIDIA 어댑터가 둘 이상이면 앱과 다른 장의 순번을 요청 옵션 `main_gpu` 로 보낸다(`OllamaVlmClient.MainGpuFor` — DXGI 의 NVIDIA 순서 = Ollama 순서로 본다.
-  앱과 같은 GPU 0 에 올리면 앱이 −30%, 다른 장이면 ±0). **모든 요청에 같은 값**(순번이 바뀌면 Ollama 가 모델을 다시 올린다), Ollama 가 500 이면 순번을 버리고 다시 부른다. NVIDIA 가 하나면 보내지 않아 요청이 실험과 같다
+  앱과 같은 GPU 0 에 올리면 앱이 −30%, 다른 장이면 ±0). 앱이 그 어댑터(`GpuAdapters.Best`)에서 돈다는 데 기댄다 — 추론 장치를 LUID 로 맞추는 까닭(1번). **모든 요청에 같은 값**(순번이 바뀌면 Ollama 가 모델을 다시 올린다), Ollama 가 500 이면 순번을 버리고 다시 부른다. NVIDIA 가 하나면 보내지 않아 요청이 실험과 같다
 - **이미 재 보고 접은 제안 — 다시 꺼내기 전에 그 문서를 본다**: 질문에 추적기의 '멈춤' 사실 넣기(쏠림만 생긴다) · '움직임을 쓰지 말라'는 지시(모델이 따르지 않는다) · `num_ctx` 줄이기 ·
   모델 바꾸기(16 GB 에 들어가는 후보 여섯) · 시간순 그림(앞뒤 세 칸). Qwen4-35B-A3B 는 처음으로 4B 보다 나았지만 새 장면에선 이점이 반쯤만 남았고 GPU 두 장에 21 GiB 다 → **앱은 4B 그대로**(바꿀지는 사용자)
 
@@ -400,8 +402,9 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 전체 코드 리뷰의 버그 10건을 고친 판 — Debug `Run-All` 459 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(202 — 12-18). 배포본은 `4b68f31`(12-18, 같은 판) — `Run-All -ExeDir publish` 367 모두 통과(다시 돌린 것 없음)
+- 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 추론 장치를 고른 어댑터와 LUID 로 맞춘 판 — Debug `Run-All` 461 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(202 — 12-18) · `TrackerCheck gpu` 모두 통과. 배포본은 `4b68f31`(12-18, 그 앞 판 — 장치 맞춤이 안 들어갔다) — `Run-All -ExeDir publish` 367 모두 통과(다시 돌린 것 없음).
+  **그 배포본은 `Test-NpuSwitch` 5 의 새 검사 둘(앱의 GPU 메모리가 한 장에만)에서 실패한다** — EP 목록이 어댑터 1 부터 나오는 날에, 다시 배포하기 전까지
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

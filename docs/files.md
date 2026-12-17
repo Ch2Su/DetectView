@@ -31,7 +31,7 @@
 | `MainWindow.Inference.cs` | 모델 로드·창 제목(`DescribeModel`), GPU 선택(`SelectBestGpu`·`CreateGpuYolo` — 판정은 `GpuAdapters`), 검출 진입점 `ProcessFrame`·`DetectTile`·`DetectBgra`(모두 `YoloLetterbox` 를 거쳐 `_yoloLock` 안에서). `InputSampling`(쌍선형)은 레터박스를 거치지 않는 길이 생길 때의 대비 |
 | `YoloLetterbox.cs` † | YOLO 입력 레터박스를 OpenCV 쌍선형으로 직접 만들어 YoloDotNet 에 넘기고 박스를 +0.5 해 되돌린다 (docs/screen-hud.md '입력 축소'). 모델 입력 크기 `InputSize`(정사각형이 아닐 수 있다)는 SAHI 타일·창 제목도 읽는다 |
 | `Detection.cs` † | 검출 결과 `Det`(추적 번호 `TrackId`·`Stationary`·유고 후보 `Incident` 는 init 속성)와 같은 자리 중복 박스 판정 `DuplicateBoxes`(앱 표시·추적기 공용 — CLAUDE.md '절대 건드리면 안 되는 것들' 3번) |
-| `WindowsMlExecutionProvider.cs` † | YoloDotNet 실행 공급자 — Windows ML 의 ONNX Runtime 으로 DirectML·NPU·TensorRT 세션을 돌린다. `FindDmlDevice` 로 PCI ID 매칭 (같은 곳 1번) |
+| `WindowsMlExecutionProvider.cs` † | YoloDotNet 실행 공급자 — Windows ML 의 ONNX Runtime 으로 DirectML·NPU·TensorRT 세션을 돌린다. 고른 어댑터와 같은 장의 EP 장치를 LUID 로 고른다(`PickFor` ← `FindDmlDevice` · `FindGpuDevice` — 같은 곳 1번) |
 | `GpuAdapters.cs` † | GPU 어댑터 목록(DXGI 하드웨어)과 고성능/저전력 판정 — 내장 여부(DXCore `IsIntegrated`)로 가르고 못 읽으면 전용 VRAM. 추론 GPU 선택과 HUD 안내(`DisplayTopology.FindMonitorGpu`)가 같은 함수(`IsHighPerformance`·`Best`)를 쓴다 |
 | `MainWindow.Npu.cs` | 추론 장치 GPU·TensorRT·NPU 전환의 상태 기계(`_onDevice`·`_wantDevice`·`_prepDevice`)와 왼쪽 패널 '추론 장치', NPU 준비(짝 모델 확인 → VitisAI EP 준비 → 백그라운드 컴파일 → `_yolo` 교체) |
 | `MainWindow.Trt.cs` | TensorRT 준비 — FP16 짝 확인(`CheckTrtModel`) → TensorRT for RTX EP 준비 → 백그라운드 엔진 만들기. 전환은 `MainWindow.Npu.cs` 의 상태 기계 |

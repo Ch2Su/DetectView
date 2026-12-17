@@ -23,13 +23,14 @@ if (args.Length == 3 && args[0] == "compare") return Compare(args[1], args[2]);
 if (args.Length != 2 || args[0] != "detect") { Console.WriteLine("사용법: detect <결과.csv> | compare <기준.csv> <비교.csv>"); return 2; }
 
 string modelPath = Path.Combine(repo, "best.onnx");
-var (gpuIndex, gpuName, vendorId, deviceId) = SelectBestGpu();
+var best = GpuAdapters.Best(GpuAdapters.Enumerate());
+string gpuName = best?.Name ?? "GPU";
 #if OLD_RUNTIME
-var provider = new DirectMLExecutionProvider(modelPath, gpuIndex);
+var provider = new DirectMLExecutionProvider(modelPath, best?.Index ?? 0);
 string runtime = "ONNX Runtime DirectML 1.23 (YoloDotNet 공급자)";
 #else
-var device = WindowsMlExecutionProvider.FindDmlDevice(vendorId, deviceId)
-             ?? throw new InvalidOperationException("DirectML 장치를 PCI ID 로 찾지 못함");
+var device = (best is { } chosen ? WindowsMlExecutionProvider.FindDmlDevice(chosen) : null)
+             ?? throw new InvalidOperationException("고른 어댑터의 DirectML 장치를 찾지 못함");
 var provider = new WindowsMlExecutionProvider(modelPath, device);
 string runtime = "Windows ML (WindowsMlExecutionProvider)";
 #endif
@@ -66,11 +67,6 @@ foreach (var v in new[] { "test1.mp4", "test2.mp4", "test3.mp4", "test4.mp4", "t
 }
 Console.WriteLine($"프레임 {frameNo}장, 검출 {total}개 → {args[1]}");
 return 0;
-
-// 본 앱 SelectBestGpu 와 같은 판정 — 루트 GpuAdapters.cs 를 두 빌드 모두 링크한다 (내장이 아닌 GPU 우선, 그중 전용 VRAM 최대).
-// 옛 공급자는 DXGI 열거 순번, Windows ML 은 PCI ID 를 쓴다
-static (int index, string name, uint vendorId, uint deviceId) SelectBestGpu() =>
-    GpuAdapters.Best(GpuAdapters.Enumerate()) is { } a ? (a.Index, a.Name, a.VendorId, a.DeviceId) : (0, "GPU", 0u, 0u);
 
 // 프레임마다 같은 라벨·IoU ≥ 0.5 를 IoU 큰 순으로 1:1 짝짓고, 짝의 좌표·신뢰도 차이와 한쪽에만 있는 검출을 센다
 static int Compare(string refPath, string testPath)

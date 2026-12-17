@@ -73,11 +73,11 @@ namespace DetectView
         // GPU 로 돌 때의 창 제목. 테스트가 "(DirectML)" 로 GPU 초기화 성공을 확인하므로 형식을 바꾸지 말 것
         private string GpuTitle(Yolo yolo) => $"DetectView — {DescribeModel(yolo)} — {_gpuName} (DirectML)";
 
-        // DirectML(GPU) 추론 — 외장 GPU 를(가릴 수 없으면 전용 VRAM 이 가장 큰 GPU) 골라, Windows ML 의 DirectML 장치와 PCI ID 로 맞춘다
+        // DirectML(GPU) 추론 — 외장 GPU 를(가릴 수 없으면 전용 VRAM 이 가장 큰 GPU) 골라, Windows ML 의 DirectML 장치 가운데 그 어댑터와 같은 장(LUID)을 쓴다
         private static (Yolo Yolo, string GpuName) CreateGpuYolo(string modelPath)
         {
-            var (gpuName, vendorId, deviceId) = SelectBestGpu();
-            var device = WindowsMlExecutionProvider.FindDmlDevice(vendorId, deviceId);
+            var (gpuName, adapter) = SelectBestGpu();
+            var device = adapter is { } a ? WindowsMlExecutionProvider.FindDmlDevice(a) : null;
             if (device == null)
             {
                 device = WindowsMlExecutionProvider.FirstDmlDevice()
@@ -115,16 +115,17 @@ namespace DetectView
 
         // 추론 GPU: 내장이 아닌 GPU 중 전용 VRAM 이 가장 큰 것 (GpuAdapters.Best — HUD 안내의 고성능/저전력과 같은 판정).
         // 전용 VRAM 만 보던 예전엔 내장 GPU 의 전용 메모리를 외장 이상으로 잡은 PC(AMD VGM·BIOS UMA)에서 내장 GPU 로 옮겨 갔다 (이슈 #3).
-        // 순번이 아니라 PCI 벤더·장치 ID 를 돌려준다 — Windows ML 의 EP 장치 목록은 DXGI 와 순서가 같다는 보장이 없다
-        private static (string name, uint vendorId, uint deviceId) SelectBestGpu()
+        // 순번이 아니라 어댑터(LUID · PCI ID)를 돌려준다 — Windows ML 의 EP 장치 목록은 DXGI 와 순서가 다를 수 있고(데스크탑에서 어댑터 1 이 먼저 나왔다 — 2026-12-18),
+        // 같은 GPU 가 두 장이면 PCI ID 도 같아 LUID 로 맞춰야 고른 장에서 돈다 (WindowsMlExecutionProvider.PickFor). DirectML · TensorRT 가 같은 어댑터를 쓴다
+        private static (string name, GpuAdapters.Adapter? adapter) SelectBestGpu()
         {
             try
             {
                 if (GpuAdapters.Best(GpuAdapters.Enumerate()) is { } best)
-                    return (best.Name, best.VendorId, best.DeviceId);
+                    return (best.Name, best);
             }
-            catch { /* 실패하면 ID 0 → 호출 측이 첫 DirectML 장치로 대체 */ }
-            return ("GPU", 0, 0);
+            catch { /* 실패하면 어댑터 없음 → 호출 측이 첫 장치로 대체 */ }
+            return ("GPU", null);
         }
 
         // ---------- 프레임 처리 (BGR Mat → 검출 → BitmapSource + 박스) ----------
