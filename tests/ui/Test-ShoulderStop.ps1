@@ -3,10 +3,10 @@
 #   발을 품은 차로·갓길 구역 가운데 가장 작은 것(Z2 갓길)이 이긴다 → '갓길 정차 (낮음)'. 시안 '갓길 정차 알림' 안 2(사용자 선택): 빨강 = 차로, 호박 = 갓길.
 #   재생하면서 0.03초 간격으로 위치·헤더의 두 표시(Txt_EventIncident 빨강 · Txt_EventShoulder 호박 — 없으면 UIA 에서 사라짐)·박스 번호(검출 수 칸 UIA ItemType 의 '정지 갓길')를 기록한다.
 #
-#   1) 선언 전(5초 전): 두 표시·박스 표시 없음
+#   1) 선언 전(0.5~4.8초): 두 표시·박스 표시 없음
 #   2) 선언 뒤(7~10.3초): 헤더에 '갓길 정차 1' 만('⚠ 유고 후보' 는 없음), 그 차의 박스 번호에 '갓길'(차로 후보의 '유고' 가 아님)
 #   3) 로그: '⚠ TRUCK #14 Z2 갓길 갓길 정차 (낮음)' 행 (5~9초 사이), 카메라가 돈 뒤 그 차의 '관찰 끊김 (화면 전환) — 확인 필요' 행도 Z2 갓길
-#   4) 카메라가 돈 뒤(11.7초~): 두 표시·박스 표시가 사라짐
+#   4) 카메라가 돈 뒤(11.7~16초): 두 표시·박스 표시가 사라짐
 #   5) CSV: incident 행이 Z2 · shoulder (event 이름은 차로 후보와 같은 incident — 구역 유형 열로 가른다)
 #   색(호박 행 바탕·막대·박스)은 UIA 로 읽을 수 없다 — -Shot 을 주면 선언 뒤 멈춘 화면(로그 펼침)을 PNG 로 남긴다
 #
@@ -75,9 +75,11 @@ try {
     $ok = WaitFor { (NameOf $status) -like '파일:*' -and (NameOf $play) -eq '일시정지' } 10000
     Check '파일 재생 시작 (구역 파일을 읽음)' $ok "상태='$(NameOf $status)'"
 
-    # 9.5초까지 재생하고 멈춰(카메라가 도는 10.5초 전) 선언된 화면을 본 뒤, 이어 14.6초까지 — 카메라가 돈 뒤(11.7초~) 표본을 넉넉히(13.6초까지는 7개뿐인 실행이 있었다).
-    # 표본 수는 UIA 읽기 속도에 달렸다(초당 4~5개 — 평소 54~67개). 전체 문턱은 표본이 전반적으로 성긴지만 거칠게 보니 Test-SceneChange 와 같은 40 으로 둔다
-    # (60 이던 때는 평소 값에 걸쳐 앱이 멀쩡해도 세 번에 한 번 실패했다). 값을 보는 구간마다 최소 표본 수는 아래 검사들이 따로 요구한다(10 · 10 · 8)
+    # 9.5초까지 재생하고 멈춰(카메라가 도는 10.5초 전) 선언된 화면을 본 뒤, 이어 16초까지 재생한다.
+    # 표본 수는 UIA 읽기 속도에 달렸다 — 이 테스트는 표본 하나에 드는 읽기가 많아 초당 3~5개뿐이다(Test-Incident 의 절반쯤).
+    # 그래서 전체 표본 수엔 문턱을 두지 않고(구간별 최소 수가 늘 먼저 걸린다) 값을 보는 구간마다 최소 수만 요구하며(10 · 10 · 8),
+    # 느린 날(초당 3개)에도 모자라지 않게 구간을 넉넉히 잡는다: 선언 전은 0.5초부터, 카메라가 돈 뒤는 16초까지
+    # (1.5초부터 · 14.6초까지일 땐 느린 날 10개 · 7개로 문턱에 걸치거나 모자랐다)
     $s = Sample-Playback $root $count 9500 20000
     Click $play
     $null = WaitFor { (NameOf $play) -eq '재생' } 3000
@@ -105,14 +107,14 @@ try {
     Click $toggle
     Click $play
     $null = WaitFor { (NameOf $play) -eq '일시정지' } 3000
-    $s2 = Sample-Playback $root $count 14600 20000
+    $s2 = Sample-Playback $root $count 16000 20000
     $all = @($s) + @($s2)
-    Check '표본을 충분히 모음' ($all.Count -ge 40 -and $all[-1].Pos -ge 14500) "표본 $($all.Count)개 · 마지막 위치 $([int]$all[-1].Pos) ms"
+    Check '16초까지 재생하며 표본을 모음' ($all[-1].Pos -ge 15900) "표본 $($all.Count)개 · 마지막 위치 $([int]$all[-1].Pos) ms"
 
     # 1) 선언 전
-    $early = @($all | Where-Object { $_.Pos -ge 1500 -and $_.Pos -lt 4800 })
+    $early = @($all | Where-Object { $_.Pos -ge 500 -and $_.Pos -lt 4800 })
     $earlyOn = @($early | Where-Object { $_.Incident -ne '' -or $_.Shoulder -ne '' -or $_.IncBoxes.Count -gt 0 -or $_.ShBoxes.Count -gt 0 })
-    Check '5초 전: 두 표시·박스 표시 없음 · 멈춘 트럭엔 정지 번호' ($early.Count -ge 10 -and $earlyOn.Count -eq 0 -and @($early | Where-Object { $_.Stationary.Count -gt 0 }).Count -gt 0) `
+    Check '5초 전(0.5~4.8초): 두 표시·박스 표시 없음 · 멈춘 트럭엔 정지 번호' ($early.Count -ge 10 -and $earlyOn.Count -eq 0 -and @($early | Where-Object { $_.Stationary.Count -gt 0 }).Count -gt 0) `
         "표본 $($early.Count)개 · 표시 있던 표본 $($earlyOn.Count)개 · 정지 표본 $(@($early | Where-Object { $_.Stationary.Count -gt 0 }).Count)개"
 
     # 2) 선언 뒤 — 헤더는 갓길 정차만, 박스 번호엔 '갓길'
@@ -122,7 +124,7 @@ try {
     $shId = if ($withBox.Count) { $withBox[0].ShBoxes[0] } else { 0 }
     Check "선언 뒤(7~10.3초): 헤더에 '$SH' 만 (⚠ 유고 후보 없음)" ($during.Count -ge 10 -and $withSh.Count -ge [Math]::Floor($during.Count * 0.9)) `
         "표본 $($during.Count)개 중 $($withSh.Count)개 · 처음 표본 '$(if ($during.Count) { $during[0].Incident })' / '$(if ($during.Count) { $during[0].Shoulder })'"
-    Check "선언 뒤: 멈춘 트럭의 박스 번호에 '갓길' (같은 번호가 정지이기도 함)" ($withBox.Count -ge [Math]::Floor($during.Count * 0.9) -and @($withBox | Where-Object { $_.Stationary -contains $shId }).Count -eq $withBox.Count) `
+    Check "선언 뒤: 멈춘 트럭의 박스 번호에 '갓길' (같은 번호가 정지이기도 함)" ($during.Count -ge 10 -and $withBox.Count -ge [Math]::Floor($during.Count * 0.9) -and @($withBox | Where-Object { $_.Stationary -contains $shId }).Count -eq $withBox.Count) `
         "갓길 번호 #$shId · 표본 $($withBox.Count)/$($during.Count)"
     $firstAt = @($all | Where-Object { $_.Shoulder -eq $SH } | Select-Object -First 1)
     Check '선언 시각이 약 5.2초 (차로와 같은 5초)' ($firstAt.Count -eq 1 -and $firstAt[0].Pos -ge 5000 -and $firstAt[0].Pos -le 7000) "처음 보인 위치 $(if ($firstAt.Count) { [int]$firstAt[0].Pos }) ms"
