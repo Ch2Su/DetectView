@@ -17,7 +17,12 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-18 — 지금 배포본 `a50720b`** (`26a427e` 에 선언된 유고 후보·갓길 정차의 박스를 검출 없이 0.3초까지 그려 두기를 더한 판 — docs/incident-detection.md '유고 규칙'의 앱 연결. 사이의 커밋은 테스트·문서뿐이다):
+- **2026-12-18 새벽 — 지금 배포본 `4b68f31`** (`a50720b` 에 전체 코드 리뷰의 버그 10건 수정을 더한 판 — 읽지 못한 기록 파일 지키기 · 검수의 돌발 여부와 이을 검수 고르기 · 화면 끝에 걸친 발 · VFR 의 지금 프레임 시크 ·
+  그려 둔 박스 · 사용자 표시 되살리기 · 다시 보기 직후 시크 · 재생 루프 예외 · VLM 리디렉션. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,244,023 바이트**(141.4 MB).
+  임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
+  띄우면 3.0초에 `(DirectML)`, 6.6초에 `(TensorRT · FP16)` · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`file-seek-late` · `file-loop-throw`)은 없다.
+  `Run-All -ExeDir publish` **367 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 앞 판 357 에서 는 10 은 `Test-Incident` 53 → 63: 새 9a-2 · 10 과 그 단계가 띄운 앱의 검사). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-18 — `a50720b` (`26a427e` 에 선언된 유고 후보·갓길 정차의 박스를 검출 없이 0.3초까지 그려 두기를 더한 판 — docs/incident-detection.md '유고 규칙'의 앱 연결. 사이의 커밋은 테스트·문서뿐이다):
   `DetectView.exe` **148,240,402 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
   띄우면 3.3초에 `(DirectML)`, 9.8초에 `(TensorRT · FP16)` · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
   `Run-All -ExeDir publish` **357 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 선언 뒤 표본 모두에 후보 박스: 38/38 · 21/21). 스마트 앱 컨트롤에 막히지 않았다
