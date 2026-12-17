@@ -22,6 +22,9 @@
 #   7b) 저장 실패가 남은 채 같은 영상을 다시 열면(8) 내리기 전에 다시 쓴다 — [검수 끝]이 막혀 실패한 뒤 막힘을 풀고 연다
 #   9) 막힌 채 다시 열면 한 번 더 써 보고도 실패 → 묻는 창(검수 줄만) → [저장하지 않고 열기]면 고른 것을 버리고 파일의 기록으로 열림(저장 못 했다는 문구 없음).
 #      그 뒤 다시 막힌 채 고르고 막힘을 풀어 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝에서 앱을 닫는 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
+#   9a-2) 표시한 프레임으로 곧바로 옮기면(멈춘 채 시크) 그 사용자 표시 행이 보인다 (2026-12-18 리뷰 9번)
+#   10) 잠긴 검수 파일(2026-12-18 리뷰 1번): 다른 프로그램이 label.json 을 혼자 쥔 채 영상을 열면 사유를 알리고 파일은 그대로 둔다 → 가) 잠긴 채 [검수 끝]은 저장 실패(원본 그대로 · .bad 없음)
+#      나) 잠금이 풀린 뒤 [다시 저장]은 원본을 .bad 로 남긴 뒤에 쓴다 다) 잠근 채 다시 열고 잠금을 푼 뒤 고르면 파일을 다시 읽어 지난 표시가 남는다
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -457,6 +460,20 @@ try {
         ($menuOk -and $ok -and $dlgOk -and $opened -and (NameOf $status) -notlike '*저장하지 못한 채*' -and $reviewBtn.Current.ItemStatus -eq '검수 끝' -and $null -eq (Read-Label).unmarked) `
         "메뉴 $menuOk · 막힌 동안 실패 $ok · $dlgText · 상태='$(NameOf $status)' · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · unmarked='$((Read-Label).unmarked)'"
 
+    # 9a-2) 표시한 프레임으로 곧바로 옮기면 그 행이 보인다 (2026-12-18 리뷰 9번 — 예전엔 재생이 그 시각을 '지날' 때만, 그것도 앞 프레임과 1.5초 안일 때만 넣어
+    #       옮겨 간 프레임의 표시가 안 보였다). 9a 에서 막 다시 열어 로그가 비었다 — 표시(7초대)보다 한참 앞에서 멈추고 그 시각으로 옮긴다
+    $list = Need $root 'EventList'
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    $pausedEarly = [int]$range.Current.Value
+    $markMs = [double]$mm[0].t * 1000
+    $noRowYet = $null -eq (Find-Row $list $userPat)
+    $range.SetValue($markMs)
+    $ok = WaitFor { $null -ne (Find-Row $list $userPat) } 3000
+    $uRow = Find-Row $list $userPat
+    Check '표시한 프레임으로 옮기면 그 사용자 표시 행이 보임 (칩 돌발)' ($noRowYet -and $ok -and (Get-Chip $uRow) -eq '돌발') `
+        "멈춘 곳 $pausedEarly ms → 표시 $([int]$markMs) ms · 옮기기 전 행 없음 $noRowYet · 행 '$(if ($uRow) { NameOf $uRow })' · 위치 $([int]$range.Current.Value) ms"
+
     # 9b) 저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 쓴다 — [검수 끝]을 막힌 채 다시 거둔 뒤 막힘을 풀고 창을 닫는다(Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
     Click $reviewBtn
     $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
@@ -467,6 +484,53 @@ try {
     $exited = $proc.WaitForExit(20000)
     Check '저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 써짐 (unmarked unknown 이 돌아옴)' ($menuOk -and $ok -and $stillDone -and $exited -and (Read-Label).unmarked -eq 'unknown') `
         "메뉴 $menuOk · 막힌 동안 실패 $ok · 막힌 동안 파일 그대로 $stillDone · 닫힘 $exited · unmarked='$((Read-Label).unmarked)'"
+    # 10) 다른 프로그램이 검수 파일을 쥔 채 영상을 열었을 때 (2026-12-18 리뷰 1번 — 예전엔 읽지 못하면 빈 기록으로 시작해, 하나만 고쳐도 저장이 원본을 덮어썼다:
+    #     표시 5건 → 1건). 9b 에서 앱이 닫혔다 — 파일엔 후보 검수와 사용자 표시가 있다. 파일을 혼자 쥐고(공유 없음) 앱을 새로 띄워 연다
+    $proc = $null
+    $orig = Get-Content -Raw -Encoding utf8 $labelFile
+    $origMarks = @((Read-Label).marks).Count
+    Remove-Item "$labelFile.bad" -ErrorAction SilentlyContinue
+    $lock = [IO.File]::Open($labelFile, 'Open', 'ReadWrite', 'None')
+    try {
+        $proc = Start-DetectView $ExeDir
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        Open-VideoFile $root $Video
+        $ok = WaitFor { (NameOf $status) -like '*검수 파일을 읽지 못했습니다*그대로 두고*' } 10000
+        $reviewBtn = Need $root 'Btn_Review'   # 이벤트 패널은 영상을 열어야 보인다
+        Check '잠긴 검수 파일: 영상은 열리고 상태바에 사유 (파일은 그대로 둔다고 알림)' $ok "상태='$(NameOf $status)'"
+        # 가) 잠긴 채 [검수 끝] → 원본을 따로 남길 수도 없으니 덮어쓰지 않고 저장 실패로 남는다
+        Click $reviewBtn
+        $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+        $failed = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 5000
+        $failSt = NameOf $status
+    }
+    finally { $lock.Dispose() }
+    Check '잠긴 채 [검수 끝] → 저장 실패 · 원본 그대로 · .bad 없음' ($menuOk -and $failed -and (Get-Content -Raw -Encoding utf8 $labelFile) -eq $orig -and -not (Test-Path "$labelFile.bad")) `
+        "메뉴 $menuOk · 실패 $failed · 상태='$failSt' · 원본 그대로 $((Get-Content -Raw -Encoding utf8 $labelFile) -eq $orig) · .bad $(Test-Path "$labelFile.bad")"
+    # 나) 잠금이 풀린 뒤 [다시 저장] → 읽지 못했던 원본을 .bad 로 남긴 뒤에 쓴다 (이번엔 이미 고른 것이 있어 다시 읽어 합치지 않는다)
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewRetry'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -ne '저장 실패' -and (Test-Path "$labelFile.bad") } 5000
+    $bad = if (Test-Path "$labelFile.bad") { Get-Content -Raw -Encoding utf8 "$labelFile.bad" } else { '' }
+    Check '잠금이 풀린 뒤 [다시 저장] → 원본은 .bad 로 남고(내용 같음) 상태바에 알림' ($menuOk -and $ok -and $bad -eq $orig -and (NameOf $status) -like '*.bad 로 남겼습니다*') `
+        "메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · .bad 가 원본과 같음 $($bad -eq $orig) · 상태='$(NameOf $status)'"
+    # 다) 원본을 되돌려 놓고 잠근 채 다시 연 뒤, 잠금을 풀고 고르면 — 고르기 직전에 파일을 다시 읽어 지난 표시를 잃지 않는다
+    if ($bad -eq $orig) { Copy-Item "$labelFile.bad" $labelFile -Force }
+    Remove-Item "$labelFile.bad" -ErrorAction SilentlyContinue
+    $lock = [IO.File]::Open($labelFile, 'Open', 'ReadWrite', 'None')
+    try {
+        Open-VideoFile $root $Video
+        $warned = WaitFor { (NameOf $status) -like '*검수 파일을 읽지 못했습니다*그대로 두고*' } 10000
+    }
+    finally { $lock.Dispose() }
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '검수 끝' } 5000
+    $doc = Read-Label
+    Check '잠금이 풀린 뒤 고르면 파일을 다시 읽어 지난 표시가 남음 (표시 수 그대로 · 검수 끝만 더해짐 · .bad 없음)' `
+        ($warned -and $menuOk -and $ok -and $null -ne $doc -and @($doc.marks).Count -eq $origMarks -and $origMarks -ge 2 -and $null -eq $doc.unmarked -and -not (Test-Path "$labelFile.bad")) `
+        "잠긴 채 열림 $warned · 메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 표시 $(if ($doc) { @($doc.marks).Count }) (원래 $origMarks) · unmarked='$(if ($doc) { $doc.unmarked })' · .bad $(Test-Path "$labelFile.bad") · 상태='$(NameOf $status)'"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

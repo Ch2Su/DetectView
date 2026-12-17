@@ -52,7 +52,7 @@
 | 파일 | 역할 |
 |---|---|
 | `Tracker.cs` † | 객체 추적기(시각 기반 탐욕적 IoU). 프레임 크기를 받으면(`Update(dets, ms, 폭, 높이)`) 테두리에 걸친 박스의 멈춤 판정을 바로잡고, `UpdateTagged` 는 번호·정지 여부를 `Det` 에 붙여 돌려준다. 파일·카메라·HUD 가 쓴다 |
-| `Roi.cs` † | 관심 구역 모델·기하·파일 — `RoiZone`(프레임 0~1 좌표 점들 + 유형 `RoiKind` + 그린 뷰 `ViewId`)·`RoiSet`(번호·`<영상>.roi.json` 판 2 읽기/쓰기 — 뷰 목록 포함)·`RoiGeometry` |
+| `Roi.cs` † | 관심 구역 모델·기하·파일 — `RoiZone`(프레임 0~1 좌표 점들 + 유형 `RoiKind` + 그린 뷰 `ViewId`)·`RoiSet`(번호·`<영상>.roi.json` 판 2 읽기/쓰기 — 뷰 목록 포함)·`RoiGeometry`(다각형 판정 · 발 위치 `Foot`)·`RecordFile`(영상 옆 기록 파일의 공유 읽기 · 읽지 못한 원본을 `.bad` 로 지키기 — 검수 파일도 쓴다)·`FileSaveRetry` |
 | `RoiLayer.cs` | 영상 위 구역 그리기·편집 요소(`RoiLayer`)와 유형별 색(`RoiTheme` — `App.xaml` 의 `Roi.*`). 파일 영상에서만, 편집 중에만 마우스를 받는다 |
 | `MainWindow.Roi.cs` | 왼쪽 패널 '구역'(목록·추가/지우기·유형)과 `RoiLayer` 를 잇고 구역 파일에 바로 저장. 편집 가능 여부는 `UpdateRoiUi` 한 곳 |
 | `SceneChange.cs` † | 화면 전환 감지(`SceneChangeDetector`) — 카메라가 돌거나 화면이 바뀌었는지 64×36 흑백 그림 열로 본다 |
@@ -68,7 +68,7 @@
 | `MainWindow.Events.cs` | 영상 아래 접이식 이벤트 로그(`EventLogPanel` — 목록·CSV 저장·비우기·`⚠ 유고 후보 N`)와 구역 스냅샷을 루프에 넘기는 `PublishZoneShapes`. 유고 후보 행의 VLM 둘째 줄(`EventListItem`) |
 | `MainWindow.Replay.cs` | 후보 장면 다시 보기 — 유고 후보 행에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 루프에 넘기고, 그동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`replay`)와 분석 단계(`AnalysisInput.Quiet`) |
 | `MainWindow.Review.cs` | 검수 — 후보 행의 칩 · 다시 보기 뒤 판정 줄(`ReviewStrip`) · 숫자 키 · 머리줄 [검수] 메뉴 · 놓친 사고 표시(`MarkLayer` — 멈춘 화면에서 누른 차의 박스를 찾는다). 고를 때마다 `ReviewStore` 로 저장 (docs/incident-detection.md '유고 규칙'의 검수) |
-| `ReviewLabels.cs` | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 시크로 번호가 바뀐 같은 후보를 알아본다(`SameCandidate`) |
+| `ReviewLabels.cs` † | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 시크로 번호가 바뀐 같은 후보를 알아보고(`SameCandidate`) 나란히 선 차와 가려 이을 검수를 고른다(`PickFor`). 손으로 쓴 영상 단위 정답은 `incident_by_hand` 로, 되살릴 사용자 표시는 `ManualMarksDue` |
 | `MainWindow.Vlm.cs` | [VLM 설명] 토글·Ollama 확인·모델 올리고 내리기. 루프가 떼어 준 그림 영역을 큐에 넣고 작업 하나가 VLM 을 불러 그 행에 붙인다 |
 | `VlmAnnotator.cs` † | VLM 질문·스키마·요청 JSON·답 읽기(`VlmPrompt` — 실험 4차와 글자까지 같게)와 Ollama HTTP 호출(`OllamaVlmClient` — NVIDIA 가 둘 이상이면 앱과 다른 장에 올린다 `MainGpuFor`) |
 | `VlmCrop.cs` † | VLM 에 보낼 그림 — 실험(`make_cases.crop_around`)과 같은 3배 정사각 크롭·빨간 박스·긴 변 512·JPEG 90 |
@@ -88,7 +88,7 @@
 |---|---|
 | `DetectView.csproj` · `.slnx` | TFM·패키지, `old/`·`publish*/`·`experiments/` 를 빌드에서 빼는 글롭(지우지 말 것 — `old/` 는 지금 없지만 다시 생겨도 안전하게: CLAUDE.md '절대 건드리면 안 되는 것들' 5번), 모델·짝 모델의 출력 복사(짝은 publish 에 복사하지 않는다), publish 에서 pdb·`.lib` 를 빼는 `ExcludeSymbolsFromPublish` |
 | `Directory.Build.props` | OpenCvSharp 판(`OpenCvSharpVersion`)을 두는 한 곳 — 본 앱·실험 프로젝트 다섯이 같이 읽는다 (같은 곳 1번) |
-| `TestFaults.cs` | Debug 빌드 전용 결함 주입 — 환경 변수 `DETECTVIEW_TEST_FAULTS`(쉼표 구분: `hud-*`·`file-detect-*`·`close-log`·`trt-prep-fail`·`event-rows-2`·`vlm-*` — 이름마다의 뜻은 파일 머리 주석). 훅은 `[Conditional("DEBUG")]`(값을 돌려주는 것은 `#if DEBUG`)라 Release 엔 호출 자체가 없다 |
+| `TestFaults.cs` | Debug 빌드 전용 결함 주입 — 환경 변수 `DETECTVIEW_TEST_FAULTS`(쉼표 구분: `hud-*`·`file-detect-*`·`file-show-late`·`file-seek-late`·`file-loop-throw`·`close-log`·`trt-prep-fail`·`event-rows-2`·`vlm-*` — 이름마다의 뜻은 파일 머리 주석). 훅은 `[Conditional("DEBUG")]`(값을 돌려주는 것은 `#if DEBUG`)라 Release 엔 호출 자체가 없다 |
 | `best.onnx` | 루트 모델 — 빌드·publish 가 exe 옆으로 복사한다 (docs/build-deploy.md) |
 | `best.npu.onnx` · `best.fp16.onnx` | 루트 `best.onnx` 의 짝 — NPU 용(A16W8·가중치 채널별 QDQ, 20.7 MB) · TensorRT 용(FP16 — 입출력은 FP32, 39.2 MB, DirectML 로는 못 연다). 원본을 바꾸면 다시 만든다 |
 | `tools/` | `Make-NpuModel.ps1`(+ `npu_quantize.py`)·`Make-Fp16Model.ps1`(+ `fp16_convert.py`): 위 짝 `<이름>.npu.onnx`·`<이름>.fp16.onnx` 만들기. 결과가 원본과 같은 파일(같은 경로·하드 링크)이면 멈추고, 임시 파일에 다 쓴 뒤 옮긴다 |

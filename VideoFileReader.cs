@@ -40,6 +40,7 @@ namespace DetectView
         // 마지막으로 읽은 프레임의 영상 시각. EOF 뒤엔 캡처의 PosMsec 를 믿을 수 없어
         // (되감을지 판단에 쓰면 "처음부터 다시"가 안 됐다) 직접 기억한다
         private double _lastPosMs;
+        private bool _passedFrame;   // 지금 캡처에서 _lastPosMs 의 프레임을 꺼냈다(grab 포함) — 그 시각으로 시크하면 다시 열어야 한다 (Seek)
         // 메타데이터를 믿은 파일(CFR 판정)의 프레임 시각 확인 — 앞 프레임의 PTS(시크·열기 뒤 -1)와, PTS 가 번호로 센 시각과 이어서 어긋난 프레임 수
         private double _cfrLastPts = -1;
         private int _vfrSuspect;
@@ -159,14 +160,17 @@ namespace DetectView
                 // 그래서 프레임 시크를 아예 쓰지 않는다 — 앞으로는 Read 의 따라가기(grab)로 가고, 뒤로는 파일을 다시 열어
                 // 처음부터 따라간다 (길면 느리지만 정확. fps=1000 파일엔 옛 프레임 시크도 목표 시각의 3% 쯤 되는 앞쪽 키프레임부터
                 // 프레임을 하나씩 디코딩했으므로 되감기 비용은 비슷하고, 앞으로 갈 땐 지금 위치부터라 오히려 덜 든다)
-                if (ms < _lastPosMs)
+                // 지금 선 프레임(_lastPosMs)은 이미 지나갔다 — 다음 Read 는 그 뒤 프레임을 준다. 그래서 그 프레임의 시각(따라가기와 같은 여유 1 ms 까지)으로 가는 것도 되감기다:
+                // 예전엔 '목표 < 지금 위치'일 때만 다시 열어, 보이는 프레임의 시각으로 다시 시크하면 다음 프레임(화면 녹화는 수 초 뒤일 수 있다)이 나오고
+                // 마지막 프레임에선 끝(EOF)이 됐다(2026-12-18 리뷰 7번 — 셀프 테스트 ⑮ 16). 다시 연 뒤엔 읽은 프레임이 없으니(_passedFrame) 이어 온 시크가 또 열지 않는다
+                if (_passedFrame ? ms <= _lastPosMs + 1.0 : ms < _lastPosMs)
                 {
                     // 다시 열지 못하면(파일이 옮겨졌거나 지워짐 등) 지금 캡처로 계속한다.
                     // 예외가 재생 루프 밖으로 나가면 재생이 영구히 죽으므로 여기서 받는다
                     VideoCapture? reopened = null;
                     try { reopened = OpenCapture(Path, _hardware); }
                     catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"시크용 다시 열기 실패: {ex.Message}"); }
-                    if (reopened != null && reopened.IsOpened()) { _capture.Dispose(); _capture = reopened; }
+                    if (reopened != null && reopened.IsOpened()) { _capture.Dispose(); _capture = reopened; _passedFrame = false; }
                     else reopened?.Dispose();
                 }
                 _seekRefineTargetMs = ms;
@@ -239,6 +243,7 @@ namespace DetectView
                     _seekRefineTargetMs = -1;
                 }
                 _lastPosMs = posMs;
+                _passedFrame = true;
             }
             else
             {
@@ -262,6 +267,7 @@ namespace DetectView
                     _vfr = true;
                     _seekByGrab = true;
                     _lastPosMs = posMs;
+                    _passedFrame = true;
                     vfrFound = true;
                     // 프레임 시크가 선 곳은 목표가 아니다 — 부르는 쪽이 grab 경로로 목표에 다시 간다
                     if (seeked) reseekMs = _lastSeekTargetMs;

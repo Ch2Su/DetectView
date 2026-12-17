@@ -107,11 +107,75 @@ namespace DetectView
     }
 
     /// <summary>
+    /// 영상 옆 기록 파일(구역 <c>.roi.json</c> · 검수 <c>.label.json</c>)을 읽고, 읽지 못한 원본을 지킨다 (2026-12-18 리뷰 1번).
+    /// 예전엔 다른 프로그램이 파일을 쥔 채 영상을 열면 읽기가 실패해 빈 기록으로 시작했고(.bad 복사가 실패해도 넘어갔다), 그 뒤 하나만 고쳐도 저장이 원본을 덮어썼다
+    /// (표시 5건 → 1건, 구역 3개 → 1개). 지금은: ① 쓰기용으로 열려 있는 파일도 읽는다(공유 읽기 — 잠깐의 잠김은 다시 해 본다) ② 그래도 못 읽었으면
+    /// 원본을 <c>.bad</c> 로 남긴 것이 확인된 뒤에만 덮어쓰거나 지운다 — 못 남기면 저장이 실패로 끝난다(화면의 '저장 안 됨' 길)
+    /// </summary>
+    internal static class RecordFile
+    {
+        /// <summary>파일 글 전체. File.ReadAllText 는 다른 프로그램이 쓰기용으로 열어 둔 파일을 못 연다(공유 위반) — 공유 읽기로 열고 잠깐의 잠김은 다시 해 본다</summary>
+        public static string ReadText(string path)
+        {
+            string text = "";
+            FileSaveRetry.Locked(() =>
+            {
+                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                using var sr = new StreamReader(fs, Encoding.UTF8);
+                text = sr.ReadToEnd();
+            });
+            return text;
+        }
+
+        /// <summary>읽어서 푼다. 공유 읽기라 다른 프로그램이 쓰는 도중의 글을 읽었을 수 있다 — 형식 오류는 두 번 더 읽어 본 뒤에 던진다</summary>
+        public static T Read<T>(string path, Func<string, T> parse)
+        {
+            for (int i = 0; ; i++)
+            {
+                string text = ReadText(path);
+                try { return parse(text); }
+                catch (Exception ex) when (i < 2 && ex is FormatException or JsonException) { System.Threading.Thread.Sleep(50); }
+            }
+        }
+
+        /// <summary>읽지 못한 원본을 옆에 <c>.bad</c> 로 남긴다. 남겼거나 남길 원본이 없으면 true — false 면 덮어쓰면 안 된다(사유는 why)</summary>
+        public static bool KeepAsBad(string path, out string? why)
+        {
+            why = null;
+            try
+            {
+                if (File.Exists(path)) FileSaveRetry.Locked(() => File.Copy(path, path + ".bad", true));
+                return true;
+            }
+            catch (Exception ex) { why = ex.Message; return false; }
+        }
+
+        /// <summary>저장 직전 — 열 때 읽지 못한 원본을 <c>.bad</c> 로 남기고, 못 남기면 던진다(덮어쓰지 않는다)</summary>
+        public static void KeepAsBadOrThrow(string path)
+        {
+            if (!KeepAsBad(path, out string? why))
+                throw new IOException($"열 때 읽지 못한 파일을 따로 남기지(.bad) 못해 덮어쓰지 않았습니다 — {why}");
+        }
+    }
+
+    /// <summary>
     /// 구역 순수 알고리즘 (WPF 없음 — experiments/TrackerCheck 가 소스로 링크해 selftest 로 본다)
     /// </summary>
     internal static class RoiGeometry
     {
         public static double Clamp01(double v) => double.IsNaN(v) ? 0 : Math.Clamp(v, 0, 1);
+
+        /// <summary>
+        /// 발 위치(프레임 0~1) — 박스 아래 가운데(cx · bottom, 프레임 픽셀)를 프레임의 가장자리 화소 가운데까지만 내보낸다. 구역 이벤트 · 유고 규칙 · 사용자 표시 행이 같이 쓴다.
+        /// 레터박스 좌표를 되돌린 박스는 프레임 밖으로 몇 px 넘는다(1280×720 에서 아래가 723.5 까지 — test4). 0~1 로만 자르면 발이 정확히 1.0 이 되는데,
+        /// <see cref="Contains"/> 의 반직선 규칙에선 아래 · 오른쪽 끝 위의 점이 어떤 다각형에도 들지 않아 화면 끝까지 그린 구역에서도 진입 · 유고 후보가 나지 않았다
+        /// (2026-12-18 리뷰 5번 — 아래가 719.5 인 박스는 잡히고 720.0 은 놓쳤다). 화소 가운데로 당기면 끝(1.0)에 찍은 구역이 그 발을 덮는다 —
+        /// 구역이 끝에 못 미치면(예: y 0.995) 끝에 걸친 발은 여전히 밖이다(구역을 그린 대로 본다)
+        /// </summary>
+        public static (double X, double Y) Foot(double cx, double bottom, double frameW, double frameH) => (InsideFrame(cx, frameW), InsideFrame(bottom, frameH));
+
+        private static double InsideFrame(double v, double size) =>
+            double.IsNaN(v) ? 0 : size >= 1 ? Math.Clamp(v, 0.5, size - 0.5) / size : Clamp01(v / size);
 
         /// <summary>다각형 넓이 (신발끈 공식, 절댓값)</summary>
         public static double Area(IReadOnlyList<RoiPoint> p)
@@ -407,7 +471,7 @@ namespace DetectView
 
         /// <summary>파일이 없으면 빈 구역들. 읽지 못하면 예외 (FormatException·IOException 등)</summary>
         public static RoiSet Load(string path) =>
-            File.Exists(path) ? FromJson(File.ReadAllText(path, Encoding.UTF8)) : new RoiSet();
+            File.Exists(path) ? RecordFile.Read(path, FromJson) : new RoiSet();
 
         /// <summary>구역이 하나도 없으면 파일을 지운다 (빈 파일을 영상 옆에 남기지 않는다). 쓰다 끊겨도 옛 파일이 상하지 않게 임시 파일에 쓴 뒤 바꾼다</summary>
         public void Save(string path, IReadOnlyList<ViewInfo>? views = null, int nextView = 0)

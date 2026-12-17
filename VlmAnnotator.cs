@@ -286,8 +286,9 @@ namespace DetectView
         // 켜 있는 동안 모델을 붙들어 두는 시간 (요청마다 다시 잰다). 끄거나 앱을 닫으면 바로 내린다
         internal const string KeepAlive = "30m";
 
-        // 이 PC 안의 Ollama 만 부른다 — 시스템 프록시를 거치지 않게 끈다. 서버가 꺼져 있으면 연결이 곧바로 거절된다
-        private static readonly HttpClient s_http = new(new SocketsHttpHandler { UseProxy = false, ConnectTimeout = TimeSpan.FromSeconds(2) })
+        // 이 PC 안의 Ollama 만 부른다 — 시스템 프록시를 거치지 않게 끈다. 서버가 꺼져 있으면 연결이 곧바로 거절된다.
+        // 리디렉션도 따라가지 않는다: 11434 포트에 다른 프로그램이 떠 있어 30x 를 내면 영상에서 떼어 낸 그림이 그 주소(이 PC 밖일 수 있다)로 다시 보내진다 — Ollama 는 리디렉션을 쓰지 않는다
+        private static readonly HttpClient s_http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(2) })
         {
             BaseAddress = new Uri(Address),
             Timeout = Timeout.InfiniteTimeSpan,   // 시간 제한은 부르는 쪽 토큰으로 (첫 호출은 모델 올리기까지 6~8초 — 노트북 실측, 데스크탑은 올리기 4초 + 첫 호출 2.5초)

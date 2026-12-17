@@ -71,7 +71,7 @@ namespace DetectView
             if (_durationMs > 0) end = Math.Min(end, _durationMs);
             // 구간을 시크보다 먼저 놓는다 — 루프는 시크를 꺼낸 뒤에 이것을 꺼낸다 (거꾸로면 시크만 먼저 꺼내 다시 보기 없이 지나갈 수 있다)
             Volatile.Write(ref _replayPending, new ReplayRange(start, end));
-            SeekToMs(start);
+            SeekToMs(start, replay: true);
             if (_durationMs > 0)
             {
                 _isPlaybackUpdatingSlider = true;

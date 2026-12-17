@@ -1233,6 +1233,7 @@ int SelfTest()
     PoseCheck.SelfTest(Check);
     PipelineCheck.SelfTest(Check);   // ⑭ 분석 단계 (2026-12-13)
     ReaderCheck.SelfTest(Check);     // ⑮ 파일 읽기 (2026-12-13)
+    ReviewCheck.SelfTest(Check);     // ⑯ 검수 기록 · 기록 파일 지키기 (2026-12-18)
 
     Console.WriteLine(fails == 0 ? "모두 통과" : $"실패 {fails}건");
     return fails;

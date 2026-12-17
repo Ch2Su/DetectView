@@ -195,8 +195,7 @@ namespace DetectView
                 t.Label = d.Label;
                 t.LastSeenMs = ms;
 
-                double fx = RoiGeometry.Clamp01((d.X + d.W / 2) / frameW);
-                double fy = RoiGeometry.Clamp01((d.Y + d.H) / frameH);
+                var (fx, fy) = RoiGeometry.Foot(d.X + d.W / 2, d.Y + d.H, frameW, frameH);
                 bool ignored = false;
                 foreach (var z in zones)
                     if (z.Kind == RoiKind.Ignore && z.Contains(fx, fy)) { ignored = true; break; }

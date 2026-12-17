@@ -46,6 +46,8 @@ namespace DetectView
         // 구역을 다시 고칠 때 · 영상을 내리기 전(ClearRoi) · 창을 닫기 전(OnClosed)에 다시 쓴다(파일은 늘 통째로 쓴다). 예전엔 상태바 한 줄뿐이라 다음 문구에 덮였다
         // (2026-12-13 — 검수 저장 실패와 같은 식, MainWindow.Review.cs)
         private string? _roiSaveError;
+        // 열 때 읽지 못한 구역 파일을 .bad 로 남기지 못했다 — 원본이 그 자리에 그대로 있다. 저장 직전에 다시 남겨 보고, 못 남기면 덮어쓰지(지우지) 않는다(WriteRoiFile — 2026-12-18 리뷰 1번)
+        private bool _roiGuardOriginal;
 
         // 알고 있는 뷰들 (화면 식별 2b — ViewIdentity.cs). 영상(파일)을 열 때 구역 파일의 뷰 목록으로 만들고 재생 루프가 식별·등록한다.
         // 소스를 내릴 때 재생 루프가 끝났으면 놓는다(DisposeViewRegistry — ClearRoi · OnClosed). 루프가 아직 돌면 Identify 중일 수 있어 종료자에 맡긴다
@@ -65,12 +67,13 @@ namespace DetectView
         }
 
         // 영상을 연 직후 — 영상 옆 구역 파일을 읽는다. 읽지 못하면 빈 구역으로 시작하고 사유를 돌려준다(파일은 .bad 로 복사해 둔다 —
-        // 이어서 편집하면 저장이 그 파일을 덮어쓰므로)
+        // 이어서 편집하면 저장이 그 파일을 덮어쓰므로. 복사가 안 됐으면(다른 프로그램이 잠금) 저장 직전에 다시 남겨 보고, 못 남기면 저장이 실패한다 — _roiGuardOriginal)
         private string? LoadRoi(string videoPath, double frameW, double frameH)
         {
             _roiPath = RoiSet.PathFor(videoPath);
             RoiSet set;
             string? warn = null;
+            _roiGuardOriginal = false;
             try
             {
                 set = RoiSet.Load(_roiPath);
@@ -82,7 +85,8 @@ namespace DetectView
             {
                 set = new RoiSet();
                 warn = $"구역 파일을 읽지 못했습니다 ({Path.GetFileName(_roiPath)}): {ex.Message}";
-                try { File.Copy(_roiPath, _roiPath + ".bad", true); } catch { /* 복사 실패는 무시 — 사유는 이미 알렸다 */ }
+                _roiGuardOriginal = !RecordFile.KeepAsBad(_roiPath, out _);
+                if (_roiGuardOriginal) warn += " — 파일은 그대로 두고, 구역을 고쳐 저장할 때 .bad 로 남깁니다";
             }
             _roiSaveError = null;
             ZoneLayer.SetFrameSize(frameW, frameH);
@@ -103,6 +107,7 @@ namespace DetectView
             if (_roiPath != null && FlushRoi() is { } why)
                 AddDropNote($"구역을 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_roiPath)}): {why}");
             _roiSaveError = null;
+            _roiGuardOriginal = false;
             _roiPath = null;
             DisposeViewRegistry();
             _shownViewId = 0;
@@ -146,8 +151,9 @@ namespace DetectView
             if (_roiPath == null) return;
             try
             {
-                ZoneLayer.Model.Save(_roiPath, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0);
+                bool keptBad = WriteRoiFile();
                 _roiSaveError = null;
+                if (keptBad) Txt_Status.Text = $"열 때 읽지 못한 구역 파일은 {Path.GetFileName(_roiPath)}.bad 로 남기고 새로 썼습니다";
             }
             catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 화면의 구역은 그대로 두고 '저장 안 됨'을 남긴다 (영상이 읽기 전용 폴더에 있을 때 등)
             {
@@ -156,13 +162,27 @@ namespace DetectView
             }
         }
 
+        // 구역 파일을 쓴다(구역이 없으면 지운다). 열 때 읽지 못한 원본이 그 자리에 있으면 먼저 .bad 로 남긴다 — 못 남기면 던지고 원본은 그대로다. 원본을 이번에 남겼으면 true
+        private bool WriteRoiFile()
+        {
+            bool kept = false;
+            if (_roiGuardOriginal)
+            {
+                kept = File.Exists(_roiPath);
+                RecordFile.KeepAsBadOrThrow(_roiPath!);
+                _roiGuardOriginal = false;
+            }
+            ZoneLayer.Model.Save(_roiPath!, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0);
+            return kept;
+        }
+
         // 저장이 실패한 채 남은 구역을 한 번 더 쓴다 — 영상을 내리기 전 · 창을 닫기 전(ConfirmLeaveUnsaved · 묻는 창의 [다시 저장]). 다시 실패하면 사유 (실패가 없었으면 null)
         private string? FlushRoi()
         {
             if (_roiPath == null || _roiSaveError == null) return null;
             try
             {
-                ZoneLayer.Model.Save(_roiPath, _viewRegistry?.Snapshot(), _viewRegistry?.NextId ?? 0);
+                WriteRoiFile();
                 _roiSaveError = null;
                 return null;
             }

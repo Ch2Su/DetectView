@@ -183,5 +183,36 @@ static class PipelineCheck
             check(s.Dets[0].Incident && !s.Dets[0].Stationary && missMv.Dets.Count == 1 && missMv.Dets[0].Held && missMv.Dets[0].TrackId == s.Dets[0].TrackId && ahead > 3 && ahead < 9,
                   $"움직이기 시작한 후보(6px/프레임 · 0.9초째)가 한 프레임 빠짐: 그려 둔 박스가 마지막 박스보다 {ahead:0.#}px 앞 (추적기가 민 자리 — 5.4px 안팎)");
         }
+
+        // 8) 화면 아래 끝에 걸쳐 멈춘 차 (2026-12-18 리뷰 5번): 레터박스 좌표를 되돌린 박스는 프레임 아래로 몇 px 넘는다(test4 추적 결과 — 11초에 37개, 최대 723.5).
+        //    예전엔 발 위치를 0~1 로 자른 값 1.0 이 어떤 다각형에도 들지 않아(RoiGeometry.Contains 의 반직선 규칙 — 아래·오른쪽 끝은 밖) 화면 끝까지 그린 구역에서도
+        //    진입도 유고 후보도 나지 않았다(719.5 는 나고 720.0 은 안 났다). 발은 마지막 화소의 가운데로 당긴다(RoiGeometry.Foot)
+        {
+            ZoneShape[] full = [new(1, RoiKind.Lane, [new(0, 0), new(1, 0), new(1, 1), new(0, 1)])];
+            ZoneShape[] shortOf = [new(1, RoiKind.Lane, [new(0.02, 0.05), new(0.98, 0.05), new(0.98, 0.995), new(0.02, 0.995)])];
+            (int Enter, int Decl) Run(ZoneShape[] zones, double bottom)
+            {
+                using var p = new AnalysisPipeline(file: true, views: null);
+                var all = new List<ZoneEvent>();
+                for (int i = 0; i < 180; i++)
+                {
+                    var st = p.Step(new AnalysisInput(gray, [new Det(500, bottom - 150, 200, 150, "truck", 0.9)], Ms(i), Ms(i), zones));
+                    if (st.Events != null) all.AddRange(st.Events);
+                }
+                return (all.Count(e => e.Kind == ZoneEventKind.Enter), all.Count(e => e.Kind == ZoneEventKind.Incident));
+            }
+            var notes = new List<string>(); bool ok = true;
+            foreach (double bottom in new[] { 719.5, 720.0, 720.5, 723.5 })
+            {
+                var (enter, decl) = Run(full, bottom);
+                ok &= enter == 1 && decl == 1;
+                notes.Add($"아래 {bottom:0.0} → 진입 {enter} · 선언 {decl}");
+            }
+            check(ok, $"8) 화면 끝까지 그린 차로에서 아래 끝에 걸쳐 6초 멈춘 트럭(프레임 높이 720): {string.Join(" / ", notes)}");
+            var (e2, d2) = Run(shortOf, 720.5);
+            var (e3, d3) = Run(shortOf, 715.0);
+            check(e2 == 0 && d2 == 0 && e3 == 1 && d3 == 1,
+                  $"구역이 끝에 못 미치면(y 0.995 — 716.4px) 끝에 걸친 차의 발(719.5px)은 여전히 밖: 진입 {e2} · 선언 {d2} (아래 715 는 진입 {e3} · 선언 {d3}) — 끝까지 덮으려면 구역 점을 화면 끝에 찍는다");
+        }
     }
 }

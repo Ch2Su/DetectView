@@ -48,13 +48,16 @@ namespace DetectView
     /// <item><c>unmarked: "unknown"</c>: 기본 — 앱에선 영상을 중간까지만 보거나 후보만 고르고 닫는 일이 흔해, 표시 안 한 차를 '아님(0)'으로 배우면 안 된다.
     /// 사용자가 [검수 끝]을 누르면(<see cref="Done"/>) 이 키를 빼 표시 안 한 차를 '아님'으로 둔다 — 돌발 없는 평소 영상도 '아님' 영상이 된다</item>
     /// <item>손으로 쓴 파일이 이미 있으면 src 가 없는 표시와 앱이 모르는 키(type · not_object_tracks …)는 그대로 둔다 — 앱은 src 가 있는 표시만 고친다.
-    /// 손으로 쓴 incident: true(영상 단위 정답)도 낮추지 않는다(<see cref="_incidentFloor"/>)</item>
+    /// 손으로 쓴 incident: true(영상 단위 정답)도 낮추지 않는다(<see cref="_incidentFloor"/>) — 앱이 쓸 때 <c>"incident_by_hand": true</c> 로 따로 남긴다
+    /// (낮추려면 그 키를 손으로 false 로 고친다 — 지우기만 하면 '돌발 표시 없는 true'라 다시 손으로 쓴 것으로 본다. track_tokens 는 이 키를 읽지 않는다)</item>
+    /// <item>열 때 읽지 못한 파일(<see cref="GuardsOriginal"/>)은 원본을 <c>.bad</c> 로 남긴 뒤에만 덮어쓴다 — <see cref="RecordFile"/></item>
     /// </list>
     /// 한 스레드(UI)에서만 쓴다
     /// </summary>
     internal sealed class ReviewStore
     {
-        private static readonly string[] OwnKeys = ["incident", "unmarked", "marks"];
+        private const string ByHandKey = "incident_by_hand";
+        private static readonly string[] OwnKeys = ["incident", ByHandKey, "unmarked", "marks"];
         private static readonly string[] MarkKeys = ["t", "box", "x", "y", "role", "src", "track", "label", "from"];
         private static readonly string[] IncidentRoles = ["subject", "responder", "both"];   // track_tokens 가 1(돌발)로 읽는 역할
         private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
@@ -62,7 +65,10 @@ namespace DetectView
         private readonly JsonObject _doc;                     // 읽은 파일 — 앱이 모르는 키를 그대로 쓴다
         private readonly List<JsonNode> _handMarks = [];      // src 가 없는 표시(손으로 쓴 것) — 그대로 앞에 쓴다
         private readonly List<ReviewMark> _marks = [];        // 앱이 쓴 표시 (Role 이 있는 것만 파일로)
-        // 손으로 쓴 incident: true — 표시 없이 영상 단위로만 '돌발'이라 적은 파일이 있다(track_tokens: 그 영상의 트랙은 모두 모름). 앱이 '정상'만 고른 뒤 false 로 덮지 않게
+        // 손으로 쓴 incident: true — 표시 없이 영상 단위로만 '돌발'이라 적은 파일이 있다(track_tokens: 그 영상의 트랙은 모두 모름). 앱이 '정상'만 고른 뒤 false 로 덮지 않게.
+        // 파일의 incident 값만으로는 손으로 쓴 것인지 앱이 표시에서 계산해 쓴 것인지 다시 열었을 때 알 수 없다 — 그래서 쓸 때 incident_by_hand 로 따로 남긴다.
+        // 예전엔 '손으로 쓴 표시가 있거나 앱 표시가 없으면 손으로 쓴 것'으로 짐작해, 다시 열면 손으로 쓴 true 가 풀리거나(정상 하나 더 고르면 false)
+        // 앱이 계산한 true 가 굳었다(돌발을 정상으로 바꿔도 true) — 2026-12-18 리뷰 4번 · 셀프 테스트 ⑯
         private readonly bool _incidentFloor;
 
         private ReviewStore(string path, JsonObject doc, bool done, bool incidentFloor)
@@ -88,11 +94,30 @@ namespace DetectView
 
         public static ReviewStore Empty(string path) => new(path, new JsonObject(), done: false, incidentFloor: false);
 
+        /// <summary>열 때 파일을 읽지 못했다(다른 프로그램이 잠금 등) — 빈 기록으로 시작하되 원본을 지킨다(<see cref="GuardsOriginal"/>)</summary>
+        public static ReviewStore Unread(string path) => new(path, new JsonObject(), done: false, incidentFloor: false) { GuardsOriginal = true };
+
+        /// <summary>
+        /// 원본을 지키는 중 — 읽지 못한 파일이 그 자리에 있다. 저장은 원본을 <c>.bad</c> 로 남긴 뒤에만 덮어쓰고(못 남기면 던진다) 쓸 것이 없어도 지우지 않는다.
+        /// 아직 고른 것이 없을 때(<see cref="Pristine"/>) 다시 읽히면 부르는 쪽이 읽은 기록으로 바꾼다(MainWindow.Review.cs RetryUnreadReview)
+        /// </summary>
+        public bool GuardsOriginal { get; private set; }
+
+        /// <summary>고른 것이 없다 — 다른 기록으로 바꿔도 잃는 것이 없다</summary>
+        public bool Pristine => _marks.Count == 0 && !Done;
+
+        /// <summary>마지막 <see cref="Save"/> 가 읽지 못했던 원본을 <c>.bad</c> 로 남기고 덮어썼다 (부르는 쪽이 한 번 알린다)</summary>
+        public bool KeptOriginalAsBad { get; private set; }
+
         /// <summary>파일이 없으면 빈 기록. 형식이 틀리면 던진다 (부르는 쪽이 사유를 알리고 .bad 로 남긴 뒤 빈 기록으로 — 구역 파일과 같다)</summary>
         public static ReviewStore Load(string path)
         {
-            if (!File.Exists(path)) return Empty(path);
-            var doc = JsonNode.Parse(File.ReadAllText(path, Encoding.UTF8)) as JsonObject ?? throw new FormatException("JSON 객체가 아님");
+            return File.Exists(path) ? RecordFile.Read(path, text => Parse(path, text)) : Empty(path);
+        }
+
+        private static ReviewStore Parse(string path, string text)
+        {
+            var doc = JsonNode.Parse(text) as JsonObject ?? throw new FormatException("JSON 객체가 아님");
             bool done = !(doc["unmarked"] is JsonValue u && u.TryGetValue(out string? s) && s == "unknown");
             bool? incident = doc["incident"] is JsonValue iv && iv.TryGetValue(out bool b) ? b : null;
             var marks = doc["marks"];
@@ -109,11 +134,18 @@ namespace DetectView
                 else
                     hand.Add(o.DeepClone());
             }
-            var store = new ReviewStore(path, doc, done, incidentFloor: incident == true && (hand.Count > 0 || app.Count == 0));
+            // 영상 단위 정답(손으로 쓴 true): 앱이 남긴 키가 있으면 그 값, 없으면(손으로만 쓴 파일 · 예전 판이 쓴 파일) 돌발 표시가 하나도 없는데 true 인 것 —
+            // 표시에서 계산한 true 가 아니니 손으로 쓴 것이다. 돌발 표시가 있는 true 는 표시가 받치고 있어 굳히지 않는다(그 표시를 정상으로 바꾸면 내려간다)
+            bool? byHand = doc[ByHandKey] is JsonValue hv && hv.TryGetValue(out bool hb) ? hb : null;
+            bool roleMark = app.Any(m => IncidentRoles.Contains(m.Role)) || hand.Any(IsIncidentRole);
+            var store = new ReviewStore(path, doc, done, incidentFloor: byHand ?? (incident == true && !roleMark));
             store._handMarks.AddRange(hand);
             store._marks.AddRange(app);
             return store;
         }
+
+        // 손으로 쓴 표시(JSON 그대로)가 돌발 역할인가 — role 이 없으면 track_tokens 처럼 subject
+        private static bool IsIncidentRole(JsonNode h) => IncidentRoles.Contains(h["role"] is JsonValue v && v.TryGetValue(out string? r) ? r : "subject");
 
         private static ReviewMark ParseMark(JsonObject o, string src, int i)
         {
@@ -157,6 +189,45 @@ namespace DetectView
             return mFrom <= ev.Ms + SlackMs && eFrom <= m.Ms + SlackMs;
         }
 
+        /// <summary>
+        /// 새로 선언된 후보(ev)에 이을 검수를 고른다 — pool(화면의 행들이 쓰는 검수 · 파일의 표시) 가운데 같은 후보(<see cref="SameCandidate"/>)이고 박스가 가장 많이 겹치는 것. 없으면 null(새 검수를 단다).
+        /// 나란히 선 두 차는 박스 IoU 가 0.5 를 넘고(같은 크기 트럭이 60px 어긋나면 0.54 — 중복 박스 필터는 둘 다 남긴다) 멈춘 구간도 겹쳐 '같은 후보'로 보인다.
+        /// 예전엔 처음 맞는 검수를 그대로 이어, 한 차를 '정상'으로 고르면 옆 차의 행도 정상이 됐다(2026-12-18 리뷰 3번 · 셀프 테스트 ⑯). 그래서 둘을 뺀다:
+        /// <list type="bullet">
+        /// <item>busy — 지금 선언돼 있는(끝 행이 아직 없는) 다른 번호의 후보가 쓰는 검수. 한 검수는 함께 선언돼 있는 후보 하나에만 붙는다.
+        /// 시크 뒤 다시 선언된 같은 차는 앞 선언이 '관찰 끊김 (시크)'로 끝난 뒤라 그대로 잇는다</item>
+        /// <item>others — 이 프레임의 다른 차량 박스. 검수의 박스가 그쪽과 더 많이 겹치면 그 차의 것이다(지난번에 한 차만 고른 파일을 다시 열었을 때,
+        /// 아직 선언되지 않은 그 차 대신 옆 차가 먼저 선언되며 가져가지 않게)</item>
+        /// </list>
+        /// </summary>
+        public static ReviewMark? PickFor(ZoneEvent ev, IEnumerable<ReviewMark?> pool, Func<ReviewMark, bool>? busy = null, IReadOnlyList<NormBox>? others = null)
+        {
+            if (ev.Box is not { } box) return null;
+            ReviewMark? best = null;
+            double bestIou = 0;
+            foreach (var m in pool)
+            {
+                if (m == null || ReferenceEquals(m, best) || !SameCandidate(m, ev) || busy?.Invoke(m) == true) continue;
+                var mb = m.Box!.Value;
+                double iou = mb.IoU(box);
+                if (iou <= bestIou || others?.Any(o => mb.IoU(o) > iou) == true) continue;
+                best = m;
+                bestIou = iou;
+            }
+            return best;
+        }
+
+        /// <summary>
+        /// 방금 보인 프레임(posMs)에서 로그에 되살릴 사용자 표시. 이어 재생한 프레임이면 앞 프레임(prevMs) 뒤부터 이 프레임까지의 표시(간격이 몇 초여도 — 화면 녹화의 긴 프레임 간격),
+        /// 옮겨 온 프레임(jumped — 시크 · 한 장 보기, 또는 앞 프레임이 없는 영상의 첫 프레임)이면 이 프레임에 찍은 표시만 — 건너뛴 구간은 지나간 것이 아니다.
+        /// 파일의 t 는 ms 로 반올림돼 있어 프레임 시각과 0.5 ms 까지 어긋난다 — 1 ms 여유를 두되 잇단 프레임의 구간이 겹치지 않게 양쪽에 같이 둔다
+        /// </summary>
+        public IEnumerable<ReviewMark> ManualMarksDue(double prevMs, double posMs, bool jumped)
+        {
+            double after = jumped || double.IsNaN(prevMs) ? posMs - 1 : prevMs + 1;
+            return _marks.Where(m => m.Src == ReviewMark.SrcManual && m.Ms > after && m.Ms <= posMs + 1);
+        }
+
         /// <summary>검수를 고른 표시를 넣는다 (이미 있으면 그대로)</summary>
         public void Add(ReviewMark m)
         {
@@ -175,17 +246,18 @@ namespace DetectView
         {
             var written = _marks.Where(m => m.Role != null).ToList();
             bool extraKeys = _doc.Any(kv => !OwnKeys.Contains(kv.Key));
+            KeptOriginalAsBad = false;
             if (written.Count == 0 && _handMarks.Count == 0 && !Done && !extraKeys && !_incidentFloor)
             {
+                if (GuardsOriginal) return;   // 읽지 못한 원본 — 쓸 것이 없으면 그대로 둔다(지우지 않는다)
                 if (File.Exists(FilePath)) FileSaveRetry.Locked(() => File.Delete(FilePath));
                 return;
             }
-            bool incident = _incidentFloor
-                || written.Any(m => IncidentRoles.Contains(m.Role))
-                || _handMarks.Any(h => IncidentRoles.Contains(h["role"] is JsonValue v && v.TryGetValue(out string? r) ? r : "subject"));
+            bool incident = _incidentFloor || written.Any(m => IncidentRoles.Contains(m.Role)) || _handMarks.Any(IsIncidentRole);
 
             // 위 키는 한 줄씩, 표시는 한 줄에 하나 — 사람이 열어 보고 손으로 고치기 쉽게 (track_tokens 는 JSON 이면 된다)
             var lines = new List<string> { $"\"incident\": {(incident ? "true" : "false")}" };
+            if (_incidentFloor) lines.Add($"\"{ByHandKey}\": true");
             if (!Done) lines.Add("\"unmarked\": \"unknown\"");
             foreach (var (k, v) in _doc)
                 if (!OwnKeys.Contains(k)) lines.Add($"{JsonSerializer.Serialize(k, Compact)}: {(v == null ? "null" : v.ToJsonString(Compact))}");
@@ -193,6 +265,14 @@ namespace DetectView
             lines.Add(marks.Count == 0 ? "\"marks\": []" : "\"marks\": [\n    " + string.Join(",\n    ", marks) + "\n  ]");
             string text = "{\n  " + string.Join(",\n  ", lines) + "\n}\n";
 
+            // 열 때 읽지 못한 원본이 그 자리에 있으면 .bad 로 남긴 뒤에만 덮어쓴다 (못 남기면 던진다 — 부르는 쪽의 '저장 실패' 길)
+            if (GuardsOriginal)
+            {
+                bool had = File.Exists(FilePath);
+                RecordFile.KeepAsBadOrThrow(FilePath);
+                GuardsOriginal = false;
+                KeptOriginalAsBad = had;
+            }
             string tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, text, new UTF8Encoding(false));
             FileSaveRetry.Locked(() => File.Move(tmp, FilePath, overwrite: true));   // 잠깐의 잠김은 다시 해 본다 (Roi.cs FileSaveRetry)

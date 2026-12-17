@@ -90,9 +90,13 @@ namespace DetectView
 
         // 시크 요청만 기록한다 (실제 시크는 재생 루프의 ApplyPendingSeek).
         // 드래그 중 요청이 여러 번 와도 마지막 값만 남으므로 UI 가 막히지 않는다.
-        private void SeekToMs(double ms)
+        // replay: [다시 보기]가 구간(_replayPending)을 실어 건 시크인가. 그 밖의 시크(슬라이더 · 끝 뒤 처음부터 · 분석 중단의 되돌리기)는 루프가 아직 꺼내지 않은 구간을 걷는다 —
+        // 예전엔 [다시 보기] 직후 루프가 그 시크를 꺼내기 전에 다른 곳으로 옮기면 구간이 새 시크에 실려 가, 옮긴 자리에서 '다시 보기 끝'으로 멈추거나 그 자리부터 구간 끝까지
+        // 이벤트를 로그에 쌓지 않았다(2026-12-18 리뷰 10번 — Test-FileDetectFault 9). 루프가 이미 꺼낸 구간은 루프가 다음 시크에서 그만두고 알린다
+        private void SeekToMs(double ms, bool replay = false)
         {
             if (_file == null || _mode != SourceMode.File) return;
+            if (!replay && Interlocked.Exchange(ref _replayPending, null) != null) OnReplayCancelled();
             if (_atEof)
             {
                 _atEof = false;   // 사용자가 위치를 옮겼으면 재생 시 그 위치부터 튼다
@@ -236,7 +240,8 @@ namespace DetectView
                     if (FrameBoxes.ClearIncidents() > 0) Txt_DetectionCount.Text = $"검출 {FrameBoxes.Dets.Count}";
                 });
             }
-            try
+            // 프레임을 읽어 검출 · 분석 · 표시하는 본 루프 — 정지 · 종료(취소)와 캡처 유실에서만 끝난다. 예상 못 한 예외는 아래에서 받아 멈춘 것으로 되돌린 뒤 다시 들어온다
+            async Task RunFramesAsync()
             {
                 while (!ct.IsCancellationRequested)
                 {
@@ -292,6 +297,7 @@ namespace DetectView
                         }
                         else
                         {
+                            TestFaults.FileSeek(SeekPending);   // 시험용: 시크를 꺼내기 전에 쉰다 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-seek-late 일 때만)
                             if (ApplyPendingSeek(file))
                             {
                                 mediaOriginMs = double.NaN; seeked = true; resetTracker = true;
@@ -513,6 +519,7 @@ namespace DetectView
                         resetTracker = false;
                     }
                     bool zonesChanged = Interlocked.Exchange(ref _zoneEventsReset, 0) == 1;   // 구역을 읽었거나 고쳤다
+                    if (!isCamera) TestFaults.FileLoop(posMs);   // 시험용: 루프가 받아 두지 않는 자리의 예외 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-loop-throw 일 때만)
                     // 검출에 실패한 한 장(detectFailWhy)도 같은 길로 — 추적기·감지기에만 넣지 않는다(빈 목록은 '없다'가 아니라 '못 봤다')
                     var analysis = pipeline.Step(new AnalysisInput(shown, dets, posMs, isCamera ? clock.Elapsed.TotalMilliseconds : posMs, _zoneShapes,
                         Restart: restart, ZonesChanged: zonesChanged, Quiet: replay != null, Detected: detectFailWhy == null));
@@ -537,7 +544,7 @@ namespace DetectView
 
                         MainImage.Source = resultImage;
                         FrameBoxes.Show(dets, width, height);   // 영상과 같은 디스패치에서 — 박스가 다른 프레임 위에 남지 않게
-                        if (!isCamera) NoteShownFrame(posMs, replayingNow);   // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs)
+                        if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);   // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs)
                         ShowSceneBadge(badgeNow, badgeTextNow);
                         if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
                         if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
@@ -579,6 +586,40 @@ namespace DetectView
                         await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayEnded(endAt); });
                     }
                     if (replayCancelled) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); });
+                }
+            }
+
+            try
+            {
+                while (!ct.IsCancellationRequested)
+                {
+                    try
+                    {
+                        await RunFramesAsync();
+                        break;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
+                    {
+                        // 루프가 받아 두지 않은 자리의 예외 (파일 읽기 · 분석 단계 · UI 로 보낸 표시 코드 등 — 2026-12-18 리뷰 11번). 예전엔 여기서 루프(작업)가 조용히 끝나
+                        // 버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 다시 돌지 않았다(예외는 정지할 때 디버그 출력에만 — Test-FileDetectFault 10).
+                        // 루프를 끝내지 않는다(EOF · 카메라 유실과 같은 원칙): 재생을 멈춘 것으로 되돌리고 사유를 알린 뒤 대기로 돌아간다 — 재생을 누르면 다음 프레임부터 이어 간다.
+                        // 어디서 끊겼는지 모르니 선언된 유고 후보는 지금 끝내고 분석 상태는 다음에 보일 프레임에서 새로 센다
+                        Debug.WriteLine($"재생 루프 예외: {ex}");
+                        _playSignal.Reset();
+                        _stepping = false;
+                        resetTracker = true;
+                        bool wasReplay = replay != null || replayArm != null;
+                        replay = null;
+                        replayArm = null;
+                        mediaOriginMs = double.NaN;
+                        string why = ex.Message;
+                        try
+                        {
+                            await EndIncidentsOffFrameAsync("재생 오류");
+                            await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnPlaybackFault(why, wasReplay); });
+                        }
+                        catch (Exception ex2) when (ex2 is not OperationCanceledException) { Debug.WriteLine($"재생 루프 예외 알림 실패: {ex2.Message}"); }
+                    }
                 }
             }
             finally
@@ -673,6 +714,21 @@ namespace DetectView
                 Txt_Status.ToolTip = null;
             }
             _frameFailNote = null;
+        }
+
+        // [UI] 재생 루프가 예상 못 한 예외를 받았다 — 루프는 살아서 대기로 돌아가 있다. 재생을 멈춘 것으로 되돌리고 사유를 알린다(전문은 툴팁).
+        // 알림은 검출하지 못한 한 장의 것과 같은 자리를 쓴다 — 다음에 검출한 프레임이 나오면 걷혀 앞 문구로 돌아온다(ClearFrameFailNote)
+        private void OnPlaybackFault(string why, bool wasReplay)
+        {
+            if (wasReplay || _replayActive) OnReplayCancelled();
+            _isPlaying = false;
+            Btn_PlayPause.Content = "재생";
+            if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
+            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
+            _frameFailNote = $"재생 중 오류로 멈췄습니다: {shortWhy} — 재생을 누르면 이어서 봅니다";
+            Txt_Status.Text = _frameFailNote;
+            Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
+            UpdateRoiUi();   // 멈췄다 — 파일이면 구역을 편집할 수 있다
         }
 
         private void OnCameraLost()

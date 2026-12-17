@@ -23,6 +23,12 @@
 #   8) file-show-late(앱을 새로 띄움): 재생 중 [정밀 분석] — 루프가 '멈췄나'를 막 본 뒤 0.6초 늦게 내보내는 프레임이 SAHI 결과를 덮지 않는다:
 #      0.9초 뒤에도 검출 수 칸 '(SAHI)' · 추적 번호 없음 · 슬라이더가 분석한 프레임 위치 그대로 (2026-12-12 Run-All — 예전엔 그 프레임이 결과 뒤에 나가
 #      화면이 다음 프레임으로 넘어가고 검출 수가 번호 붙은 재생 값으로 덮였다. 평소엔 수 ms 틈이라 Test-FilePlayback 에서 가끔만 걸렸다)
+#   9) file-seek-late(앱을 새로 띄움, test4 + 차로 구역): 유고 후보의 [다시 보기]를 누른 직후(루프가 그 시크를 꺼내기 전) 슬라이더를 8.5초로 옮긴다 →
+#      다시 보기 없이 8.5초부터 이어 재생한다 (2026-12-18 리뷰 10번 — 예전엔 다시 보기 구간이 새 시크에 실려 가, 옮긴 자리에서 '다시 보기 끝'으로 멈추거나
+#      그 자리부터 구간 끝까지 이벤트를 로그에 쌓지 않았다. 평소엔 한 프레임 남짓한 틈이다)
+#   10) file-loop-throw(앱을 새로 띄움): 3초 넘은 첫 프레임에서 루프가 받아 두지 않던 자리(분석 단계 직전)의 예외 → 재생을 멈춘 것으로 되돌리고(버튼 '재생')
+#      상태바에 '재생 중 오류로 멈췄습니다 …'(툴팁에 전문). 다시 재생하면 이어 가고 알림이 걷힌다 (2026-12-18 리뷰 11번 — 예전엔 루프가 조용히 끝나
+#      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -260,6 +266,56 @@ try {
         "상태='$st' · 검출='$cnt' 범례='$($cc.Counts.Text)' · 번호='$marks' · 슬라이더 완료 때 $([int]$atDone) ms → 0.9초 뒤 $([int]$after) ms"
     Check '8) [정밀 분석]은 화면에 보이던 프레임을 분석 (상태바 위치 = 슬라이더, 0.1초 단위)' `
         ($shown -ge 0 -and [Math]::Abs($shown - $after) -lt 100) "상태바 위치 $shown ms · 슬라이더 $([int]$after) ms"
+    # 9) [다시 보기]를 누른 직후(루프가 그 시크를 꺼내기 전) 다른 곳으로 옮김 — 다시 보기 구간이 새 시크에 실려 가지 않는다 (file-seek-late 가 그 틈을 1초로 늘린다)
+    if (-not (Test-Path -LiteralPath $incSrc)) { Add-VideoSkip '9) 다시 보기 직후 다른 곳으로 옮김' $incSrc }
+    else {
+        Stop-DetectView $proc
+        $proc = $null
+        $incVideo = New-TestVideo $incSrc
+        $incName = Split-Path $incVideo -Leaf
+        '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+            Set-Content -Encoding utf8 "$incVideo.roi.json"
+        $proc = Start-DetectView $ExeDir -Faults 'file-seek-late'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        # 버튼이 처리된 것(상태바에 구간)을 본 뒤에 옮긴다 — 루프는 [다시 보기]의 시크를 꺼내기 전 1초 쉬는 중이다
+        $armed = WaitFor { (NameOf $status) -like '다시 보기 — *' } 800 20
+        $range.SetValue(8500)
+        $moved = WaitFor { $range.Current.Value -gt 9000 } 5000
+        $st = NameOf $status
+        Check '9) [다시 보기] 직후 다른 곳(8.5초)으로 옮김 → 다시 보기 없이 그 자리부터 이어 재생 (구간이 새 시크에 실려 가지 않음)' `
+            ($declared -and $null -ne $replayBtn -and $armed -and $moved -and $st -eq "파일: $incName" -and (NameOf $play) -eq '일시정지') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 표시 $armed · 상태='$st' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+    }
+
+    # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다
+    #     (2026-12-18 리뷰 11번 — 예전엔 루프가 조용히 끝나 버튼은 '일시정지'인 채 화면이 멈췄고, 재생을 눌러도 다시 돌지 않았다)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-loop-throw'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $ok = WaitFor { (NameOf $status) -like '재생 중 오류로 멈췄습니다*' } 12000
+    $at = $range.Current.Value
+    Check '10) 재생 루프의 예상 못 한 예외 → 재생을 멈춘 것으로 되돌리고 상태바에 사유 (툴팁에 전문)' `
+        ($ok -and (NameOf $play) -eq '재생' -and $status.Current.HelpText -like '*file-loop-throw*' -and $at -ge 2500 -and $at -le 3200) `
+        "상태='$(NameOf $status)' · 툴팁='$($status.Current.HelpText)' · 버튼 $(NameOf $play) · 위치 $([int]$at) ms"
+    Click $play
+    $ok = WaitFor { $range.Current.Value -gt 4500 } 8000
+    Check '10) 다시 재생 → 이어서 재생하고 알림이 걷힘' ($ok -and (NameOf $play) -eq '일시정지' -and (NameOf $status) -eq "파일: $name" -and [string]::IsNullOrEmpty($status.Current.HelpText)) `
+        "상태='$(NameOf $status)' · 툴팁='$($status.Current.HelpText)' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

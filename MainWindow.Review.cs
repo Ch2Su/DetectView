@@ -38,20 +38,26 @@ namespace DetectView
         // 다음에 고를 때 · [검수] → 다시 저장 · 영상을 내릴 때 · 창을 닫을 때 다시 쓴다(파일은 늘 통째로 쓰니 한 번 성공하면 앞의 것도 다 들어간다).
         // 예전엔 상태바 한 줄뿐이라 칩·진행률이 저장된 것과 같았고 다음 문구에 덮였다 (2026-12-13 UI/UX 리뷰 P1)
         private string? _reviewSaveError;
+        // 지금 선언돼 있는 유고 후보(끝 행이 아직 없는 것)의 추적 번호 → 그 행의 검수. 나란히 선 다른 차가 같은 검수를 나눠 쓰지 않게 본다(ReviewStore.PickFor 의 busy).
+        // [비우기]로 행이 사라져도 후보는 선언된 채라 그대로 둔다 — 영상을 열 때 · 내릴 때만 비운다
+        private readonly Dictionary<int, ReviewMark> _openCandidates = [];
 
         // ---------- 열기 · 내리기 ----------
 
-        // 영상을 연 직후 (LoadRoi 옆). 못 읽으면 빈 기록으로 시작하고 사유를 돌려준다 — 파일은 .bad 로 복사해 둔다(고르면 저장이 덮어쓴다 — 구역 파일과 같다)
+        // 영상을 연 직후 (LoadRoi 옆). 못 읽으면 빈 기록으로 시작하고 사유를 돌려준다 — 읽지 못한 원본은 덮어쓰지 않게 지킨다 (2026-12-18 리뷰 1번 — RecordFile):
+        //   내용이 틀린 파일: .bad 로 복사해 두고 빈 기록으로(고르면 저장이 덮어쓴다 — 구역 파일과 같다). 복사가 안 됐으면 저장 직전에 다시 남겨 보고, 못 남기면 저장이 실패한다
+        //   열지 못한 파일(다른 프로그램이 잠금 · 권한): 내용은 멀쩡할 수 있다 — 그대로 두고 고르기 직전에 다시 읽어 본다(RetryUnreadReview)
         private string? LoadReview(string videoPath)
         {
             string path = ReviewStore.PathFor(videoPath);
             string? warn = null;
+            _openCandidates.Clear();
             try { _review = ReviewStore.Load(path); }
             catch (Exception ex)   // 검수는 부가 기능 — 못 읽어도 영상 열기를 막지 않는다
             {
-                _review = ReviewStore.Empty(path);
-                warn = $"검수 파일을 읽지 못했습니다 ({Path.GetFileName(path)}): {ex.Message}";
-                try { File.Copy(path, path + ".bad", true); } catch { /* 복사 실패는 무시 — 사유는 이미 알렸다 */ }
+                bool locked = ex is IOException or UnauthorizedAccessException;
+                _review = !locked && RecordFile.KeepAsBad(path, out _) ? ReviewStore.Empty(path) : ReviewStore.Unread(path);
+                warn = $"검수 파일을 읽지 못했습니다 ({Path.GetFileName(path)}): {ex.Message}" + (locked ? " — 파일은 그대로 두고, 고를 때 다시 읽어 봅니다" : "");
             }
             _reviewSaveError = null;
             _shownFrameMs = double.NaN;
@@ -65,6 +71,7 @@ namespace DetectView
             if (_review != null && FlushReview() is { } why)
                 AddDropNote($"검수를 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_review.FilePath)}): {why}");
             _review = null;
+            _openCandidates.Clear();
             _reviewSaveError = null;
             _shownFrameMs = double.NaN;
             _replayItem = null;
@@ -78,13 +85,19 @@ namespace DetectView
         // 새 행이 로그에 들어왔다. 유고 후보면 같은 후보(시크 뒤 다시 선언된 것 · 지난번에 고른 것)의 검수를 잇고, 없으면 검수 전인 새 검수를 단다(고르기 전엔 파일에 안 쓴다)
         private void AttachReviewTo(EventListItem item)
         {
+            if (item.Event.Kind == ZoneEventKind.IncidentEnd) _openCandidates.Remove(item.Event.TrackId);   // 그 후보가 끝났다 — 다시 선언되는 같은 차가 검수를 이을 수 있다
             if (!item.Reviewable) return;
             _reviewRows.Add(item);
             if (item.Review != null) return;   // 사용자 표시 — 만들 때 달았다
             var e = item.Event;
             if (e.Kind != ZoneEventKind.Incident || e.Box == null) return;   // 자리를 모르면 기록할 수 없다 (칩은 '검수 전'으로 남고 누르면 사유)
-            var m = _reviewRows.Select(r => r.Review).FirstOrDefault(r => r != null && ReviewStore.SameCandidate(r, e))
-                 ?? _review?.Marks.FirstOrDefault(r => ReviewStore.SameCandidate(r, e))
+            // 이 프레임의 다른 차량 박스 (FrameBoxes 는 같은 디스패치에서 이 프레임의 박스로 바뀐 뒤다 — 재생 루프)
+            double fw = FrameBoxes.FrameWidth, fh = FrameBoxes.FrameHeight;
+            NormBox[] others = fw >= 1 && fh >= 1
+                ? FrameBoxes.Dets.Where(d => d.TrackId > 0 && d.TrackId != e.TrackId && DuplicateBoxes.GroupOf(d.Label) == "vehicle").Select(d => NormBox.Of(d, fw, fh)).ToArray()
+                : [];
+            var m = ReviewStore.PickFor(e, _reviewRows.Select(r => r.Review).Concat(_review?.Marks ?? []),
+                                        busy: r => _openCandidates.Any(kv => kv.Key != e.TrackId && ReferenceEquals(kv.Value, r)), others)
                  ?? new ReviewMark
                  {
                      Src = ReviewMark.SrcCandidate,
@@ -95,6 +108,7 @@ namespace DetectView
                      Label = e.Label,
                  };
             item.AttachReview(m);
+            _openCandidates[e.TrackId] = m;
         }
 
         // 로그를 비웠다 (소스 전환 · [비우기]) — 기록(파일)은 그대로
@@ -107,10 +121,39 @@ namespace DetectView
 
         // ---------- 고르기 ----------
 
+        // 열 때 읽지 못한 검수 파일을 처음 고르기 직전에 다시 읽어 본다 — 잠금이 풀렸으면 읽은 기록으로 바꾸고(아직 고른 것이 없어 잃는 것이 없다) 화면의 후보 행에 지난 검수를 잇는다.
+        // 아직 못 읽으면 그대로 둔다: 저장이 원본을 .bad 로 남긴 뒤에만 덮어쓰고, 못 남기면 '저장 실패'로 남는다(ReviewStore.Save). 기록을 바꾸는 길(고르기 · 놓친 사고 표시 · 검수 끝)의 맨 앞에서 부른다
+        private void RetryUnreadReview()
+        {
+            if (_review is not { GuardsOriginal: true, Pristine: true } old) return;
+            ReviewStore again;
+            try { again = ReviewStore.Load(old.FilePath); }
+            catch (Exception ex)
+            {
+                // 이제 열리는데 내용이 틀렸다 — .bad 로 남겼으면 빈 기록으로 덮어써도 된다. 아직 잠겨 있으면 계속 지킨다
+                if (ex is not (IOException or UnauthorizedAccessException) && RecordFile.KeepAsBad(old.FilePath, out _)) _review = ReviewStore.Empty(old.FilePath);
+                return;
+            }
+            _review = again;
+            // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로 (같은 새 검수를 나눠 쓰던 행은 같은 것을 받고, 읽은 표시 하나는 한 차에만)
+            var swap = new Dictionary<ReviewMark, ReviewMark?>();
+            foreach (var r in _reviewRows)
+            {
+                if (r.Event.Kind != ZoneEventKind.Incident || r.Review is not { Role: null } fresh) continue;
+                if (!swap.TryGetValue(fresh, out var kept))
+                    swap[fresh] = kept = ReviewStore.PickFor(r.Event, again.Marks, busy: m => swap.ContainsValue(m));
+                if (kept != null) r.AttachReview(kept);
+            }
+            foreach (int track in _openCandidates.Keys.ToList())
+                if (swap.TryGetValue(_openCandidates[track], out var kept) && kept != null) _openCandidates[track] = kept;
+            UpdateReviewUi();
+        }
+
         // role: normal · subject · responder · unsure, null = 지우기 (사용자 표시면 표시 자체를 지운다)
         private void SetReview(EventListItem item, string? role)
         {
             if (_review == null || !item.Reviewable) return;
+            RetryUnreadReview();   // 행의 검수가 읽은 기록의 것으로 바뀔 수 있다 — 그 뒤에 꺼낸다
             var m = item.Review;
             if (m == null)
             {
@@ -152,7 +195,8 @@ namespace DetectView
             {
                 _review.Save();
                 _reviewSaveError = null;
-                Txt_Status.Text = $"{okText} ({Path.GetFileName(_review.FilePath)})";
+                Txt_Status.Text = $"{okText} ({Path.GetFileName(_review.FilePath)})"
+                    + (_review.KeptOriginalAsBad ? $" — 열 때 읽지 못한 파일은 {Path.GetFileName(_review.FilePath)}.bad 로 남겼습니다" : "");
             }
             catch (Exception ex)   // 이벤트 핸들러에서 새면 앱이 죽는다 — 고른 것은 화면에 남기고 '저장 안 됨'을 남긴다
             {
@@ -404,6 +448,7 @@ namespace DetectView
         private void ToggleReviewDone()
         {
             if (_review == null) return;
+            RetryUnreadReview();
             _review.Done = !_review.Done;
             SaveReview(_review.Done ? "검수 끝 — 표시 안 한 차는 '아님'으로 기록" : "검수 끝을 거뒀습니다 — 표시 안 한 차는 '모름'");
         }
@@ -479,6 +524,7 @@ namespace DetectView
             double t = _shownFrameMs;
 
             // 같은 프레임에서 같은 차를 또 누르면 새로 만들지 않고 그 행을 고른다
+            RetryUnreadReview();   // 읽은 기록에 같은 표시가 이미 있을 수 있다
             var dup = _review.Marks.FirstOrDefault(m => m.Src == ReviewMark.SrcManual && Math.Abs(m.Ms - t) < 50
                 && (box is { } b && m.Box is { } mb ? b.IoU(mb) >= 0.7 : box == null && m.Box == null && Math.Abs(m.X - nx) < 0.02 && Math.Abs(m.Y - ny) < 0.02));
             if (dup != null)
@@ -511,6 +557,9 @@ namespace DetectView
         {
             double fx = m.Box is { } b ? (b.X1 + b.X2) / 2 : m.X;
             double fy = m.Box is { } b2 ? b2.Y2 : m.Y;
+            // 화면 끝에 걸친 박스의 발(1.0)은 어떤 구역에도 들지 않는다 — 감지기와 같은 식으로 가장자리 화소 가운데로 (RoiGeometry.Foot)
+            double fw = FrameBoxes.FrameWidth, fh = FrameBoxes.FrameHeight;
+            if (fw >= 1 && fh >= 1) (fx, fy) = RoiGeometry.Foot(fx * fw, fy * fh, fw, fh);
             var zone = ZoneLayer.VisibleZones
                 .Where(z => z.Kind != RoiKind.Ignore && z.Contains(fx, fy))
                 .OrderBy(z => RoiGeometry.Area(z.Points))
@@ -532,17 +581,16 @@ namespace DetectView
         }
 
         // [UI] 재생 루프가 프레임을 내보냈다 (같은 디스패치) — 화면의 시각을 기억하고, 저장된 사용자 표시를 재생이 지나면 그 행을 로그에 넣는다
-        // (유고 후보가 다시 선언되는 것처럼 — 다시 열어 재생하면 지난번 표시가 보인다). 다시 보는 동안은 로그에 쌓지 않는다(다시 보기와 같은 규칙)
-        private void NoteShownFrame(double posMs, bool replaying)
+        // (유고 후보가 다시 선언되는 것처럼 — 다시 열어 재생하면 지난번 표시가 보인다). 다시 보는 동안은 로그에 쌓지 않는다(다시 보기와 같은 규칙).
+        // jumped = 이 프레임이 시크로 온 것(재생 루프가 실제로 건 시크 — 한 장 보기 포함): 건너뛴 구간의 표시는 넣지 않고 이 프레임에 찍은 표시만 넣는다(ReviewStore.ManualMarksDue).
+        // 예전엔 앞 프레임과의 시간 차(1.5초)로 시크를 짐작해, 프레임 간격이 긴 영상(화면 녹화)에선 지나간 표시가 빠지고 옮겨 간 프레임 · 첫 프레임의 표시는 안 보였다(2026-12-18 리뷰 9번)
+        private void NoteShownFrame(double posMs, bool replaying, bool jumped)
         {
             double prev = _shownFrameMs;
             _shownFrameMs = posMs;
-            if (_review == null || replaying || double.IsNaN(prev)) return;
-            double step = posMs - prev;
-            if (step <= 0 || step > 1500) return;   // 시크로 건너뛴 구간은 지나간 것이 아니다
-            foreach (var m in _review.Marks)
-                if (m.Src == ReviewMark.SrcManual && m.Ms > prev && m.Ms <= posMs && !_reviewRows.Any(r => ReferenceEquals(r.Review, m)))
-                    AddUserMarkRow(m);
+            if (_review == null || replaying) return;
+            foreach (var m in _review.ManualMarksDue(prev, posMs, jumped).ToList())
+                if (!_reviewRows.Any(r => ReferenceEquals(r.Review, m))) AddUserMarkRow(m);
         }
 
         // 창 어디서든: 놓친 사고 표시 중 Esc 로 그만, 판정 줄이 떠 있으면 1 · 2 · 3 · 0 · Esc (목록이 먼저 처리한 키는 오지 않는다)

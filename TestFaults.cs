@@ -30,6 +30,10 @@ namespace DetectView
     ///                     분석이 멈춘 뒤 다른 소스(HUD)로 바꾸면 그 알림이 남지 않는지(Test-FileDetectFault)
     ///   file-show-late    파일 재생에서 영상 2.0초 이상인 프레임은 '들고 있기' 문(멈췄으면 보이지 않고 든다)을 지난 뒤 0.6초 늦게 화면에 나간다 —
     ///                     그사이 누른 [정밀 분석]의 결과를 그 프레임이 덮지 않는지(Test-FileDetectFault 8 — 평소엔 수 ms 틈이라 가끔만 걸렸다)
+    ///   file-seek-late    파일 재생 루프가 기다리는 시크를 꺼내기 직전에 1초 쉰다 — [다시 보기]가 실어 둔 구간을 루프가 꺼내기 전에 다른 곳으로 옮기면
+    ///                     그 구간이 새 시크에 실려 가지 않는지(Test-FileDetectFault 9 — 평소엔 한 프레임 남짓한 틈)
+    ///   file-loop-throw   파일 재생 루프가 영상 3.0초 이상인 첫 프레임에서 분석 단계 직전에 한 번 예외(검출 실패와 달리 루프가 받아 두지 않던 자리) —
+    ///                     재생을 멈춘 것으로 되돌리고 사유를 알린 뒤, 다시 재생하면 이어 가는지(Test-FileDetectFault 10)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -127,6 +131,26 @@ namespace DetectView
 #endif
         }
 
+        /// <summary>[재생 루프] 기다리는 시크를 꺼내기 직전 (pending = 꺼낼 시크가 있다) — file-seek-late</summary>
+        [Conditional("DEBUG")]
+        public static void FileSeek(bool pending)
+        {
+#if DEBUG
+            if (pending && Has("file-seek-late")) Thread.Sleep(1000);
+#endif
+        }
+
+        /// <summary>[재생 루프] 화면에 내보낼 파일 프레임의 분석 단계(AnalysisPipeline.Step) 직전 — file-loop-throw (프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void FileLoop(double posMs)
+        {
+#if DEBUG
+            if (!Has("file-loop-throw") || s_fileLoopDone || posMs < 3000) return;
+            s_fileLoopDone = true;
+            throw new InvalidOperationException($"시험용 결함: 재생 루프 예외 ({EnvVar}=file-loop-throw)");
+#endif
+        }
+
 #if DEBUG
         /// <summary>[UI] 가짜 VLM — vlm-fake · vlm-down · vlm-absent 중 하나가 있으면 그것, 없으면 null(진짜 Ollama)</summary>
         public static IVlmClient? VlmClient() =>
@@ -201,6 +225,7 @@ namespace DetectView
         private static bool s_fileOnceDone;    // file-detect-once — 프로세스당 한 번
         private static int s_fileFails;        // file-detect-fail — 지금까지 던진 수
         private static bool s_fileStepDone;    // file-detect-step — 프로세스당 한 번
+        private static bool s_fileLoopDone;    // file-loop-throw — 프로세스당 한 번
 #endif
     }
 }

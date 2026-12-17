@@ -31,6 +31,17 @@ namespace DetectView
         /// 화면 표시에만 있다: 추적기·구역 이벤트·유고 규칙·VLM 그림엔 들어가지 않는다. 모양은 검출된 박스와 같다(<see cref="Incident"/> 와 함께만 참)
         /// </summary>
         public bool Held { get; init; }
+
+        /// <summary>
+        /// 화면에 같게 보이는가 (BoxLayer 가 다시 그릴지 정한다 — sx · sy 는 프레임 픽셀 → 화면 배율): 화면상 0.5px 미만의 차이와 표시 자릿수(소수 둘째 자리) 밖의
+        /// 신뢰도 차이는 같은 것으로 본다. <see cref="Held"/> 는 모양이 같아도 견준다 — 레이어가 든 목록을 뒤에서 읽기 때문이다(후보가 풀릴 때 그려 둔 박스만 걷는다 —
+        /// BoxLayer.ClearIncidents). 빼면 같은 자리에서 '검출된 박스 ↔ 그려 둔 박스'로 바뀐 프레임이 건너뛰어져 걷을 박스를 남기거나 검출된 박스를 걷었다(2026-12-18 리뷰 8번)
+        /// </summary>
+        public bool LooksSameAs(in Det o, double sx, double sy) =>
+            Label == o.Label && TrackId == o.TrackId && Stationary == o.Stationary && Incident == o.Incident && ShoulderStop == o.ShoulderStop && Held == o.Held
+            && Math.Abs(X - o.X) * sx < 0.5 && Math.Abs(Y - o.Y) * sy < 0.5
+            && Math.Abs(W - o.W) * sx < 0.5 && Math.Abs(H - o.H) * sy < 0.5
+            && Math.Round(Conf, 2) == Math.Round(o.Conf, 2);
     }
 
     /// <summary>

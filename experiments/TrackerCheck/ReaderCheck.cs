@@ -208,6 +208,31 @@ static class ReaderCheck
                 check(ended, $"14) 프레임 없는 파일: 열리되 첫 읽기가 '끝'이다 (앱은 '재생 완료' 대신 못 읽었다고 알린다) — {(r == null ? "열리지 않음" : "열림")}");
             }
             check(VideoFileReader.Open(Path.Combine(dir, "없는파일.mp4")) == null, "15) 없는 파일은 null (예외 없음)");
+
+            // ---------- 지금 보이는 프레임의 시각으로 다시 시크 (2026-12-18 리뷰 7번) ----------
+            // 예전엔 '목표 < 지금 위치'일 때만 다시 열어, 같은 시각이면 다음 프레임(화면 녹화는 수 초 뒤일 수 있다)이 나오고 마지막 프레임에선 끝(EOF)이 됐다
+            {
+                var notes = new List<string>(); bool ok = true;
+                foreach (var (path, rf, t) in new (string, List<Ref>, double)[] { (nodur, rn, 5000.0), (cfrmeta, rm, 9500.0), (f1000, r1, 16_009.0) })
+                {
+                    using var r = VideoFileReader.Open(path)!;
+                    int At(FrameRead fr) => fr.Ended ? -1 : IndexOf(rf, Hash(frame), fr.PosMs);
+                    string Name(int i) => i < 0 ? "끝" : Sec(rf[i].Ms);
+                    for (int k = 0; k < 40; k++) r.Read(frame, Never);   // 재생하다 시크한다 — 간격이 고르지 않은 mp4 는 그사이 VFR 로 드러난다
+                    r.Seek(t);
+                    var a = r.Read(frame, Never);
+                    int ia = At(a);
+                    var again = new List<int>();
+                    for (int k = 0; k < 3 && ia >= 0; k++) { r.Seek(rf[ia].Ms); again.Add(At(r.Read(frame, Never))); }
+                    r.Seek(rf[^1].Ms);
+                    int last1 = At(r.Read(frame, Never));
+                    r.Seek(rf[^1].Ms);
+                    int last2 = At(r.Read(frame, Never));
+                    ok &= r.SeekByGrab && ia >= 0 && again.Count == 3 && again.All(i => i == ia) && last1 == rf.Count - 1 && last2 == rf.Count - 1;
+                    notes.Add($"{Path.GetFileName(path)} {Name(ia)} → {string.Join(" → ", again.Select(Name))} · 마지막 {Name(last1)} → {Name(last2)}");
+                }
+                check(ok, $"16) 지금 프레임의 시각으로 거듭 시크해도 같은 프레임(마지막 프레임도 끝이 아니라 그 프레임): {string.Join(" / ", notes)}");
+            }
         }
         finally
         {

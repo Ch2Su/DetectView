@@ -212,19 +212,14 @@ namespace DetectView
         private double FitScale(double fw, double fh) =>
             fw > 0 && fh > 0 && ActualWidth > 0 && ActualHeight > 0 ? Math.Min(ActualWidth / fw, ActualHeight / fh) : 1;
 
-        // 화면상 0.5px 미만의 차이와 표시 자릿수(소수 둘째 자리) 밖의 신뢰도 차이는 같은 것으로 본다.
+        // 화면상 0.5px 미만의 차이와 표시 자릿수(소수 둘째 자리) 밖의 신뢰도 차이는 같은 것으로 본다 (Det.LooksSameAs).
         // i번째끼리 비교하므로 같은 박스라도 순서가 바뀌면 다시 그린다 (결정적 추론이라 같은 화면이면 같은 순서)
         private bool LooksSame(IReadOnlyList<Det> dets, double sx, double sy)
         {
             if (dets.Count != _dets.Count) return false;
             for (int i = 0; i < dets.Count; i++)
             {
-                Det a = dets[i], b = _dets[i];
-                if (a.Label != b.Label || a.TrackId != b.TrackId || a.Stationary != b.Stationary || a.Incident != b.Incident || a.ShoulderStop != b.ShoulderStop
-                    || Math.Abs(a.X - b.X) * sx >= 0.5 || Math.Abs(a.Y - b.Y) * sy >= 0.5
-                    || Math.Abs(a.W - b.W) * sx >= 0.5 || Math.Abs(a.H - b.H) * sy >= 0.5
-                    || Math.Round(a.Conf, 2) != Math.Round(b.Conf, 2))
-                    return false;
+                if (!dets[i].LooksSameAs(_dets[i], sx, sy)) return false;
             }
             return true;
         }
