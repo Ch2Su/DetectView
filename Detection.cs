@@ -25,6 +25,12 @@ namespace DetectView
 
         /// <summary>그 유고 후보가 갓길 정차(낮음)다 — <see cref="Incident"/> 와 함께만 참. 박스를 빨강 대신 호박색으로, 라벨은 '갓길 정차' (2026-12-12 시안 '갓길 정차 알림' 안 2)</summary>
         public bool ShoulderStop { get; init; }
+
+        /// <summary>
+        /// 이 프레임의 검출엔 없는데 잠깐 그대로 그리는 박스 — 선언된 유고 후보·갓길 정차만 (<see cref="AnalysisPipeline.HeldBoxMs"/>).
+        /// 화면 표시에만 있다: 추적기·구역 이벤트·유고 규칙·VLM 그림엔 들어가지 않는다. 모양은 검출된 박스와 같다(<see cref="Incident"/> 와 함께만 참)
+        /// </summary>
+        public bool Held { get; init; }
     }
 
     /// <summary>

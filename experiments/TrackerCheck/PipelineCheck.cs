@@ -130,5 +130,58 @@ static class PipelineCheck
             for (int i = 0; i < 240; i++) { s = p.Step(new AnalysisInput(gray, Car(), 0, Ms(i), zs)); quiet &= s.Events == null && s.Badge == SceneBadgeKind.None; }
             check(quiet && s.Fed && s.Dets[0].TrackId > 0 && s.Dets[0].Stationary && s.LaneIncidents == 0, $"카메라: 번호 #{s.Dets[0].TrackId} 정지 {s.Dets[0].Stationary} · 이벤트·후보 없음");
         }
+
+        // 7) 선언된 후보의 박스가 검출에서 잠깐 빠진다(모델 신뢰도가 한두 프레임 문턱 아래로 — test4 8.63초): 그 프레임에도 같은 번호·표시로 그린다(Det.Held).
+        //    AnalysisPipeline.HeldBoxMs(0.3초)를 넘으면 그리지 않는다. 화면 표시만이다 — Tracked·이벤트엔 없고, 선언 전의 멈춘 차는 그려 두지 않는다
+        {
+            using var p = new AnalysisPipeline(file: true, views: null);
+            AnalysisStep s = default;
+            for (int i = 0; i < 90; i++) s = p.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), zs));
+            bool stillEarly = s.Dets[0].Stationary && !s.Dets[0].Incident;
+            var early = p.Step(new AnalysisInput(gray, [], Ms(90), Ms(90), zs));   // 선언 전(멈춤 판정은 난 뒤)에 한 프레임 빠짐
+            for (int i = 91; i < 240; i++) s = p.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), zs));
+            Det seen = s.Dets[0];
+            var miss = p.Step(new AnalysisInput(gray, [], Ms(240), Ms(240), zs));
+            var back = p.Step(new AnalysisInput(gray, Car(), Ms(241), Ms(241), zs));
+            bool heldOk = miss.Fed && miss.Dets.Count == 1 && miss.Dets[0] == seen with { Held = true };   // 번호·정지·유고 표시·자리까지 직전 박스 그대로
+            check(stillEarly && early.Dets.Count == 0 && seen.Incident && heldOk && miss.Tracked.Count == 0 && miss.Events == null && miss.LaneIncidents == 1
+                  && back.Dets.Count == 1 && back.Dets[0] == seen && back.Events == null,
+                  $"선언된 후보가 한 프레임 빠짐: 그 프레임에 직전 박스 그대로 {heldOk} (Held · Tracked {miss.Tracked.Count}개 · 이벤트 {Ev(miss.Events)}) → 돌아오면 #{back.Dets[0].TrackId} 그대로 · 선언 전에 빠진 프레임은 박스 {early.Dets.Count}개");
+
+            // 오래 빠지면: 0.27초(8프레임)까지는 그리고 0.33초(10프레임)부터는 그리지 않는다 — 후보 수는 그대로(유고 규칙은 5초까지 기다린다). 돌아오면 끝 행·다시 선언 없이 잇는다
+            var shown = new List<int>();
+            bool countKept = true, noEvents = true;
+            for (int i = 242; i <= 256; i++)
+            {
+                s = p.Step(new AnalysisInput(gray, [], Ms(i), Ms(i), zs));
+                if (s.Dets.Count > 0) shown.Add(i - 241);
+                countKept &= s.LaneIncidents == 1; noEvents &= s.Events == null;
+            }
+            var back2 = p.Step(new AnalysisInput(gray, Car(), Ms(257), Ms(257), zs));
+            check(shown.Count >= 8 && shown.Count <= 9 && shown[^1] == shown.Count && countKept && noEvents && back2.Dets.Count == 1 && back2.Dets[0] == seen && back2.Events == null,
+                  $"오래 빠짐(15프레임): 박스를 그린 프레임 {shown.Count}장(8~9 — 0.3초) · 후보 수 그대로 {countKept} · 이벤트 없음 {noEvents} → 돌아오면 #{back2.Dets[0].TrackId} 그대로 유고 표시");
+
+            // 검은 끊김(추적기에 안 넣는 프레임)엔 그리지 않는다
+            var blk = p.Step(new AnalysisInput(black, [], Ms(258), Ms(258), zs));
+            check(!blk.Fed && blk.Dets.Count == 0 && blk.LaneIncidents == 1, $"검은 끊김엔 그려 두지 않음: 박스 {blk.Dets.Count}개 · 후보 {blk.LaneIncidents}");
+
+            // 갓길 정차도 같은 길 — 그려 두는 박스에 갓길 표시가 따라간다
+            ZoneShape[] sh = [new(1, RoiKind.Shoulder, [new(0.30, 0.40), new(0.70, 0.40), new(0.70, 0.90), new(0.30, 0.90)])];
+            using var p2 = new AnalysisPipeline(file: true, views: null);
+            for (int i = 0; i < 240; i++) s = p2.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), sh));
+            var missSh = p2.Step(new AnalysisInput(gray, [], Ms(240), Ms(240), sh));
+            check(s.Dets[0].ShoulderStop && missSh.Dets.Count == 1 && missSh.Dets[0] == s.Dets[0] with { Held = true } && missSh.ShoulderIncidents == 1,
+                  $"갓길 정차가 한 프레임 빠짐: 그려 둔 박스 {missSh.Dets.Count}개 · 갓길 표시 {missSh.Dets.Count == 1 && missSh.Dets[0].ShoulderStop}");
+
+            // 움직이기 시작한 후보(해소까지 1초 유예 중)가 빠지면 추적기가 민 자리에 — 뒤에 남는 박스가 없다.
+            // 추적기의 속도는 최근 1초의 평균이다: 0.9초(27프레임) 움직인 뒤라 한 프레임에 6px 가 아니라 5.4px 쯤 민다
+            using var p3 = new AnalysisPipeline(file: true, views: null);
+            for (int i = 0; i < 240; i++) s = p3.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), zs));
+            for (int i = 1; i <= 27; i++) s = p3.Step(new AnalysisInput(gray, [Car()[0] with { X = Car()[0].X + 6 * i }], Ms(239 + i), Ms(239 + i), zs));
+            var missMv = p3.Step(new AnalysisInput(gray, [], Ms(267), Ms(267), zs));
+            double ahead = missMv.Dets.Count == 1 ? missMv.Dets[0].X - s.Dets[0].X : double.NaN;
+            check(s.Dets[0].Incident && !s.Dets[0].Stationary && missMv.Dets.Count == 1 && missMv.Dets[0].Held && missMv.Dets[0].TrackId == s.Dets[0].TrackId && ahead > 3 && ahead < 9,
+                  $"움직이기 시작한 후보(6px/프레임 · 0.9초째)가 한 프레임 빠짐: 그려 둔 박스가 마지막 박스보다 {ahead:0.#}px 앞 (추적기가 민 자리 — 5.4px 안팎)");
+        }
     }
 }

@@ -112,16 +112,23 @@ namespace DetectView
 
         /// <summary>
         /// 유고 후보 강조만 걷는다 (박스·번호는 그대로) — 새 프레임 없이 판정만 바뀌었을 때: 멈춘 채 구역을 고쳐 유고 후보가 풀렸거나, 시크한 곳에 프레임이 없을 때
-        /// (MainWindow.Playback.cs — 다음 프레임이 나올 때까지 빨간 박스가 남지 않게). 강조된 박스가 없으면 아무것도 하지 않는다
+        /// (MainWindow.Playback.cs — 다음 프레임이 나올 때까지 빨간 박스가 남지 않게). 강조된 박스가 없으면 아무것도 하지 않는다.
+        /// 후보라서 검출 없이 그려 두던 박스(<see cref="Det.Held"/>)는 걷어 낸다 — 걷어 낸 수를 돌려준다(부른 쪽이 검출 수 칸을 맞춘다)
         /// </summary>
-        public void ClearIncidents()
+        public int ClearIncidents()
         {
             bool any = false;
             foreach (var d in _dets) if (d.Incident) { any = true; break; }
-            if (!any) return;
+            if (!any) return 0;
             var plain = new List<Det>(_dets.Count);
-            foreach (var d in _dets) plain.Add(d.Incident ? d with { Incident = false, ShoulderStop = false } : d);
+            foreach (var d in _dets)
+            {
+                if (d.Held) continue;   // 후보라서 검출 없이 그려 두던 박스(Det.Held) — 후보가 풀리면 그릴 까닭이 없다
+                plain.Add(d.Incident ? d with { Incident = false, ShoulderStop = false } : d);
+            }
+            int removed = _dets.Count - plain.Count;   // Set 이 _dets 를 바꾸기 전에 센다
             Set(plain, _sx, _sy, _legendTitle);
+            return removed;
         }
 
         private void Set(IReadOnlyList<Det> dets, double sx, double sy, string legendTitle)

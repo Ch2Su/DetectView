@@ -34,7 +34,8 @@ namespace DetectView
         bool Restart = false, bool ZonesChanged = false, bool Quiet = false, bool Detected = true);
 
     /// <summary>분석 단계가 프레임 하나에 낸 것</summary>
-    /// <param name="Dets">화면에 그릴 박스 — 추적 번호·정지, 유고 후보·갓길 정차 표시가 붙었다(추적기에 안 넣은 프레임은 받은 그대로)</param>
+    /// <param name="Dets">화면에 그릴 박스 — 추적 번호·정지, 유고 후보·갓길 정차 표시가 붙었다(추적기에 안 넣은 프레임은 받은 그대로).
+    /// 선언된 후보가 이 프레임 검출에서 빠졌으면 잠깐 그대로 그리는 박스(<see cref="Det.Held"/>)가 끝에 더해진다</param>
     /// <param name="Tracked">유고 표시를 붙이기 전의 박스 (VLM 그림을 뗄 때 쓴다)</param>
     /// <param name="Events">로그에 넣을 이벤트 (없으면 null). <see cref="AnalysisInput.Quiet"/> 면 그 프레임에서 새로 나온 것은 빠져 있다</param>
     /// <param name="IncidentEvents">이 프레임에서 유고 감지가 낸 이벤트 — 조용한 프레임에도 그대로 (없으면 null)</param>
@@ -81,6 +82,12 @@ namespace DetectView
         private ZoneShape[] _viewZones = [];
         private ZoneShape[]? _viewZonesFrom;
         private int _viewZonesView = -1;
+
+        /// <summary>
+        /// 선언된 후보의 박스를 검출 없이 그려 두는 시간 (ms). 본 깜빡임은 1~2프레임(33~67 ms)이라 넉넉하고,
+        /// 차가 정말 가려지면 박스가 곧 사라질 만큼 짧다(1초·5초 안은 가려진 차 위에 박스가 남아 받지 않았다)
+        /// </summary>
+        public const double HeldBoxMs = 300;
 
         /// <summary>단계 하나가 실패했을 때(무엇 · 예외) — 재생은 이어간다. 안 주면 디버그 출력</summary>
         public Action<string, Exception>? OnError { get; init; }
@@ -259,8 +266,11 @@ namespace DetectView
                         if (ie.Count > 0) { (events ??= []).AddRange(ie); incidentEvents = ie; }
                         // 유고 후보로 선언된 차량의 박스를 강조한다 (BoxLayer 가 빨갛게 그리고 라벨에 '유고 후보'가 붙는다 — 갓길 정차는 호박색 '갓길 정차')
                         if (_incidents.ActiveCount > 0)
+                        {
                             dets = dets.Select(d => d.TrackId > 0 && _incidents.ActiveKind(d.TrackId) is RoiKind k
                                 ? d with { Incident = true, ShoulderStop = k == RoiKind.Shoulder } : d).ToList();
+                            AddHeldBoxes(dets, f.TrackMs);   // 위 Select 가 새 목록을 만들었다 — tracked 엔 더해지지 않는다
+                        }
                     }
                     catch (Exception ex) { Fail("구역 이벤트", ex); _zoneEvents.Reset(); _incidents.Reset("오류"); }
                 }
@@ -271,6 +281,26 @@ namespace DetectView
 
             return new AnalysisStep(dets, tracked, events, incidentEvents, _badge, _badgeText, _session?.ViewNow ?? 0,
                 _incidents.ActiveCountOf(RoiKind.Lane), _incidents.ActiveCountOf(RoiKind.Shoulder), feed, changedNow);
+        }
+
+        /// <summary>
+        /// 선언된 후보의 박스가 검출에서 빠진 동안 잠깐(<see cref="HeldBoxMs"/>) 그대로 그린다 (2026-12-18 사용자 선택 — 선언된 후보만 · 0.3초 · 모양은 같게).
+        /// 멈춰 선 차인데도 모델 신뢰도가 한두 프레임 문턱 아래로 떨어져 후보 박스가 깜빡였다(test4 8.63 · 8.77 · 8.80초 — 트럭 뒤로 승용차가 지나갈 때 0.94 → 0.13).
+        /// 화면 표시만이다 — 감지기들은 이 박스를 보지 않는다(판정은 원래 끊기지 않는다: 추적기가 같은 번호로 잇고 유고 규칙도 못 본 1.5초까지 기다린다).
+        /// 자리는 추적기가 다시 이을 때 보는 자리다: 멈춘 트랙은 마지막 박스 그대로, 움직이기 시작한 트랙(해소까지 1초 유예 중)은 등속으로 민 자리.
+        /// 추적기에 넣은 프레임에서만 부른다 — 화면이 움직이는 중·검은 끊김·검출 실패한 한 장엔 그리지 않는다
+        /// </summary>
+        private void AddHeldBoxes(List<Det> dets, double trackMs)
+        {
+            foreach (var t in _tracker.Tracks)
+            {
+                double unseenMs = trackMs - t.LastMs;   // 0 = 이 프레임에 검출과 이어졌다
+                if (unseenMs <= 0 || unseenMs > HeldBoxMs || _incidents.ActiveKind(t.Id) is not RoiKind k) continue;
+                dets.Add(t.Predict(trackMs, HeldBoxMs) with
+                {
+                    TrackId = t.Id, Stationary = t.IsStationary, Incident = true, ShoulderStop = k == RoiKind.Shoulder, Held = true,
+                });
+            }
         }
 
         public void Dispose()

@@ -157,14 +157,14 @@ try {
     $withInd = @($during | Where-Object { $_.Indicator -eq $INC })
     $withBox = @($during | Where-Object { $_.Incidents.Count -gt 0 })
     $incId = if ($withBox.Count) { $withBox[0].Incidents[0] } else { 0 }
-    # 박스 번호 표시는 그 트럭의 박스가 보인 표본에서 본다 — 검출이 그 차를 놓친 프레임엔 박스가 없어 번호 표시도 없다(헤더는 남는다).
-    # 지금 모델은 이 구간 99프레임 중 셋(8.63 · 8.77 · 8.80초)에서 놓쳐 표본 0~2개가 거기 걸린다 — 전체 표본의 90%로 재던 때는 그것만으로 한계에 닿았다.
-    # 박스가 보이면 표시는 늘 붙어 있어야 하고(하나라도 없으면 실패), 박스가 보인 표본이 80%에 못 미쳐도(번호가 바뀌었거나 검출이 크게 빠졌다) 실패다
+    # 선언 뒤 표본 모두에 그 트럭의 박스 번호와 표시가 있어야 한다 — 선언된 후보의 박스는 검출이 잠깐 빠져도 그려 둔다(AnalysisPipeline.HeldBoxMs 0.3초, 2026-12-18).
+    # 지금 모델은 이 구간 99프레임 중 셋(8.63 · 8.77 · 8.80초)에서 트럭을 놓쳐(신뢰도 0.10~0.13) 표본 0~2개가 거기 걸린다 — 그 프레임에도 같은 번호의 박스가 있어야 한다.
+    # 박스가 없는 표본이 나오면: 그려 두기가 깨졌거나 모델이 0.3초 넘게 놓친 것이다(모델을 바꿨다면 TrackerCheck detect 로 그 구간의 검출을 본다)
     $visible = @($during | Where-Object { $_.Ids -contains $incId })
     $noMark = @($visible | Where-Object { -not ($_.Incidents -contains $incId -and $_.Stationary -contains $incId) })
     $hidden = @($during | Where-Object { $_.Ids -notcontains $incId })
     Check '선언 뒤(7~10.3초): 헤더에 ⚠ 유고 후보 1' ($during.Count -ge 10 -and $withInd.Count -ge [Math]::Floor($during.Count * 0.9)) "표본 $($during.Count)개 중 $($withInd.Count)개 · 표시='$($withInd[0].Indicator)'"
-    Check '선언 뒤: 멈춘 트럭의 박스 번호에 유고가 붙음 (같은 번호가 정지이기도 함)' ($during.Count -ge 10 -and $visible.Count -ge [Math]::Floor($during.Count * 0.8) -and $noMark.Count -eq 0) "유고 번호 #$incId · 박스가 보인 표본 $($visible.Count)/$($during.Count) · 그중 표시 없는 것 $($noMark.Count)개$(if ($noMark.Count) { ' — ' + (@($noMark | ForEach-Object { "$([int]$_.Pos) ms [$($_.Marks)]" }) -join ', ') })$(if ($hidden.Count) { ' · 박스가 없던 위치 ' + (@($hidden | ForEach-Object { [int]$_.Pos }) -join ', ') + ' ms' })"
+    Check '선언 뒤: 멈춘 트럭의 박스 번호에 유고가 붙음 (같은 번호가 정지이기도 함)' ($during.Count -ge 10 -and $hidden.Count -eq 0 -and $noMark.Count -eq 0) "유고 번호 #$incId · 박스가 보인 표본 $($visible.Count)/$($during.Count) · 그중 표시 없는 것 $($noMark.Count)개$(if ($noMark.Count) { ' — ' + (@($noMark | ForEach-Object { "$([int]$_.Pos) ms [$($_.Marks)]" }) -join ', ') })$(if ($hidden.Count) { ' · 박스가 없던 위치 ' + (@($hidden | ForEach-Object { [int]$_.Pos }) -join ', ') + ' ms' })"
     $firstAt = @($s | Where-Object { $_.Indicator -eq $INC } | Select-Object -First 1)
     Check '선언 시각이 약 5.2초 (정지 판정이 0.2초쯤에 나오고 그 위에 5초)' ($firstAt.Count -eq 1 -and $firstAt[0].Pos -ge 5000 -and $firstAt[0].Pos -le 7000) "처음 보인 위치 $(if ($firstAt.Count) { [int]$firstAt[0].Pos }) ms"
 

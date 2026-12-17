@@ -231,7 +231,9 @@ namespace DetectView
                     if (ct.IsCancellationRequested) return;
                     if (log) AddZoneEvents(ends);
                     ShowIncidentCount(0, 0);
-                    FrameBoxes.ClearIncidents();   // 박스는 그대로, 빨간 강조·라벨의 '유고 후보'만 걷는다
+                    // 박스는 그대로, 빨간 강조·라벨의 '유고 후보'만 걷는다. 검출 없이 그려 두던 후보 박스(Det.Held)가 걷혔으면 검출 수 칸도 남은 박스 수로
+                    // (그런 박스는 검출한 프레임에만 있다 — 칸이 '검출 N' 꼴일 때다)
+                    if (FrameBoxes.ClearIncidents() > 0) Txt_DetectionCount.Text = $"검출 {FrameBoxes.Dets.Count}";
                 });
             }
             try
