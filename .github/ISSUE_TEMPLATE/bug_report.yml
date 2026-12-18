@@ -1,0 +1,72 @@
+name: 버그 신고
+description: 앱이 멈추거나, 틀리게 동작하거나, 오류가 날 때
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        알려 주셔서 고맙습니다. 한 사람이 취미로 만드는 프로젝트라 답이 늦을 수 있습니다.
+        보안 취약점은 여기 말고 [비공개 신고](https://github.com/Ch2Su/DetectView/security/advisories/new)로 알려 주세요.
+        영상 · 스크린샷을 붙일 땐 공개해도 되는 것인지 먼저 봐 주세요(사람 얼굴 · 차량 번호).
+  - type: textarea
+    id: what
+    attributes:
+      label: 무슨 일이 있었나요
+      description: 본 것과 기대한 것을 적어 주세요.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 다시 일으키는 방법
+      description: 어떤 순서로 무엇을 눌렀는지 적어 주세요. 동영상이면 형식 · 해상도 · fps 와 문제가 난 위치(시각)도 적어 주세요.
+      placeholder: |
+        1. [파일 열기]로 1920×1080 60fps mp4 를 연다
+        2. 12초쯤으로 시크한다
+        3. …
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: 소스
+      options:
+        - 동영상 파일
+        - 웹캠
+        - 화면 HUD
+        - 소스와 상관없음 (켤 때 · 추론 장치 전환 등)
+    validations:
+      required: true
+  - type: input
+    id: window-title
+    attributes:
+      label: 창 제목
+      description: 창 제목 전체를 붙여 주세요. 모델 · 입력 크기 · GPU · 추론 장치(DirectML · TensorRT · NPU)가 들어 있습니다. 창이 뜨지 않았다면 그렇다고 적어 주세요.
+      placeholder: "DetectView — YOLO26m 1280×736 (2026-12-06 학습) — NVIDIA GeForce RTX 5060 Ti (TensorRT · FP16)"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows 판
+      description: "`winver` 를 실행하면 나오는 버전과 OS 빌드 번호"
+      placeholder: "Windows 11 24H2 (OS 빌드 26100.xxxx)"
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: 빌드한 커밋
+      description: "`git rev-parse --short HEAD` 결과와 Debug 빌드인지 배포본(Release)인지"
+      placeholder: "c53cb5c · 배포본"
+  - type: textarea
+    id: messages
+    attributes:
+      label: 상태바 · 오류 창의 문구
+      description: 상태바나 오류 창에 뜬 글, 툴팁에 적힌 사유가 있으면 그대로 붙여 주세요.
+      render: text
+  - type: textarea
+    id: more
+    attributes:
+      label: 그 밖에
+      description: GPU 가 둘 이상인지, 내장 + 외장 GPU 노트북인지(화면 HUD 문제일 때), 스크린샷 등

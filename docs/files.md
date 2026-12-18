@@ -96,6 +96,7 @@
 | `experiments/` | 따로 빌드하는 실험 프로젝트(`NpuBench`·`RfDetrBench`·`RuntimeParity`·`TrackerCheck`·파이썬 `VlmCheck`·`PixelRule`) — 설명은 `experiments/CLAUDE.md` |
 | `docs/` · `CLAUDE.md` | 영역별 자세한 문서(세션마다 자동으로 읽히지 않는다 — 목록은 CLAUDE.md '자세한 문서')와 세션마다 읽히는 규칙·함정 |
 | `README.md` | GitHub 첫 화면. 스크린샷은 영상 사용 권리를 확인하지 못해 뺐다 — 다시 넣으려면 권리가 분명한 영상으로 |
+| `CONTRIBUTING.md` · `CODE_OF_CONDUCT.md` · `SECURITY.md` · `.github/` | GitHub 커뮤니티 파일 — 기여 안내(빌드 · 테스트 명령 · 커밋 규칙) · 행동 강령(Contributor Covenant 를 참고해 새로 씀) · 보안 정책(GitHub 비공개 취약점 신고로 받는다 — 연락처로 개인 메일을 쓰지 않는다) · `.github/ISSUE_TEMPLATE/`(버그 신고 · 기능 제안 양식 — 버그엔 창 제목 · Windows 판 칸) · `.github/pull_request_template.md`. 빌드 · 테스트 명령이나 규칙이 바뀌면 기여 안내와 PR 양식도 같이 고친다 |
 | `LICENSE` · `THIRD-PARTY-NOTICES.md` | 저장소 라이선스 GNU AGPL-3.0(들어 있는 `best.onnx` 가 Ultralytics YOLO26 파인튜닝이라 프로젝트 전체에 AGPL-3.0 이 요구된다)과 남의 저작물 고지(모델 AGPL-3.0·`WindowsMlExecutionProvider.cs` 의 바탕 YoloDotNet MIT) |
 | `.gitattributes` · `.editorconfig` · `.gitignore` · `.claude/settings.json` | 줄 끝 LF 고정 · PowerShell 스크립트 UTF-8 BOM · git 에 올리지 않는 것 · 이 저장소의 Claude Code 설정(허용 명령) |
 | `publish/` | git 에 없는 배포 폴더 — `DetectView.exe` + 모델(docs/build-deploy.md)과 테스트 영상 `test*.mp4`(docs/testing.md '테스트 영상 내용') |

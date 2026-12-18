@@ -151,6 +151,7 @@ pwsh tests/ui/Run-All.ps1
 | `experiments/` | 따로 빌드하는 실험 도구 — `TrackerCheck`(추적기·화면 식별 검증), `NpuBench`(NPU 정확도·속도), `RuntimeParity`(런타임 교체 전후 검출 비교), `RfDetrBench`(RF-DETR 와 YOLO 비교), `VlmCheck`(로컬 VLM 설명 실험), `PixelRule`(화소만 보는 모델에 유고 규칙을 가르쳐 보는 연구용 실험) |
 | `CLAUDE.md` | 설계 결정과 고칠 때 주의할 점 |
 | `docs/` | 기능별 자세한 설명과 실측 기록 |
+| `.github/` | 이슈 양식(버그 신고 · 기능 제안)과 풀 리퀘스트 양식 |
 
 ## 개발 메모
 
@@ -158,6 +159,12 @@ pwsh tests/ui/Run-All.ps1
 - OpenCvSharp 의 관리·네이티브 두 패키지는 같은 판이어야 합니다. 판은 `Directory.Build.props` 한 곳에서만 바꿉니다.
 - 화면 모양(색 · 글꼴 · 박스 · 상태바 칸 폭)은 `App.xaml` 한 곳에 있습니다.
 - 버그와 개선 거리는 GitHub 이슈로 관리합니다.
+
+## 기여
+
+개인 취미 프로젝트라 답이 늦을 수 있지만, 이슈와 풀 리퀘스트는 반갑게 읽습니다.
+빌드 · 테스트 · 커밋 규칙은 [기여 안내](CONTRIBUTING.md)에, 참여할 때 지킬 것은 [행동 강령](CODE_OF_CONDUCT.md)에 있습니다.
+보안 취약점은 공개 이슈 대신 [보안 정책](SECURITY.md)대로 비공개로 알려 주세요.
 
 ## 라이선스
 
