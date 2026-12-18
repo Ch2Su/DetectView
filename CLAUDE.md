@@ -47,6 +47,8 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 `MainWindow` 는 partial class 로 기능별 분할돼 있다(`MainWindow.<기능>.cs`).
 - 남의 코드·파일을 가져오면 `THIRD-PARTY-NOTICES.md` 에 더한다(저장소 라이선스는 GNU AGPL-3.0 — `LICENSE`)
 - `README.md`(GitHub 첫 화면)는 화면이 크게 바뀌면 같이 고친다. 스크린샷은 영상 사용 권리를 확인하지 못해 뺐다 — 다시 넣으려면 권리가 분명한 영상으로
+- GitHub 커뮤니티 파일(`CONTRIBUTING.md` · `CODE_OF_CONDUCT.md` · `SECURITY.md` · `.github/` 의 이슈 · PR 양식 — 2026-12-18): 기여 안내와 PR 양식엔 빌드 · 테스트 명령이 적혀 있어 그 명령이 바뀌면 같이 고치고,
+  앱이 읽고 쓰는 파일 · 네트워크 요청이 바뀌면 `SECURITY.md` 의 '이 앱이 다루는 것'도 고친다. 보안 신고는 GitHub 비공개 취약점 신고로 받는다(저장소 설정에서 켜 둠 — 끄면 신고 링크가 틀린다. 공개 파일에 개인 메일을 쓰지 않는다)
 - 코드 인덱스 도구의 훅·상태줄·스킬은 저장소에 넣지 않는다(전역 설정이나 git 이 안 보는 로컬 파일에만 — 프로젝트에도 있으면 훅이 두 번 돈다).
   도구를 다시 설치해 추적되는 `.claude/settings.json` 에 훅·`statusLine` 이 들어오면 뺀다
 
