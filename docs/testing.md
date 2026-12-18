@@ -396,10 +396,12 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-18 아침, 데스크탑 — 배포본 `7b4475d`**(docs/build-deploy.md '배포 이력'): `Run-All -ExeDir publish` **369 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
+  앞 배포본(367)에서 는 2 는 `Test-NpuSwitch` 5 의 새 검사 둘(43 → 45) — 앱의 전용 GPU 메모리가 GPU 0 에만(TensorRT 314 MiB · DirectML 311 MiB, 다른 장 0). 다른 파일의 수는 같다.
+  앞 판 exe 로 뜬 창 하나(GPU 1 에 280 MiB · 쉬는 중)가 떠 있는 채로 돌렸다
 - **2026-12-18 아침, 데스크탑 — 추론 장치를 고른 어댑터와 LUID 로 맞춘 판**(docs/npu.md '어느 GPU 에서 도는가'): Debug `Run-All` **461 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
   459 에서 는 2 는 `Test-NpuSwitch` 5 의 새 검사 둘이다(46 → 48) — 앱의 전용 GPU 메모리가 한 장에만(TensorRT 314 MiB · DirectML 311 MiB, 다른 장 0).
   두 검사는 고치기 전 배포본(`4b68f31`)에서 먼저 실패를 봤다(`Test-NpuSwitch -ExeDir publish`: 130 + 184 MiB · 130 + 181 MiB 로 두 장에 나뉨 — 나머지는 통과).
-  **그 배포본으로 `Run-All -ExeDir publish` 를 돌리면 이 둘이 실패한다**(EP 목록이 어댑터 1 부터 나오는 날 — 다시 배포하기 전까지).
   `TrackerCheck`(`bin\rev1218e`) `gpu` 모두 통과(38 — 새 11: 만든 목록 10 + 이 PC 의 DirectML 장치) · `selftest` 모두 통과(202). '이 PC' 검사는 옛 방식(PCI ID 가 같은 첫 장치)으로 부르면 실패했다
   (`bin\rev1218c`: 장치 LUID 71503 ≠ 고른 어댑터 58555). RuntimeParity 두 빌드는 컴파일만 봤다(검출 비교는 다시 돌리지 않았다 — 장치를 고르는 줄만 바뀌었다).
   확인하지 못한 것: 하이브리드 노트북(AMD 내장 + NVIDIA) · EP 목록이 DXGI 순서로 나오는 부팅(옛 코드도 통과한다) · 추론이 캡처와 같은 GPU 0 에서 돌 때의 HUD FPS(다시 재지 않았다 — `Test-ScreenHud` 는 통과)

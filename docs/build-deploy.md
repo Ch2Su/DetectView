@@ -17,7 +17,13 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-18 새벽 — 지금 배포본 `4b68f31`** (`a50720b` 에 전체 코드 리뷰의 버그 10건 수정을 더한 판 — 읽지 못한 기록 파일 지키기 · 검수의 돌발 여부와 이을 검수 고르기 · 화면 끝에 걸친 발 · VFR 의 지금 프레임 시크 ·
+- **2026-12-18 아침 — 지금 배포본 `7b4475d`** (`4b68f31` 에 추론 장치를 고른 어댑터와 같은 장(LUID)으로 고르기를 더한 판 — docs/npu.md '어느 GPU 에서 도는가'): `DetectView.exe` **148,245,259 바이트**(141.4 MB).
+  임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
+  띄우면 2.0초에 `(DirectML)`, 5.4초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 3.9 · 12.3초) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
+  기본 장치로 띄운 앱의 전용 GPU 메모리는 GPU 0 에 316 MiB · GPU 1 에 0(앞 판은 130 + 184 MiB 로 두 장에 나뉘었다).
+  `Run-All -ExeDir publish` **369 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 앞 판 367 에서 는 2 는 `Test-NpuSwitch` 5 의 새 검사 둘: TensorRT 314 MiB · DirectML 311 MiB 가 한 장에만). 스마트 앱 컨트롤에 막히지 않았다.
+  옮길 때 앞 판 exe 로 뜬 창이 있어 덮어쓸 수 없었다 — 떠 있는 exe 는 같은 폴더 안에서 이름을 바꿀 수 있어(창은 그대로 돈다) `DetectView.exe.old-4b68f31` 로 비켜 두고 새 exe 를 넣었다(그 파일은 창을 닫은 뒤 지운다)
+- 2026-12-18 새벽 — `4b68f31` (`a50720b` 에 전체 코드 리뷰의 버그 10건 수정을 더한 판 — 읽지 못한 기록 파일 지키기 · 검수의 돌발 여부와 이을 검수 고르기 · 화면 끝에 걸친 발 · VFR 의 지금 프레임 시크 ·
   그려 둔 박스 · 사용자 표시 되살리기 · 다시 보기 직후 시크 · 재생 루프 예외 · VLM 리디렉션. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,244,023 바이트**(141.4 MB).
   임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
   띄우면 3.0초에 `(DirectML)`, 6.6초에 `(TensorRT · FP16)` · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`file-seek-late` · `file-loop-throw`)은 없다.
