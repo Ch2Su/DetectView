@@ -41,6 +41,7 @@ namespace DetectView
 
         private Yolo? _yolo;
         private readonly Lock _yoloLock = new();   // 재생 루프와 SAHI의 동시 추론 직렬화
+        private int _yoloSwaps;                    // _yolo 를 바꾼 수 (SwapYolo — _yoloLock 안에서만 읽고 쓴다). SAHI 가 분석하는 사이 장치가 바뀌었는지 본다
         // 레터박스 버퍼 — 다시 쓰므로 _yoloLock 안에서만 쓴다 (NPU 세션도 같은 크기라 같이 쓴다)
         private readonly YoloLetterbox _letterbox = new();
 

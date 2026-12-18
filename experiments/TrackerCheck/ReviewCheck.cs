@@ -91,6 +91,25 @@ static class ReviewCheck
         d2 = Doc(q);
         check(Bool(d1, "incident") == false && d1["incident_by_hand"] == null && Bool(d2, "incident") == true && d2["incident_by_hand"] == null,
             $"3) incident_by_hand: false 면 표시로 다시 계산(false) · 손으로 쓴 돌발 표시(role 없음 = subject)가 받치는 true 는 그대로 — {Bool(d1, "incident")} · {Bool(d2, "incident")}");
+
+        // 3b) 표시 하나 없이 incident: true 만 손으로 쓴 파일(unmarked 키 없음)은 '검수 끝'이 아니다 — 돌발 영상인데 표시 안 한 차가 모두 '아님'일 수는 없어
+        //     track_tokens 도 이 꼴이면 나머지를 모름(-1)으로 읽는다(rest_unknown). 예전엔 키가 없으니 검수 끝으로 열어, 앱에서 차 하나를 정상으로 고르기만 해도
+        //     저장한 파일(표시 하나 · unmarked 없음)이 나머지 차를 모두 '아님(0)'으로 바꿨다 (2026-12-18 리뷰 16번). 표시가 있는 손 파일 · 돌발 아닌 손 파일은 그대로 검수 끝
+        p = Path.Combine(dir, "hand_true_bare.label.json");
+        File.WriteAllText(p, """{ "incident": true, "marks": [] }""");
+        s = ReviewStore.Load(p);
+        bool openedDone = s.Done;
+        s.Add(Cand(B(0.30, 0.40), 5200, "normal"));
+        s.Save();
+        var d3 = Doc(p);
+        string unmarked = d3["unmarked"] is JsonValue uv && uv.TryGetValue(out string? us) ? us ?? "" : "(없음)";
+        string withMark = Path.Combine(dir, "hand_true_marked.label.json"), notIncident = Path.Combine(dir, "hand_false_bare.label.json"), noMarksKey = Path.Combine(dir, "hand_true_nokey.label.json");
+        File.WriteAllText(withMark, """{ "incident": true, "marks": [ { "t": 2.0, "x": 0.5, "y": 0.5 } ] }""");
+        File.WriteAllText(notIncident, """{ "incident": false, "marks": [] }""");
+        File.WriteAllText(noMarksKey, """{ "incident": true }""");
+        bool markedDone = ReviewStore.Load(withMark).Done, falseDone = ReviewStore.Load(notIncident).Done, noKeyDone = ReviewStore.Load(noMarksKey).Done;
+        check(!openedDone && unmarked == "unknown" && Bool(d3, "incident") == true && MarkCount(p) == 1 && markedDone && falseDone && !noKeyDone,
+            $"3b) 표시 없이 incident: true 만 쓴 손 파일은 검수 끝이 아니다 — 하나 골라 저장해도 unmarked unknown 이 남는다(나머지는 모름) · 표시가 있거나 돌발 아닌 손 파일은 검수 끝 — 열 때 검수 끝 {openedDone} · 저장 뒤 unmarked '{unmarked}' · 표시 있음 {markedDone} · 돌발 아님 {falseDone} · marks 키 없음 {noKeyDone}");
     }
 
     // 4~6) 같은 후보 알아보기 — 나란히 선 두 차가 검수 하나를 나눠 쓰지 않는다 (리뷰 3번)

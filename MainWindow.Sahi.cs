@@ -68,7 +68,7 @@ namespace DetectView
                 }
 
                 Txt_Status.Text = "정밀 분석(SAHI) 중...";
-                var (image, dets) = await Task.Run(() => RunSahi(snap, gen));
+                var (image, dets, redone) = await Task.Run(() => RunSahi(snap, gen));
                 // 분석 중 다른 파일·카메라·HUD 로 바꿨거나 정지했으면 옛 프레임 결과를 덮어쓰지 않는다
                 if (gen != _loadGeneration) return;
                 MainImage.Source = image;
@@ -76,9 +76,10 @@ namespace DetectView
                 int count = dets.Count;
                 Txt_DetectionCount.Text = $"검출 {count} (SAHI)";
                 // 파일이면 분석한 프레임의 위치도 보인다 — 어느 장면을 분석했는지 (UI 테스트도 이걸로 시크한 위치를 분석했는지 본다)
+                string again = redone ? " — 분석 중 추론 장치가 바뀌어 다시 분석했습니다" : "";
                 Txt_Status.Text = _mode == SourceMode.File
-                    ? $"정밀 분석 완료: {count}개 ({FormatTime(posMs, Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)})"
-                    : $"정밀 분석 완료: {count}개";
+                    ? $"정밀 분석 완료: {count}개 ({FormatTime(posMs, Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)}){again}"
+                    : $"정밀 분석 완료: {count}개{again}";
             }
             catch (OperationCanceledException)
             {
@@ -99,15 +100,37 @@ namespace DetectView
             }
         }
 
+        // 분석하는 사이 추론 장치가 바뀌면 처음부터 다시 하는 횟수 — 그래도 또 바뀌면 마지막 결과를 낸다
+        private const int SahiSwapRetries = 2;
+
         // 전체 프레임 1회 + 모델 입력 크기 타일(겹침 30%) 추론 → 좌표 역변환 → 같은 라벨끼리 합쳐 병합 → 영상과 박스 반환
-        // gen 이 바뀌면(정지·다른 소스) 남은 추론을 돌리지 않고 OperationCanceledException — 결과는 어차피 버려진다
-        private (BitmapSource image, List<Det> dets) RunSahi(Mat frameBgr, int gen)
+        // gen 이 바뀌면(정지·다른 소스) 남은 추론을 돌리지 않고 OperationCanceledException — 결과는 어차피 버려진다.
+        // redone = 분석하는 사이 추론 장치가 바뀌어(SwapYolo — 고른 장치 · 켠 뒤 TensorRT 로의 자동 전환) 처음부터 다시 했다. 검출은 타일마다 그때의 장치(_yolo)로 하니
+        // 그대로 두면 한 결과에 두 장치의 검출이 섞인다 (2026-12-18 리뷰 25번 — Test-NpuSwitch 4b). 분석 내내 _yoloLock 을 쥐지 않는 까닭: 그동안 UI 스레드의
+        // 장치 전환(SwapYolo)이 멈춘다(타일 수 × 추론 — NPU 면 1초 넘게). _yolo 를 한 번 받아 두고 쓰지도 않는다(옛 세션은 바꾼 뒤 백그라운드에서 해제된다)
+        private (BitmapSource image, List<Det> dets, bool redone) RunSahi(Mat frameBgr, int gen)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                var merged = DetectSahi(frameBgr, gen, out bool swapped);
+                if (swapped && attempt < SahiSwapRetries) continue;
+                // 박스는 영상에 그리지 않는다 — 화면에선 재생 때와 같은 BoxLayer 가 그 위에 그린다
+                return (MatToBitmapSource(frameBgr), merged, attempt > 0);
+            }
+        }
+
+        // swapped = 시작할 때와 끝날 때 추론 장치가 다르다(_yoloSwaps)
+        private List<Det> DetectSahi(Mat frameBgr, int gen, out bool swapped)
         {
             int w = frameBgr.Width, h = frameBgr.Height;
             // 타일 = 모델 입력 크기 — 타일이 배율 1 로 들어가야 작은 물체를 원래 크기로 보는 SAHI 의 뜻이 산다.
             // 예전엔 640 정사각형으로 박아 뒀다(모델이 640×640 이던 때). 16:9 영상용 640×384 모델(2026-11-06)에 640×640 타일을 넣으면 0.6배로 줄어든다
-            int tileW, tileH;
-            lock (_yoloLock) { (tileW, tileH) = YoloLetterbox.InputSize(_yolo!); }   // NPU 세션도 같은 크기(짝은 같은 모델을 양자화한 것)
+            int tileW, tileH, swaps;
+            object? started;   // 시험용 결함이 '장치가 바뀌었나'를 본다 (아래 Detected)
+            lock (_yoloLock) { (tileW, tileH) = YoloLetterbox.InputSize(_yolo!); swaps = _yoloSwaps; started = _yolo; }   // NPU 세션도 같은 크기(짝은 같은 모델을 양자화한 것)
+            int detected = 0;
+            // 시험용: 검출 한 번 뒤 추론 장치가 바뀔 때까지 기다린다 (DETECTVIEW_TEST_FAULTS=sahi-wait-swap — Debug 만)
+            void Detected() { if (++detected == 1) TestFaults.SahiDetected(() => { lock (_yoloLock) return !ReferenceEquals(_yolo, started); }); }
             const double overlap = 0.3;   // 겹침↑ → 객체가 최소 한 타일엔 온전히 들어오도록
             int stepX = Math.Max(1, (int)(tileW * (1 - overlap)));
             int stepY = Math.Max(1, (int)(tileH * (1 - overlap)));
@@ -119,6 +142,7 @@ namespace DetectView
             {
                 if (gen != Volatile.Read(ref _loadGeneration)) throw new OperationCanceledException();
                 foreach (var d in DetectTile(frameBgr, 0, 0)) all.Add((d, false));
+                Detected();
             }
             foreach (int oy in Sahi.TileOrigins(h, tileH, stepY))
                 foreach (int ox in Sahi.TileOrigins(w, tileW, stepX))
@@ -129,6 +153,7 @@ namespace DetectView
                     using var roi = new Mat(frameBgr, new OpenCvSharp.Rect(ox, oy, tw, th));
                     // 타일 안쪽 경계에 닿은 박스는 물체가 잘렸을 수 있다 — 병합에서 그런 조각이 낀 묶음만 합친다
                     foreach (var d in DetectTile(roi, ox, oy)) all.Add((d, Sahi.TouchesInnerEdge(d, ox, oy, tw, th, w, h)));
+                    Detected();
                 }
 
             // 같은 라벨끼리 IoU(0.45)·IoS(0.6)로 묶고, 타일 경계에 잘린 조각이 낀 묶음만 합집합으로 합친다(나머지는 신뢰도 높은 박스 그대로).
@@ -136,10 +161,8 @@ namespace DetectView
             // 타일마다 몇 px 씩 다른 박스가 겹쳐 test4 박스의 40% 가 부풀고 옆 차들이 한 박스로 묶였다
             // (2026-10-30 실측·사용자 결정, experiments/TrackerCheck sahi). 병합은 같은 라벨끼리만이라, 같은 자리 car/truck 같은 중복은
             // 그 뒤 화면 재생과 같은 규칙(DuplicateBoxes)으로 뺀다
-            var merged = DuplicateBoxes.Remove(Sahi.MergeCutPieces(all, iouThreshold: 0.45, iosThreshold: 0.6));
-
-            // 박스는 영상에 그리지 않는다 — 화면에선 재생 때와 같은 BoxLayer 가 그 위에 그린다
-            return (MatToBitmapSource(frameBgr), merged);
+            lock (_yoloLock) swapped = _yoloSwaps != swaps;
+            return DuplicateBoxes.Remove(Sahi.MergeCutPieces(all, iouThreshold: 0.45, iosThreshold: 0.6));
         }
 
         private static BitmapSource MatToBitmapSource(Mat bgr)

@@ -48,7 +48,7 @@ namespace DetectView
         private readonly Stopwatch _prepStageWatch = new();
         private DispatcherTimer? _deviceTimer;  // 준비 중 경과 초 표시
         private bool _updatingSelector; // 코드에서 선택을 바꿀 땐 SelectionChanged 가 전환을 다시 부르지 않게
-        private bool _inferenceClosed;  // 창이 닫힘 — 늦게 끝난 준비가 _yolo 를 되살리지 않게 (_yoloLock 안에서 읽고 쓴다)
+        private bool _inferenceClosed;  // 창이 닫힘 — 늦게 끝난 준비가 _yolo 를 되살리지 않게 (쓰기와 SwapYolo 의 읽기는 _yoloLock 안 — 모두 UI 스레드)
         private string _gpuName = "GPU";
         private string _trtGpuName = "GPU";     // TensorRT 가 고른 GPU 의 이름(PrepareTrtYoloAsync — 제목과 같다). DirectML 의 GPU(_gpuName)와 다른 장일 수 있다
         // 시작 때(InitInferenceDeviceAsync) 확인한 짝 — 고를 때 두 파일이 그대로면 다시 확인하지 않고 쓴다(ReuseOrCheck). 준비에서 다시 확인하면 그 결과로 바꾼다
@@ -223,12 +223,12 @@ namespace DetectView
             finally
             {
                 // 버리는 세션도 SwapYolo 처럼 백그라운드로 해제 (세션 해제가 0.5초쯤이라 UI 가 멈칫한다)
-                if (next != null) _ = Task.Run(next.Dispose);
+                if (next != null) DisposeYoloAside(next);
                 _prepDevice = null;
                 UpdateDeviceUi();
                 // 준비하는 동안 다른 가속 장치를 골랐으면 이제 그쪽을 준비한다 (창이 닫혔으면 하지 않는다 — 준비가 끝없이 되풀이되지 않게)
-                bool closed;
-                lock (_yoloLock) closed = _inferenceClosed;
+                // 락 없이 읽는다 — 쓰는 곳(OnClosed)도 UI 스레드다. 락을 잡으면 막 바꾼 옛 세션을 락 안에서 해제하는 동안(0.5초쯤 — DisposeYoloAside) UI 가 멈춘다
+                bool closed = _inferenceClosed;
                 if (!closed && _wantDevice != target && _wantDevice != InferenceDevice.Gpu && _wantDevice != _onDevice)
                     _ = SwitchToAsync(_wantDevice);
             }
@@ -304,14 +304,14 @@ namespace DetectView
             }
             finally
             {
-                if (gpuYolo != null) _ = Task.Run(gpuYolo.Dispose);   // 버리는 세션도 백그라운드로 (위와 같은 이유)
+                if (gpuYolo != null) DisposeYoloAside(gpuYolo);   // 버리는 세션도 백그라운드로 (위와 같은 이유)
                 _gpuBusy = false;
                 UpdateDeviceUi();
             }
         }
 
         // 진행 중인 추론(재생 루프·HUD·SAHI)이 끝난 뒤 바꿔 끼운다. 추론은 모두 락 안에서 _yolo 를 읽으므로 바꾼 뒤엔
-        // 옛 인스턴스를 쓰는 곳이 없다 → 락 밖에서, UI 를 멈추지 않게 백그라운드로 해제한다 (GPU 세션 해제는 0.5초쯤).
+        // 옛 인스턴스를 쓰는 곳이 없다 → UI 를 멈추지 않게 백그라운드로 해제한다 (GPU 세션 해제는 0.5초쯤 — 추론과 겹치지 않게 락 안에서, DisposeYoloAside).
         // GPU 세션을 곧바로 놓아야 외장 GPU 가 쉴 수 있다 (DirectML 장치를 잡고 있으면 깨어 있다).
         // 창이 먼저 닫혔으면 false — 호출 측이 새 인스턴스를 버린다
         private bool SwapYolo(Yolo next)
@@ -322,10 +322,17 @@ namespace DetectView
                 if (_inferenceClosed) return false;
                 old = _yolo;
                 _yolo = next;
+                _yoloSwaps++;
             }
-            if (old != null) _ = Task.Run(old.Dispose);
+            if (old != null) DisposeYoloAside(old);
             return true;
         }
+
+        // 추론 세션을 백그라운드에서 해제한다(UI 는 기다리지 않는다 — 0.5초쯤). **_yoloLock 안에서** 한다: 옛 세션을 해제하는 동안 새 세션으로 추론하면
+        // TensorRT 가 'execution context enqueue failed' 로 실패했다 — 정밀 분석 중 TensorRT 로 바꾸면 '정밀 분석 실패'(2026-12-18 데스크탑, Test-NpuSwitch 4b:
+        // 락 없이 6번 중 3번 실패 · 해제를 3초 늦추면 8번 모두 실패 · 락 안에서 해제하면 8번 모두 통과). 재생 중이면 한 프레임 검출 실패, HUD 면 '검출 오류' 깜빡임이었다.
+        // 대가: 바꾼 직후 추론(재생 루프 · HUD · 정밀 분석)이 해제 시간만큼 한 번 기다린다. 버리는 세션(준비 취소 · 실패)은 겹침을 재 보지 않았지만 같은 규칙으로 둔다
+        private void DisposeYoloAside(Yolo yolo) => _ = Task.Run(() => { lock (_yoloLock) yolo.Dispose(); });
 
         private void SetPrepStage(string text, bool resetClock = true)
         {

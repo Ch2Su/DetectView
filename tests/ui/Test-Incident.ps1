@@ -23,8 +23,11 @@
 #   9) 막힌 채 다시 열면 한 번 더 써 보고도 실패 → 묻는 창(검수 줄만) → [저장하지 않고 열기]면 고른 것을 버리고 파일의 기록으로 열림(저장 못 했다는 문구 없음).
 #      그 뒤 다시 막힌 채 고르고 막힘을 풀어 창을 닫으면 닫기 전에 다시 쓴다 (테스트 끝에서 앱을 닫는 Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
 #   9a-2) 표시한 프레임으로 곧바로 옮기면(멈춘 채 시크) 그 사용자 표시 행이 보인다 (2026-12-18 리뷰 9번)
+#      — 카메라가 돈 뒤의 화면(15초 — Z1 이 없는 화면)에서 옮겨 와도 그 행의 구역은 옮겨 간 화면의 Z1 차로다 (2026-12-18 리뷰 19번 — 예전엔 행을 넣은 뒤에
+#      그 프레임의 뷰로 구역 표시를 바꿔, 떠나온 화면의 구역으로 찾아 행에 구역이 비었다). 7 에서 지운 구역 파일을 9a 앞에서 다시 써 둔다
 #   10) 잠긴 검수 파일(2026-12-18 리뷰 1번): 다른 프로그램이 label.json 을 혼자 쥔 채 영상을 열면 사유를 알리고 파일은 그대로 둔다 → 가) 잠긴 채 [검수 끝]은 저장 실패(원본 그대로 · .bad 없음)
 #      나) 잠금이 풀린 뒤 [다시 저장]은 원본을 .bad 로 남긴 뒤에 쓴다 다) 잠근 채 다시 열고 잠금을 푼 뒤 고르면 파일을 다시 읽어 지난 표시가 남는다
+#   11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도(truck,heavy) CSV 의 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않았다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -447,6 +450,9 @@ try {
     Click $reviewBtn
     $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
     $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '저장 실패' } 3000
+    # 9a-2 가 구역을 쓴다 — 7 에서 지워 구역 파일이 없다. 다시 써 두면 이번 열기가 읽는다 (화면 식별이 첫 뷰 V1 에 맡긴다)
+    '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+        Set-Content -Encoding utf8 $roiFile
     Open-VideoFile $root $Video
     $dlg = Wait-UnsavedDialog $root
     $rev = if ($dlg) { ById $dlg 'Txt_UnsavedReview' }
@@ -462,17 +468,26 @@ try {
 
     # 9a-2) 표시한 프레임으로 곧바로 옮기면 그 행이 보인다 (2026-12-18 리뷰 9번 — 예전엔 재생이 그 시각을 '지날' 때만, 그것도 앞 프레임과 1.5초 안일 때만 넣어
     #       옮겨 간 프레임의 표시가 안 보였다). 9a 에서 막 다시 열어 로그가 비었다 — 표시(7초대)보다 한참 앞에서 멈추고 그 시각으로 옮긴다
+    #       먼저 카메라가 돈 뒤의 화면(15초 — 첫 화면의 Z1 이 없다)으로 옮겨 둔 뒤 표시한 프레임(첫 화면)으로 옮긴다 — 그 행의 구역은 옮겨 간 화면의 Z1 (리뷰 19번)
     $list = Need $root 'EventList'
+    $zoneCount = Need $root 'Txt_ZoneCount'
     Click $play
     $null = WaitFor { (NameOf $play) -eq '재생' } 3000
     $pausedEarly = [int]$range.Current.Value
+    $firstView = NameOf $zoneCount
     $markMs = [double]$mm[0].t * 1000
     $noRowYet = $null -eq (Find-Row $list $userPat)
+    $range.SetValue(15000)
+    $left = WaitFor { (NameOf $zoneCount) -ne 'V1 · 1개' } 5000
+    $otherView = NameOf $zoneCount
     $range.SetValue($markMs)
     $ok = WaitFor { $null -ne (Find-Row $list $userPat) } 3000
     $uRow = Find-Row $list $userPat
+    $rowName = if ($uRow) { NameOf $uRow } else { '' }
     Check '표시한 프레임으로 옮기면 그 사용자 표시 행이 보임 (칩 돌발)' ($noRowYet -and $ok -and (Get-Chip $uRow) -eq '돌발') `
-        "멈춘 곳 $pausedEarly ms → 표시 $([int]$markMs) ms · 옮기기 전 행 없음 $noRowYet · 행 '$(if ($uRow) { NameOf $uRow })' · 위치 $([int]$range.Current.Value) ms"
+        "멈춘 곳 $pausedEarly ms → 15초 → 표시 $([int]$markMs) ms · 옮기기 전 행 없음 $noRowYet · 행 '$rowName' · 위치 $([int]$range.Current.Value) ms"
+    Check '다른 화면에서 옮겨 와도 그 행의 구역은 옮겨 간 화면의 것 (Z1 차로)' ($firstView -eq 'V1 · 1개' -and $left -and $ok -and $rowName -like '* Z1 차로 *' -and (NameOf $zoneCount) -eq 'V1 · 1개') `
+        "처음 '$firstView' → 15초 '$otherView' → 표시 프레임 '$(NameOf $zoneCount)' · 행 '$rowName'"
 
     # 9b) 저장 실패가 남은 채 창을 닫으면 닫기 전에 다시 쓴다 — [검수 끝]을 막힌 채 다시 거둔 뒤 막힘을 풀고 창을 닫는다(Stop-DetectView 는 강제 종료라 닫기를 안 탄다)
     Click $reviewBtn
@@ -531,6 +546,21 @@ try {
     Check '잠금이 풀린 뒤 고르면 파일을 다시 읽어 지난 표시가 남음 (표시 수 그대로 · 검수 끝만 더해짐 · .bad 없음)' `
         ($warned -and $menuOk -and $ok -and $null -ne $doc -and @($doc.marks).Count -eq $origMarks -and $origMarks -ge 2 -and $null -eq $doc.unmarked -and -not (Test-Path "$labelFile.bad")) `
         "잠긴 채 열림 $warned · 메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 표시 $(if ($doc) { @($doc.marks).Count }) (원래 $origMarks) · unmarked='$(if ($doc) { $doc.unmarked })' · .bad $(Test-Path "$labelFile.bad") · 상태='$(NameOf $status)'"
+
+    # 11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도 CSV 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않아
+    #     'truck,heavy' 가 label 'truck' · zone 'heavy' 로 읽혔다). 새 하드 링크(구역 없음) 옆에 표시 하나뿐인 검수 파일을 써 두고 1초를 지나 저장한다
+    $v11 = New-TestVideo $Video
+    '{ "marks": [ { "t": 1.0, "box": [0.40, 0.40, 0.50, 0.50], "role": "subject", "src": "manual", "label": "truck,heavy" } ] }' | Set-Content -Encoding utf8 "$v11.label.json"
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $v11
+    $passed = WaitFor { (NameOf $status) -like '파일:*' -and $range.Current.Value -gt 1500 } 10000
+    Click (ById $root 'Btn_EventSave')
+    $saved = WaitFor { Test-Path "$v11.events.csv" } 3000
+    $rows = if ($saved) { @(Import-Csv -Encoding utf8 "$v11.events.csv") } else { @() }
+    $u = @($rows | Where-Object { $_.event -eq 'user_mark' }) | Select-Object -First 1
+    $raw = if ($saved) { @(Get-Content -Encoding utf8 "$v11.events.csv" | Where-Object { $_ -match ',user_mark,' }) -join ' | ' } else { '' }
+    Check '11) 사용자 표시 라벨의 쉼표가 CSV 열을 밀지 않음 (label 은 truck,heavy 그대로 · zone 은 빈칸)' ($passed -and $saved -and $null -ne $u -and $u.label -eq 'truck,heavy' -and $u.zone -eq '' -and $u.zone_kind -eq '') `
+        "1초 지남 $passed · 저장 $saved · 행 '$raw'"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

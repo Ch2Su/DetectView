@@ -185,13 +185,11 @@ namespace DetectView
             _vlmQueue = queue;
         }
 
-        // [루프] 유고 후보가 나온 그 프레임에서 그림 영역만 복제한다 — 박스는 같은 프레임의 추적된 박스(번호로). 원본은 방금 내보낼 프레임(_lastFrame —
-        // 이 루프만 맞바꾸는 버퍼라 뷰 식별처럼 락 밖에서 읽는다). 큐에는 행을 넣는 디스패치 뒤에 넣는다(EnqueueVlmJobs)
-        private List<VlmJob>? PrepareVlmJobs(List<ZoneEvent> events, List<Det> dets)
+        // [루프] 유고 후보가 나온 그 프레임에서 그림 영역만 복제한다 — 박스는 같은 프레임의 추적된 박스(번호로). frame 은 방금 내보낼 프레임(재생 루프의 shown —
+        // [정밀 분석]의 _lastFrame 과는 화면에 내보낼 때에야 맞바꾸니 여기서 _lastFrame 을 읽으면 앞 프레임이다). 큐에는 행을 넣는 디스패치 뒤에 넣는다(EnqueueVlmJobs)
+        private List<VlmJob>? PrepareVlmJobs(OpenCvSharp.Mat frame, List<ZoneEvent> events, List<Det> dets)
         {
-            OpenCvSharp.Mat? frame;
-            lock (_lastFrameLock) frame = _lastFrame;
-            if (frame == null || frame.Empty()) return null;
+            if (frame.Empty()) return null;
             int epoch = Volatile.Read(ref _vlmEpoch);
             List<VlmJob>? jobs = null;
             foreach (var e in events)

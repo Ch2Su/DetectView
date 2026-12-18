@@ -394,7 +394,7 @@ namespace DetectView
         // 영상의 빨간 박스도 그대로인데 헤더만 비었다 (2026-11-28 GPT-6.2 Astra 리뷰 3번 — 재생 중엔 다음 프레임이 되돌려 놓았다)
         private void Btn_EventClear_Click(object sender, RoutedEventArgs e) => ClearZoneEvents(keepIncidentCount: true);
 
-        // 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다 (note 열 — 해소 사유·뷰 이름에 쓰이는 글자)
+        // 쉼표·따옴표·줄바꿈이 있으면 따옴표로 감싼다 (note 열 — 해소 사유·뷰 이름에 쓰이는 글자 · label 열 — 손으로 쓴 사용자 표시의 라벨은 아무 글자나 올 수 있다)
         private static string CsvText(string s) =>
             s.IndexOfAny([',', '"', '\r', '\n']) >= 0 ? "\"" + s.Replace("\"", "\"\"") + "\"" : s;
 
@@ -415,7 +415,7 @@ namespace DetectView
                       .Append(it.Time).Append(',')
                       .Append(ev.CsvEvent).Append(',')
                       .Append(marker || ev.TrackId <= 0 ? "" : ev.TrackId.ToString(CultureInfo.InvariantCulture)).Append(',')
-                      .Append(marker ? "" : ev.Label).Append(',')
+                      .Append(marker ? "" : CsvText(ev.Label)).Append(',')   // 검출 라벨이 아니라 손으로 쓴 검수 파일의 글자일 수 있다 (2026-12-18 리뷰 26번 — 'truck,heavy' 가 열을 밀었다)
                       .Append(noZone ? "" : $"Z{ev.ZoneId}").Append(',')
                       .Append(noZone ? "" : RoiKinds.Key(ev.ZoneKind)).Append(',')
                       .Append(ev.Kind is ZoneEventKind.Exit or ZoneEventKind.Incident or ZoneEventKind.IncidentEnd ? ev.DwellMs.ToString("0", CultureInfo.InvariantCulture) : "").Append(',')

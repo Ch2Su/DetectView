@@ -16,6 +16,8 @@
 #      가) 5초 전에 멈추고 실패하는 자리(5.3 · 5.6 … 8.0초)로 한 장씩 10번 옮긴다 → 장마다 그 위치의 실패 알림, '분석 중단'으로 바뀌어 첫 자리로 되돌아가지 않는다
 #          (2026-12-12 리뷰 — 예전엔 실패한 한 장도 재생 중 실패처럼 연속 실패로 세어, 10번째에 분석을 멈추고 첫 실패 자리로 되돌렸다)
 #      나) 다시 재생 → 10번 이어서 실패해 분석 중단
+#      라) 끝 바로 앞에서 재생해 몇 번 실패한 채 파일 끝에 닿은 뒤 6초로 옮겨 재생 → 6초부터 다시 열 번 실패해 멈추고 6초로 되돌아간다 (2026-12-18 —
+#          예전엔 연속 실패 수와 첫 실패 위치를 시크 · 파일 끝에서 비우지 않아 열 번을 채우기 전에 멈추고 '분석 중단 — <끝 위치> 부터'로 끝으로 되돌아갔다)
 #      다) [화면 HUD]로 바꾸고 일시정지·재개 → 상태바에 옛 파일의 문구가 되살아나지 않는다 (2026-12-12 리뷰 — 예전엔 '분석 중단' 깃발이 소스를 바꿔도 남아
 #          HUD·카메라를 재개하면 상태바가 멈추기 전 파일의 문구로 덮이고 툴팁이 지워졌다)
 #   7) close-log(앱을 새로 띄움): 재생 중에 창을 닫으면(테스트의 다른 곳처럼 프로세스를 죽이지 않고 창 닫기로) 정리(OnClosed)가 끝까지 돌고 끝난다 — 종료 코드 77
@@ -29,6 +31,8 @@
 #   10) file-loop-throw(앱을 새로 띄움): 3초 넘은 첫 프레임에서 루프가 받아 두지 않던 자리(분석 단계 직전)의 예외 → 재생을 멈춘 것으로 되돌리고(버튼 '재생')
 #      상태바에 '재생 중 오류로 멈췄습니다 …'(툴팁에 전문). 다시 재생하면 이어 가고 알림이 걷힌다 (2026-12-18 리뷰 11번 — 예전엔 루프가 조용히 끝나
 #      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
+#   10b) file-loop-throw(앱을 새로 띄움): 3초 전에 멈추고 4초로 옮긴 한 장에서 그 예외가 난다 → [정밀 분석]은 화면에 보이던(멈춘 곳의) 프레임을 분석한다
+#      (2026-12-18 리뷰 15번 — 예전엔 분석 대상(_lastFrame)을 화면에 내보내기 전에 바꿔, 그 사이에서 터지면 화면엔 나온 적 없는 4초 프레임을 분석하고 그 시각을 적었다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -203,6 +207,20 @@ try {
     $ok = WaitFor { (NameOf $status) -like '분석 중단*' } 8000
     Check '6) 다시 재생 → 이어서 실패해 분석 중단' ($ok -and (NameOf $status) -like '분석 중단 — 00:08.* 부터 검출이 계속 실패했습니다: 시험용 결함: 검출이 계속 실패 (*' -and (NameOf $play) -eq '재생') `
         "상태='$(NameOf $status)' · 버튼 $(NameOf $play)"
+    # 라) 끝에서 실패한 수가 시크 뒤로 이어지지 않는다 — 끝 0.15초 앞(30fps 로 남은 프레임 넷쯤: 열 번이 안 된다)에서 재생해 실패한 채 끝에 닿고, 6초로 옮겨 재생한다.
+    #     옮긴 한 장의 실패는 세지 않으니 6초 뒤로 열 번 실패해야 멈춘다 — 예전엔 끝에서 센 수에 이어 세어 일찍 멈추고 끝 위치로 되돌아갔다
+    $end = [double]$range.Current.Maximum
+    $range.SetValue($end - 150)
+    Start-Sleep -Milliseconds 800   # 멈춘 채 옮긴 한 장 (분석 중단 알림 중이라 상태바는 그대로다)
+    Click $play
+    $ended = WaitFor { (NameOf $status) -eq '재생 완료' } 8000
+    $range.SetValue(6000)
+    $stepped = WaitFor { (NameOf $status) -like '00:0[56].? 프레임을 검출하지 못해*' } 5000
+    Click $play
+    $ok = WaitFor { (NameOf $status) -like '분석 중단*' } 8000
+    Check '6) 끝에서 실패한 수가 시크 뒤로 이어지지 않음 — 6초부터 다시 열 번 실패해 멈추고 6초로 되돌아감' `
+        ($ended -and $stepped -and $ok -and (NameOf $status) -like '분석 중단 — 00:06.* 부터 검출이 계속 실패했습니다:*' -and [Math]::Abs($range.Current.Value - 6000) -le 150) `
+        "끝 $([int]$end) ms · 재생 완료 $ended · 6초 한 장 $stepped · 상태='$(NameOf $status)' · 위치 $([int]$range.Current.Value) ms"
     # 다) HUD 로 바꾸고 일시정지·재개 — 파일의 '분석 중단' 이 되살아나지 않는다
     Click (Need $root 'Btn_Screen')
     $ok = WaitFor { (NameOf $status) -like '*캡처 *' } 10000
@@ -316,6 +334,30 @@ try {
     $ok = WaitFor { $range.Current.Value -gt 4500 } 8000
     Check '10) 다시 재생 → 이어서 재생하고 알림이 걷힘' ($ok -and (NameOf $play) -eq '일시정지' -and (NameOf $status) -eq "파일: $name" -and [string]::IsNullOrEmpty($status.Current.HelpText)) `
         "상태='$(NameOf $status)' · 툴팁='$($status.Current.HelpText)' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+
+    # 10b) 멈춘 채 옮긴 한 장에서 그 예외가 나면 그 한 장은 화면에 나오지 않는다 — [정밀 분석]은 화면에 보이던(멈춘 곳의) 프레임을 분석한다 (2026-12-18 리뷰 15번 —
+    #      예전엔 분석 대상(_lastFrame)을 화면에 내보내기 전에 바꿔, 그 사이에서 터지면 나온 적 없는 4초 프레임을 분석하고 상태바에도 그 시각을 적었다)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-loop-throw'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $null = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 1000 } 10000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    $shownAt = [double]$range.Current.Value
+    $range.SetValue(4000)
+    $faulted = WaitFor { (NameOf $status) -like '재생 중 오류로 멈췄습니다*' } 5000
+    Click (Need $root 'Btn_Sahi')
+    $done = WaitFor { (NameOf $status) -like '정밀 분석 완료*' } 20000
+    $st = NameOf $status
+    $sahiAt = if ($st -match '\((\d+):(\d+)\.(\d)\)$') { [int]$Matches[1] * 60000 + [int]$Matches[2] * 1000 + [int]$Matches[3] * 100 } else { -1 }
+    Check '10b) 멈춘 채 옮긴 한 장에서 루프 예외 → [정밀 분석]은 화면에 보이던 프레임 (멈춘 곳 — 나온 적 없는 4초 프레임이 아님)' `
+        ($shownAt -lt 2900 -and $faulted -and $done -and $sahiAt -ge 0 -and [Math]::Abs($sahiAt - $shownAt) -lt 200) `
+        "멈춘 곳 $([int]$shownAt) ms · 오류 알림 $faulted · 상태='$st' · 분석한 위치 $sahiAt ms"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

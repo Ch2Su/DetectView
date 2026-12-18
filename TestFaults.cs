@@ -33,13 +33,18 @@ namespace DetectView
     ///   file-seek-late    파일 재생 루프가 기다리는 시크를 꺼내기 직전에 1초 쉰다 — [다시 보기]가 실어 둔 구간을 루프가 꺼내기 전에 다른 곳으로 옮기면
     ///                     그 구간이 새 시크에 실려 가지 않는지(Test-FileDetectFault 9 — 평소엔 한 프레임 남짓한 틈)
     ///   file-loop-throw   파일 재생 루프가 영상 3.0초 이상인 첫 프레임에서 분석 단계 직전에 한 번 예외(검출 실패와 달리 루프가 받아 두지 않던 자리) —
-    ///                     재생을 멈춘 것으로 되돌리고 사유를 알린 뒤, 다시 재생하면 이어 가는지(Test-FileDetectFault 10)
+    ///                     재생을 멈춘 것으로 되돌리고 사유를 알린 뒤, 다시 재생하면 이어 가는지(Test-FileDetectFault 10). 멈춘 채 옮긴 한 장에서 터지면
+    ///                     [정밀 분석]이 화면에 나온 적 없는 그 한 장이 아니라 보이던 프레임을 분석하는지(Test-FileDetectFault 10b)
+    ///   sahi-wait-swap    [정밀 분석]이 검출 한 번(전체 프레임 또는 첫 타일)을 마친 뒤 추론 장치가 바뀔 때까지 20초까지 기다린다(프로세스당 한 번) —
+    ///                     분석하는 사이 장치가 바뀌면 처음부터 다시 분석하는지(Test-NpuSwitch 4b — 평소엔 켠 뒤 TensorRT 로 바뀌는 수 초 안에 누를 때 등)
+    ///   monitors-gone     모니터 목록 새로고침(RefreshMonitors)이 처음 한 번 뒤로는 빈 목록을 낸다(모니터를 뺀 것처럼 — HUD 루프의 모니터 확인은 그대로) —
+    ///                     [화면 HUD] 를 시작하는 사이 [새로고침]으로 목록이 줄어도 누른 때의 모니터로 시작하는지(Test-ScreenHud — 예전엔 범위 밖 예외로 앱이 꺼졌다)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
-    /// HUD·파일 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
-    /// 파일 훅은 재생 루프 스레드에서만 부른다 — 루프는 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
-    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)·닫을 때의 종료 코드(<see cref="ClosedExitCode"/>)는 값을 돌려줘야 해서 #if DEBUG 로 감쌌다
-    /// (부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs · MainWindow.xaml.cs)
+    /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
+    /// 파일 훅은 재생 루프 스레드에서만, SAHI 훅은 정밀 분석 작업에서만 부른다 — 어느 쪽도 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
+    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)·닫을 때의 종료 코드(<see cref="ClosedExitCode"/>)·모니터 목록(<see cref="Monitors"/>)은
+    /// 값을 돌려줘야 해서 #if DEBUG 로 감쌌다 (부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs · MainWindow.xaml.cs · MainWindow.Screen.cs)
     /// </summary>
     internal static class TestFaults
     {
@@ -151,6 +156,18 @@ namespace DetectView
 #endif
         }
 
+        /// <summary>[정밀 분석 작업] 검출 한 번(전체 프레임 또는 첫 타일)을 마친 뒤 — sahi-wait-swap 이면 추론 장치가 바뀔 때까지(swapped) 20초까지 기다린다(프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void SahiDetected(Func<bool> swapped)
+        {
+#if DEBUG
+            if (!Has("sahi-wait-swap") || s_sahiWaitDone) return;
+            s_sahiWaitDone = true;
+            var sw = Stopwatch.StartNew();
+            while (!swapped() && sw.ElapsedMilliseconds < 20_000) Thread.Sleep(50);
+#endif
+        }
+
 #if DEBUG
         /// <summary>[UI] 가짜 VLM — vlm-fake · vlm-down · vlm-absent 중 하나가 있으면 그것, 없으면 null(진짜 Ollama)</summary>
         public static IVlmClient? VlmClient() =>
@@ -176,6 +193,9 @@ namespace DetectView
 
         /// <summary>[UI] 이벤트 목록에 둘 행 수 — event-rows-2 면 2, 없으면 null(평소 값). 목록이 넘쳐 오래된 행이 빠지는 길을 2000건 넘게 쌓지 않고 돌려 본다 (MainWindow.Events.cs)</summary>
         public static int? EventListRows() => Has("event-rows-2") ? 2 : null;
+
+        /// <summary>[UI] 모니터 목록 새로고침이 찾은 목록 — monitors-gone 이면 처음 한 번 뒤로는 빈 목록 (MainWindow.Screen.cs RefreshMonitors — HUD 루프의 모니터 확인엔 걸지 않는다)</summary>
+        public static List<MonitorInfo> Monitors(List<MonitorInfo> found) => !Has("monitors-gone") || s_monitorLists++ == 0 ? found : [];
 
         private enum FakeVlmMode { Answer, Down, Absent }
 
@@ -226,6 +246,8 @@ namespace DetectView
         private static int s_fileFails;        // file-detect-fail — 지금까지 던진 수
         private static bool s_fileStepDone;    // file-detect-step — 프로세스당 한 번
         private static bool s_fileLoopDone;    // file-loop-throw — 프로세스당 한 번
+        private static bool s_sahiWaitDone;    // sahi-wait-swap — 프로세스당 한 번
+        private static int s_monitorLists;     // monitors-gone — 지금까지 낸 목록 수 (UI 스레드만)
 #endif
     }
 }

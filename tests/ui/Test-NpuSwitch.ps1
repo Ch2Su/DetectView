@@ -11,6 +11,8 @@
 #   3b) 켤 때 확인한 뒤 짝을 바꾸고 고르면 다시 확인해 막는다 (2026-12-14 — 고를 땐 시작 때의 확인을 다시 쓰되 두 파일의 크기·수정 시각이 바뀌면 다시 확인, TensorRT 로 본다)
 #   4) 준비하는 사이 다른 장치를 골랐는데 앞 준비가 실패 (2026-11-25 — Debug 빌드의 결함 주입 trt-prep-fail: TensorRT 준비가 2.5초 뒤 실패):
 #      GPU 로 물린 뒤엔 실패 문구가 뜨지 않고 선택이 GPU 그대로, 물리지 않은 준비의 실패는 그대로 알린다
+#   4b) 정밀 분석(SAHI) 중에 추론 장치가 바뀜 (2026-12-18 리뷰 25번 — Debug 빌드의 결함 주입 sahi-wait-swap: 분석이 검출 한 번을 마친 뒤 장치가 바뀔 때까지 기다린다):
+#      멈춘 화면에서 [정밀 분석] → 그사이 TensorRT 를 고름 → 바뀐 것을 알아보고 처음부터 다시 분석한다(상태바에 알림 — 예전엔 한 결과에 두 장치의 검출이 섞였다)
 #   5) 기본 장치(2026-12-06): 인자 없이 띄우면 TensorRT 를 쓸 수 있을 때 TensorRT 로, --gpu 면 GPU 그대로 (다른 테스트는 모두 --gpu 로 띄운다 — Common.ps1 Start-DetectView)
 #      + 같은 GPU 가 두 장인 PC 에선 추론(TensorRT · DirectML)이 앱이 고른 GPU 한 장에서 도는지 — 앱의 GPU 메모리가 다른 장에 잡히면 안 된다 (2026-12-18)
 #   NPU(AMD Ryzen AI · VitisAI)가 없는 PC 거나 짝 모델이 없으면 2) 는, NVIDIA RTX 가 아니거나 FP16 짝이 없으면 2b) 는 [INFO] 로 건너뛴다
@@ -675,6 +677,38 @@ try {
             $tip = (ById $root 'Txt_Device')
             Check '물리지 않은 준비의 실패는 그대로 알림: 상태바 실패 문구 · 선택은 GPU 로' ($ok -and (Get-SelectedDevice $root) -eq 'GPU') `
                 "상태바='$(Get-DeviceStatus $root)' · 선택='$(Get-SelectedDevice $root)' · 툴팁 첫 줄='$(if ($tip) { ($tip.Current.HelpText -split "`n")[0] })'"
+        }
+        Stop-DetectView $proc; $proc = $null
+    }
+
+    # ---------- 4b) 정밀 분석(SAHI) 중에 추론 장치가 바뀜 ----------
+    # 예전엔 타일마다 그때의 장치(_yolo)로 검출해, 분석하는 사이 장치가 바뀌면(고른 장치 · 켠 뒤의 TensorRT 자동 전환) 한 결과에 두 장치의 검출이 섞였다.
+    # sahi-wait-swap 이 검출 한 번 뒤 장치가 바뀔 때까지 기다린다 → 바뀐 것을 알아보고 처음부터 다시 분석한다
+    if ($ExeDir -notlike '*\bin\Debug\*') {
+        Note '정밀 분석 중 장치 바뀜' "Debug 빌드가 아니라 건너뜀 — 결함 주입(TestFaults.cs)은 Release 에선 컴파일되지 않는다 ($ExeDir)"
+    }
+    else {
+        $proc = Start-DetectView $ExeDir -Faults 'sahi-wait-swap'
+        $root = $proc.Root
+        $null = Wait-DeviceCheck $root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $Video
+        $null = WaitFor { $range.Current.Value -gt 1500 } 10000
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        Click (Need $root 'Btn_Sahi')
+        $busy = WaitFor { (NameOf $status) -like '정밀 분석(SAHI) 중*' } 3000
+        if (-not (Select-Device $root 'TensorRT')) {
+            Note '정밀 분석 중 장치 바뀜' '건너뜀 — TensorRT 항목이 막혀 있음 (NVIDIA RTX 가 아니거나 FP16 짝이 없음)'
+        }
+        else {
+            $swapped = WaitFor { $proc.Refresh(); $proc.MainWindowTitle -match '\(TensorRT · FP16\)$' } 25000
+            $done = WaitFor { (NameOf $status) -like '정밀 분석 완료*' } 30000
+            $st = NameOf $status
+            Check '4b) 정밀 분석 중 추론 장치가 바뀜 → 처음부터 다시 분석 (상태바에 알림)' ($busy -and $swapped -and $done -and $st -like '정밀 분석 완료: *개 (*) — 분석 중 추론 장치가 바뀌어 다시 분석했습니다') `
+                "분석 중 $busy · TensorRT 로 바뀜 $swapped · 상태='$st' · 제목='$($proc.MainWindowTitle)'"
         }
         Stop-DetectView $proc; $proc = $null
     }

@@ -203,7 +203,7 @@ namespace DetectView
             double clockOriginMs = 0;
             double mediaOriginMs = double.NaN;   // NaN = 다음 프레임을 "지금" 보이는 것으로 시계를 다시 맞춘다
 
-            // 디코딩 버퍼. 처리 후 _lastFrame(SAHI용)과 맞바꿔 다음 Read 에 재사용한다
+            // 디코딩 버퍼. 화면에 내보낼 때 _lastFrame(SAHI용)과 맞바꿔 다음 Read 에 재사용한다
             // → 매 프레임 복제(Clone)도, 새 버퍼 할당도 없다
             var frame = new Mat();
             // 멀리 가는 시크(grab 따라가기)를 중간에 멈출 조건 — 새 시크가 왔거나 정지·종료 (VideoFileReader.Read)
@@ -301,6 +301,9 @@ namespace DetectView
                             if (ApplyPendingSeek(file))
                             {
                                 mediaOriginMs = double.NaN; seeked = true; resetTracker = true;
+                                // 연속 검출 실패는 이어 재생한 프레임끼리만 센다 — 옮긴 자리에서 새로 센다(파일 끝도 — 아래 EOF). 예전엔 끝에서 몇 번 실패한 뒤 옮겨 재생하면
+                                // 그 수에 이어 세어 열 번을 채우기 전에 멈추고, 첫 실패 위치(옮기기 전 자리)로 되돌아갔다 (2026-12-18 — Test-FileDetectFault 6 라)
+                                inferFails = 0;
                                 replayArm = Interlocked.Exchange(ref _replayPending, null);   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
                             }
                             // 한 장 보기인데 꺼낼 시크가 없으면 앞 반복이 이미 꺼내 보인 시크에 남은 요청이다 (요청은 시크를 걸 때만 한다 —
@@ -369,6 +372,7 @@ namespace DetectView
                         if (replay != null) { replay = null; await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); }); }
                         // 이 파일에서 프레임을 한 장도 못 꺼낸 채 끝났으면 '재생 완료'가 아니다 (2026-12-12 GPT-6.3 Astra 리뷰 P2). 끝 뒤 다시 재생(처음으로 시크)해도 같은 알림 —
                         // 시크로 갈리게 하면 두 번째부터 '재생 완료'가 됐다. 열자마자 첫 프레임을 읽기 전에 끝으로 시크한 경우만 이 문구로 잘못 나오는데, 루프가 곧바로 첫 프레임을 읽어 닿기 어렵다
+                        inferFails = 0;   // 끝에 닿았다 — 연속 실패는 여기서 끊긴다 (위 시크와 같다)
                         if (!anyFrame && !isCamera) await Dispatcher.InvokeAsync(OnNoFrames);
                         else await Dispatcher.InvokeAsync(OnVideoEnded);
                         continue;
@@ -497,14 +501,9 @@ namespace DetectView
                         if (!_playSignal.IsSet) continue;
                     }
 
-                    // SAHI 정밀 분석에 쓸 원본 프레임 보관 (ProcessFrame 은 frame 에 그리지 않으므로 깨끗함).
-                    // 화면에 내보내는 프레임과 같도록 기다린 뒤에 바꾼다. 복제 대신 버퍼를 맞바꾸고, 이전 보관 버퍼는 다음 Read 에 재사용
-                    Mat shown = frame;   // 방금 내보낼 프레임 — 아래 맞바꾸기 뒤엔 _lastFrame 이 이것이다 (이 스레드만 바꾸는 값이라 분석 단계가 락 밖에서 읽는다)
-                    lock (_lastFrameLock)
-                    {
-                        (_lastFrame, frame) = (frame, _lastFrame ?? new Mat());
-                        _lastFramePosMs = posMs;
-                    }
+                    // 방금 내보낼 프레임 (ProcessFrame 은 frame 에 그리지 않으므로 깨끗함) — 분석 단계 · VLM 그림이 읽는다. [정밀 분석]의 대상(_lastFrame)과는
+                    // 화면에 내보내는 디스패치에서 맞바꾼다(아래 — 복제 대신 버퍼를 맞바꾸고, 이전 보관 버퍼는 다음 Read 에 재사용)
+                    Mat shown = frame;
 
                     // 화면에 내보낼 프레임에만 분석 단계를 돌린다 — 위에서 버린 프레임(일시정지 중 옮긴 위치의 옛 프레임)을 넣으면 시각이 어긋난다.
                     // 시각: 파일은 영상 시각(VFR 도 실제 타임스탬프), 카메라는 이 루프의 벽시계
@@ -529,7 +528,7 @@ namespace DetectView
                     // (다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다)
                     if (analysis.IncidentEvents != null && _vlmOn && replay == null)
                     {
-                        try { vlmJobs = PrepareVlmJobs(analysis.IncidentEvents, analysis.Tracked); }
+                        try { vlmJobs = PrepareVlmJobs(shown, analysis.IncidentEvents, analysis.Tracked); }
                         catch (Exception ex) { Debug.WriteLine($"VLM 그림 오류: {ex.Message}"); }
                     }
                     var badgeNow = analysis.Badge;
@@ -543,10 +542,20 @@ namespace DetectView
                         if (ct.IsCancellationRequested) return;
 
                         MainImage.Source = resultImage;
+                        // [정밀 분석]의 대상도 지금 화면에 나온 이 프레임으로. 예전엔 루프가 분석 단계 앞에서 바꿔, 그 뒤(분석 단계 · VLM 그림 · 이 디스패치 앞)에서
+                        // 예외가 나면 화면엔 나온 적 없는 프레임을 분석하고 그 시각을 적었다 (2026-12-18 리뷰 15번 — Test-FileDetectFault 10b).
+                        // 맞바꾼 버퍼는 루프의 다음 Read 가 쓴다(루프는 이 디스패치를 기다린다). 내보내지 못하면 맞바꾸지 않으니 frame 이 그대로 이 프레임이고 다음 Read 가 덮는다
+                        lock (_lastFrameLock)
+                        {
+                            (_lastFrame, frame) = (shown, _lastFrame ?? new Mat());
+                            _lastFramePosMs = posMs;
+                        }
                         FrameBoxes.Show(dets, width, height);   // 영상과 같은 디스패치에서 — 박스가 다른 프레임 위에 남지 않게
-                        if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);   // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs)
                         ShowSceneBadge(badgeNow, badgeTextNow);
                         if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
+                        // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs). 뷰를 바꾼 **뒤에** — 행의 구역은 보이는 구역(이 프레임의 뷰)에서
+                        // 찾는다. 예전엔 앞에서 불러, 다른 화면에서 옮겨 오면 떠나온 화면의 구역으로 찾아 행에 구역이 비었다 (2026-12-18 리뷰 19번 — Test-Incident 9a-2)
+                        if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);
                         if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
                         ShowIncidentCount(incidentNow, shoulderNow);
                         if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다

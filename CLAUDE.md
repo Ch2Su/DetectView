@@ -157,10 +157,13 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - 메타데이터를 믿는(CFR 판정) 파일도 **위치는 프레임의 PTS** 다(앞 프레임보다 늘었을 때만 — 아니면 번호로 센 시각).
   PTS 가 번호로 센 시각과 이어서 어긋나면(평균 fps 는 정상인 VFR) 그 자리에서 VFR 경로(`_vfr` · `_seekByGrab`)로 넘기고 길이를 다시 잰다(`OnVfrDetectedAsync` — 번호 시각으로 되돌리지 말 것)
 - 검출(`ProcessFrame`)이 **10번 이어서 실패하면** 재생을 멈추고 상태바에 위치·사유(`OnAnalysisStopped` — 파일은 실패가 시작된 곳으로 되돌린다). 한 번은 그 프레임만 건너뛴다.
+  '이어서'는 이어 재생한 프레임끼리다 — 시크한 자리 · 파일 끝에서 새로 센다(`inferFails` — 안 그러면 끝에서 실패한 수가 옮긴 자리로 이어져 몇 번 만에 멈추고 끝으로 되돌아갔다).
   예외를 디버그 출력만 남기고 넘기던 옛 길로 되돌리지 말 것(계속 실패해도 '재생 완료'로 끝났다).
   단 **멈춘 채 옮긴 한 장**(한 장 보기)은 건너뛰지 않고 그 위치의 프레임을 박스 없이 보인다(`_lastFrame` 도 바꾼다 — 상태바에 위치·사유, 검출 수 칸 '검출 실패').
   그 한 장도 검출한 프레임과 **같은 길**(시크 뒤 정리·화면 식별·뷰/구역/유고 표시)로 내보내고 추적기·감지기에만 넣지 않는다(`detectFailWhy` — 그림만 따로 보내면 뷰·구역·유고 표시와 구역 편집이 옮기기 전 화면 것으로 남는다)
-- 디코딩 버퍼는 `_lastFrame` 과 맞바꿔 재사용한다(매 프레임 `Clone()` 금지), `BitmapSource.Create` 는 `IntPtr` 오버로드
+- 디코딩 버퍼는 `_lastFrame` 과 맞바꿔 재사용한다(매 프레임 `Clone()` 금지), `BitmapSource.Create` 는 `IntPtr` 오버로드.
+  **맞바꾸는 자리는 화면에 내보내는 디스패치**(`MainImage.Source` 바로 뒤)다 — 분석 단계 · VLM 그림은 루프의 `shown` 을 읽는다. 분석 단계 앞으로 되돌리지 말 것
+  (그 사이에서 예외가 나면 [정밀 분석]이 화면에 나온 적 없는 프레임을 분석했다 — `Test-FileDetectFault` 10b)
 - 파일은 **`VideoFileReader.OpenCapture` 로만** 연다(열기 `VideoFileReader.Open` · 시크 일관성 확인 · 길이 분석 · 뒤로 시크의 다시 열기): AV1 이면 하드웨어 디코딩(D3D11), 다른 코덱은 소프트웨어 그대로다.
   다른 코덱까지 하드웨어로 넓히지 말 것(작은 H.264 는 하드웨어가 오히려 느리고 화소가 평균 1단계쯤 달라져 검출을 지난 실측과 견줄 수 없게 된다).
   어댑터를 고르는 `HwDevice` 는 `VideoAccelerationType.D3D11` 과만 쓴다(`Any` 와 주면 안 열린다 — docs/playback.md 'AV1')
@@ -188,6 +191,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   타일을 모델 입력과 다른 크기로 두지 말 것(줄어서 들어가 작은 물체를 원래 크기로 보려는 뜻이 사라진다)
 - 병합: **전체 프레임 검출 1회**(겹침 — 가로 384px · 세로 221px — 보다 큰 물체는 어느 타일에도 온전히 안 들어온다)와 타일 검출을 `Sahi.MergeCutPieces(all, 0.45, 0.6)` 로 병합 →
   그 결과에서 `DuplicateBoxes.Remove`(같은 자리 car/truck 등 — 3번. 타일마다 먼저 빼지 말 것).
+  분석하는 사이 추론 장치가 바뀌면(`SwapYolo` 가 세는 `_yoloSwaps`) 처음부터 다시 하고 완료 문구에 알린다 — 타일마다 그때의 `_yolo` 로 검출하니 그대로면 두 장치의 검출이 섞인다(`Test-NpuSwitch` 4b).
   묶음은 같은 라벨, 신뢰도 순 대표와 IoU 0.45 또는 **IoS 0.6**(대표하고만 비교 — 타일 경계에서 잘린 작은 박스가 온전한 큰 박스 안에 들어앉으면 IoU 만으로는 안 걸러진다).
   묶이는 두 박스 중 하나라도 **타일 안쪽 경계에 닿은 박스**(`TouchesInnerEdge`, 2px — 물체가 잘렸을 수 있음)면 대표를 합집합으로 넓히고, 둘 다 온전하면 대표만 남긴다. 전체 프레임 박스는 잘리지 않은 것으로 넣는다
   (지우기만 하면 잘린 박스의 신뢰도가 더 높을 때 온전한 박스가 지워졌다 — test5 44.75초 탱크로리)
@@ -263,7 +267,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   루프는 그 프레임들을 분석 단계에 '조용한 프레임'으로 넘기고(`AnalysisInput.Quiet`), 분석 단계는 그동안 쌓인 감지 상태를 비울 때 나오는 끝 행도 버린다. 끝난 뒤 이어 재생하면 그 상태를 조용히 비우고 새로 센다 — 그 자리에 계속 선 차는 한 번 더 기록된다.
   [다시 보기]의 것이 아닌 시크는 루프가 아직 안 꺼낸 구간을 걷는다(`SeekToMs` 의 `replay` — 참으로 부르는 건 `StartReplay` 뿐. 안 걷으면 구간이 새 시크에 실려 가 옮긴 자리에서 '다시 보기 끝'으로 멈춘다)
 - **검수**(`MainWindow.Review.cs` · `ReviewLabels.cs`): 후보마다 정상 · 돌발(문제 차량 · 출동 차량) · 판단 보류를 고르고 멈춘 화면에서 놓친 사고 차를 찍는다 — **판정은 바꾸지 않고 기록만 한다**(`IncidentDetector` 는 검수를 모른다).
-  영상 옆 `<영상>.label.json`(`PixelRule/track_tokens.py --label` 이 읽는 꼴 — 정상은 role `normal`, 기본 `"unmarked": "unknown"` 을 [검수 끝]이 뺀다)에 고를 때마다 저장하고 손으로 쓴 표시·모르는 키는 그대로 둔다. 꼴을 바꾸면 `track_tokens.py` 도 같이.
+  영상 옆 `<영상>.label.json`(`PixelRule/track_tokens.py --label` 이 읽는 꼴 — 정상은 role `normal`, 기본 `"unmarked": "unknown"` 을 [검수 끝]이 뺀다 — 키가 없어도 표시 없이 `incident: true` 만 든 파일은 검수 끝으로 열지 않는다: `track_tokens` 도 나머지를 모름으로 읽는다)에 고를 때마다 저장하고 손으로 쓴 표시·모르는 키는 그대로 둔다. 꼴을 바꾸면 `track_tokens.py` 도 같이.
   손으로 쓴 `incident: true`(영상 단위 정답)는 `incident_by_hand` 키로 따로 남긴다(`incident` 값만으론 다시 열었을 때 손으로 쓴 것인지 표시에서 계산한 것인지 알 수 없다 — 짐작으로 되돌리지 말 것).
   후보에 이을 검수는 `ReviewStore.PickFor` 로 고른다 — 나란히 선 두 차(박스 IoU 0.5 를 넘는다)가 검수 하나를 나눠 쓰지 않게 함께 선언돼 있는 다른 후보의 검수(`_openCandidates`)와 그 프레임의 다른 차에 더 겹치는 검수를 뺀다.
   저장된 사용자 표시는 이어 재생이 지나간 프레임과 옮겨 온 그 프레임의 것만 행으로 되살린다(`ManualMarksDue` — 옮겨 왔는지는 루프의 실제 시크로 안다, 프레임 간격으로 짐작하지 말 것).
@@ -329,7 +333,7 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
   NPU 는 `%LOCALAPPDATA%\DetectView\npu_cache`(VitisAI `cache_key`), TensorRT 는 `…\trt_cache\<키>`(`nv_runtime_cache_path` — 엔진마다 파일 하나 약 7 MB). Claude 도구로 띄우면 패키지 폴더로 돌려질 수 있다
 - TensorRT(데스크탑 · 1280×736): FP16 짝 `session.Run` **6.1 ms**(DirectML 20.6 · TensorRT FP32 12.9), 검출은 DirectML 대비 99.8% / 99.8% 같다.
   대가는 추론 동안 그 스레드가 GPU 를 기다리며 돈다(CPU 코어 하나) · 첫 엔진 만들기(켜서 TensorRT 로 바뀌기까지 9.1초, 캐시 뒤 5.3~5.4초) · NVIDIA RTX(Ampere 이후)에서만 EP 가 나온다
-- `_yolo` 교체는 `SwapYolo`(락 안에서 바꾸고 옛 것은 백그라운드 해제). **이 모델은 NPU 로 원본 속도를 못 낸다** — 노트북에서 GPU 29.5 vs NPU 76.5 ms(앱 재생 처리 약 12 FPS — 30fps 영상도 약 0.4배속,
+- `_yolo` 교체는 `SwapYolo`(락 안에서 바꾸고 옛 것은 백그라운드 해제 — 그 해제도 `_yoloLock` 안에서: 해제와 겹친 TensorRT 추론이 실패했다, 아래 동시성 규칙). **이 모델은 NPU 로 원본 속도를 못 낸다** — 노트북에서 GPU 29.5 vs NPU 76.5 ms(앱 재생 처리 약 12 FPS — 30fps 영상도 약 0.4배속,
   검출 일치 90.7% / 97.7%). NPU 의 이점은 GPU 를 비워 두는 것과 전력
 
 ## 화면 디자인 (시안 B '관제 콘솔' · 색 조합 B2 '스틸 블루')
@@ -362,7 +366,9 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
   `await StopPlaybackAsync()` 뒤 정리(VLM 모델 내리기 · 세션 해제)가 하나도 돌지 않는다(`Test-FileDetectFault` 7 — 결함 `close-log` 의 종료 코드 77)
   뷰 등록부(`ViewRegistry` — OpenCV 기술자·매처)는 소스를 내릴 때 `DisposeViewRegistry` 로 놓는다(`ClearRoi` · `OnClosed` — 루프가 끝난 뒤에만, 돌고 있으면 종료자에 맡긴다)
 - 길이 분석(`ScanFrames`)·SAHI 타일 루프는 `_loadGeneration` 이 바뀌면 중간에 멈춘다
-- 버리는 추론 세션(전환 실패·취소 때 만든 것)도 `SwapYolo` 처럼 백그라운드에서 해제한다(세션 해제 0.5초쯤 UI 가 멈칫한다)
+- 버리는 추론 세션(전환 실패·취소 때 만든 것)도 `SwapYolo` 처럼 백그라운드에서 해제한다(세션 해제 0.5초쯤 UI 가 멈칫한다).
+  세션 해제는 모두 **`DisposeYoloAside` — 백그라운드에서 `_yoloLock` 을 쥐고** 한다. 락 없이 해제하면 그동안 새 세션의 TensorRT 추론이
+  'execution context enqueue failed' 로 실패했다(정밀 분석 중 장치를 바꾸면 '정밀 분석 실패' — `Test-NpuSwitch` 4b). 그 대신 UI 스레드에선 `_yoloLock` 을 잡지 않는다(해제 0.5초 동안 멈춘다 — `SwapYolo` 한 번은 예외)
 
 ## 컨벤션
 
@@ -404,8 +410,8 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 추론 장치를 고른 어댑터와 LUID 로 맞춘 판 — Debug `Run-All` 461 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(202 — 12-18) · `TrackerCheck gpu` 모두 통과. 배포본은 `7b4475d`(12-18, 같은 판) — `Run-All -ExeDir publish` 369 모두 통과(다시 돌린 것 없음)
+- 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 둘째 리뷰의 앱 버그를 고친 판 — Debug `Run-All` 478 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(203 — 12-18) · `TrackerCheck gpu` 모두 통과(12-18 LUID 판). 배포본은 `7b4475d`(12-18, 그 앞 판) — `Run-All -ExeDir publish` 369 모두 통과(다시 돌린 것 없음)
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

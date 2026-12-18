@@ -19,6 +19,7 @@
 #       hud-capture-lost → 캡처를 새로 만들어 DXGI 로 이어 감(진단 값 '캡처 재연결' 1), 일시정지·재개로 화면을 바꾸면 다시 만든 캡처가
 #                          새 화면을 줌(F 증가 — 상태·FPS 칸만으로는 화면을 한 장도 못 받는 캡처도 '대기'로 통과한다) (이슈 #1)
 #       hud-detect-fail  → FPS 칸에 '검출 오류 …'(툴팁에 사유) → 풀리면 FPS/대기로 돌아옴 (이슈 #1)
+#       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
 #   - 결함은 Start-DetectView -Faults 로 건다(Common.ps1 — 환경 변수 DETECTVIEW_TEST_FAULTS 를 띄우는 순간만 바꾸고 되돌리며, 결함 없는 실행은 지운 채 띄운다.
 #     앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이 결함 없는 실행에 섞이면 안 된다)
 #   - 박스가 0개이던 상태에서 '박스 지움'을 보는 검사는 실패할 수 없어 [INFO] 로 보고한다 (HUD 대상 모니터에 검출할 물체가 없을 때 —
@@ -29,7 +30,7 @@
 #     첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 #   - 항목 수 (PASS/FAIL 줄): 결함 없는 실행 DXGI 25 · GDI(그래픽 설정 안내) 24 · GDI(그 밖) 22, 일시정지 전 박스가 있으면 각각 +6
 #     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다 — 생성 실패 4 · 복제 상실 6(첫 캡처가 GDI 면 1) ·
-#     검출 예외 4. 예: Debug·DXGI·박스 없음 = 39
+#     검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 43
 #
 #   pwsh tests\ui\Test-ScreenHud.ps1
 #   pwsh tests\ui\Test-ScreenHud.ps1 -ExeDir publish
@@ -388,6 +389,31 @@ else {
     }
     catch { Check '결함: 검출 예외 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp }
+
+    # (4) [화면 HUD] 를 시작하는 사이 [새로고침]으로 모니터 목록이 줄어듦 (2026-12-18 리뷰 24번) — monitors-gone(처음 뒤로 목록이 빈다) + file-show-late(재생 중인 파일을
+    #     내리는 데 0.6초까지 걸린다 — 그 틈에 [새로고침]이 돈다). 예전엔 누를 때 고른 순번만 들고 있다가 앞 소스를 내린 뒤 바뀐 목록에서 꺼내 범위 밖 예외로 앱이 꺼졌다
+    #     → 누른 때의 모니터로 시작한다
+    if ($Video) {
+        $fp = $null
+        try {
+            $fp = Start-WithFault 'monitors-gone,file-show-late'
+            $froot = $fp.Root
+            $fstatus = ById $froot 'Txt_Status'
+            $frange = (ById $froot 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+            Open-VideoFile $froot $Video
+            # 2초부터 프레임마다 0.6초씩 늦게 나간다 — 늦은 첫 프레임이 나오면 루프는 거의 늘 다음 프레임의 잠 속이다(그때 누른다).
+            # 2.6초를 기다리면 안 된다: 늦은 프레임이 18장이라 15초 안에 못 닿는다
+            $playing = WaitFor { $frange.Current.Value -ge 2000 } 15000
+            Click (ById $froot 'Btn_Screen')
+            Click (ById $froot 'Btn_RefreshCameras')
+            $null = WaitFor { $fp.HasExited -or (NameOf $fstatus) -like '*캡처 *' } 10000
+            $alive = -not $fp.HasExited
+            $st = if ($alive) { NameOf $fstatus } else { "앱이 꺼짐 (종료 코드 $($fp.ExitCode))" }
+            Check '결함: HUD 시작 중 [새로고침]으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작' ($playing -and $alive -and $st -like '*캡처 *') "재생 $playing · 상태='$st'"
+        }
+        catch { Check '결함: HUD 시작 중 모니터 목록 바뀜 (예외)' $false (Format-Error $_) }
+        finally { Stop-DetectView $fp }
+    }
 }
 
 Remove-TestVideos   # 앱은 위에서 모두 껐다

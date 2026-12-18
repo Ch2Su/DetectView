@@ -70,7 +70,11 @@ namespace DetectView
         private void RefreshMonitors()
         {
             _monitors.Clear();
-            _monitors.AddRange(ScreenCapture.GetMonitors());
+            var found = ScreenCapture.GetMonitors();
+#if DEBUG
+            found = TestFaults.Monitors(found);   // 시험용: 처음 뒤로 빈 목록 (DETECTVIEW_TEST_FAULTS=monitors-gone)
+#endif
+            _monitors.AddRange(found);
 
             MonitorSelector.Items.Clear();
             foreach (var m in _monitors)
@@ -99,13 +103,16 @@ namespace DetectView
                 MessageBox.Show("사용할 모니터를 선택하세요.");
                 return;
             }
+            // 누른 때의 모니터를 들고 간다 — 앞 소스를 내리는(await) 사이 [새로고침]이 목록을 다시 채울 수 있다. 예전엔 순번만 들고 있다가 내린 뒤 목록에서 꺼내,
+            // 목록이 줄었으면 범위 밖 예외로 앱이 꺼졌다 (2026-12-18 리뷰 24번 — Test-ScreenHud 결함 (4)). 모니터가 정말 빠졌으면 HUD 루프의 모니터 확인이 맡는다
+            var monitor = _monitors[sel];
 
             _switchingMode = true;
             try
             {
                 if (!ConfirmLeaveUnsaved("화면 HUD 를 시작하면", "저장하지 않고 시작")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
-                _hudMonitor = _monitors[sel];   // 옛 HUD 루프가 다 내려간 뒤에 바꾼다
+                _hudMonitor = monitor;   // 옛 HUD 루프가 다 내려간 뒤에 바꾼다
                 var (started, loop, token) = StartHud();
 
                 // 캡처는 루프 스레드에서 만든다(GDI DC 는 만든 스레드에서 쓰고 해제해야 함). 그 결과를 기다려 HUD 를 확정한다 —

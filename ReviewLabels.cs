@@ -122,6 +122,11 @@ namespace DetectView
             bool? incident = doc["incident"] is JsonValue iv && iv.TryGetValue(out bool b) ? b : null;
             var marks = doc["marks"];
             if (marks != null && marks is not JsonArray) throw new FormatException("marks 가 목록이 아님");
+            // 표시 하나 없이 incident: true 만 있는 파일은 '나머지는 아님(검수 끝)'일 수 없다 — 돌발 영상에 돌발 차가 없게 된다. track_tokens 도 이 꼴이면 나머지를
+            // 모름(-1)으로 읽는다(rest_unknown). 예전엔 unmarked 키가 없으니 검수 끝으로 열어, 차 하나를 정상으로 고르기만 해도 저장한 파일(표시 하나 · unmarked 없음)이
+            // 나머지를 모두 '아님(0)'으로 바꿨다 (2026-12-18 리뷰 16번 — 셀프 테스트 ⑯ 3b). 새 키(review_completed 같은)는 두지 않는다 — 손으로 쓴 옛 정답 파일
+            // (표시 있음 · unmarked 없음 = 나머지는 아님)이 모두 모름이 된다
+            if (incident == true && (marks as JsonArray)?.Count is null or 0) done = false;
             var hand = new List<JsonNode>();
             var app = new List<ReviewMark>();
             int i = 0;

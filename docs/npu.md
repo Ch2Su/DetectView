@@ -61,7 +61,12 @@ TensorRT 는 고른 장에 장치가 없으면(NVIDIA RTX 가 아닌 장을 골�
 - GPU 로 되돌리기(`SwitchToGpuAsync`)는 GPU 세션을 새로 만든다(노트북 10-24: 0.5초 안팎). 그사이 가속 장치를 다시 고르면 그 GPU 세션을 버린다
 - 실패하면 지금 장치에 머문다. **실패한 준비는 고른 장치가 아직 그 장치일 때만(`_wantDevice == target`) 의향을 되돌리고 실패 문구를 남긴다** — 무조건 되돌리면 그사이 GPU 로 물렸는데도 실패 문구가 뜨고,
   '준비 대기' 중이던 다른 장치가 시작도 못 하고 사라진다(2026-11-25 — `Test-NpuSwitch` 4), Debug 결함 주입 `trt-prep-fail`). `SwitchToGpuAsync` 의 catch 도 같다
-- `_yolo` 교체는 `SwapYolo` — 락 안에서 바꾸고 옛 것은 백그라운드로 해제한다(세션 해제가 0.5초쯤이라 UI 스레드에서 하면 멈칫한다 — 버리는 세션도 같다). 창이 먼저 닫혔으면 새 인스턴스를 버린다
+- `_yolo` 교체는 `SwapYolo` — 락 안에서 바꾸고 옛 것은 백그라운드로 해제한다(세션 해제가 0.5초쯤이라 UI 스레드에서 하면 멈칫한다 — 버리는 세션도 같다). 창이 먼저 닫혔으면 새 인스턴스를 버린다.
+  옛 세션 · 버리는 세션의 해제는 **`DisposeYoloAside` — 백그라운드에서 `_yoloLock` 을 쥐고** 한다. 락 없이 해제하던 때, 해제하는 동안 새 세션으로 추론하면 TensorRT 가
+  `NvTensorRTRTX EP execution context enqueue failed` 로 실패했다(2026-12-18 데스크탑 — 정밀 분석 중 TensorRT 로 바꾸면 `정밀 분석 실패`: 락 없이 6번 중 3번 ·
+  해제를 3초 늦추면 8번 모두 · 락 안에서 해제하면 14번 모두 통과. 재생 중이면 한 프레임 검출 실패, HUD 면 `검출 오류` 깜빡임으로 지나갔을 것이다 — 그쪽은 재 보지 않았다).
+  대가: 바꾼 직후 추론이 해제 시간(0.5초쯤)만큼 한 번 기다린다. 그래서 UI 스레드에선 이 락을 잡지 않는다(전환 끝의 `_inferenceClosed` 읽기도 락 없이 — 모두 UI 스레드).
+  바꾼 수(`_yoloSwaps`)도 같은 락 안에서 센다 — [정밀 분석]이 분석하는 사이 장치가 바뀌었으면 처음부터 다시 한다(docs/playback.md '멈춘 채 시크 — 한 장 보기 · SAHI 의 시크 대기' 의 끝 — `Test-NpuSwitch` 4b, Debug 결함 주입 `sahi-wait-swap`)
 
 ### 준비 단계 (`PrepareNpuYoloAsync` · `PrepareTrtYoloAsync` — 길이 같다)
 
