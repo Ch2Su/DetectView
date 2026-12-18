@@ -272,7 +272,15 @@ namespace DetectView
                             AddHeldBoxes(dets, f.TrackMs);   // 위 Select 가 새 목록을 만들었다 — tracked 엔 더해지지 않는다
                         }
                     }
-                    catch (Exception ex) { Fail("구역 이벤트", ex); _zoneEvents.Reset(); _incidents.Reset("오류"); }
+                    catch (Exception ex)
+                    {
+                        Fail("구역 이벤트", ex);
+                        _zoneEvents.Reset();
+                        // 선언돼 있던 후보의 끝 행('관찰 끊김 (오류)')은 낸다 — 예전엔 버려서 헤더 표시만 걷히고 로그엔 열린 후보 행만 남았다(2026-12-19 셋째 리뷰 3a — 셀프 테스트 ⑭ 9).
+                        // 조용한 프레임(다시 보기)이면 아래에서 걸러진다 — 그때 선언된 후보는 시작 행이 로그에 없다
+                        var errEnds = _incidents.Reset("오류");
+                        if (errEnds.Count > 0) (events ??= []).AddRange(errEnds);
+                    }
                 }
             }
             // 조용한 프레임에서 나온 이벤트(진입·나감·선언·화면 전환 표시)는 내지 않는다 — 판정·표시는 그대로

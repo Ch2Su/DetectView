@@ -148,6 +148,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   CFR 만 `PosFrames` 로 시크한다(`PosMsec` 은 못 믿는다). **지금 선 프레임의 시각으로 가는 것도 되감기다**(`_passedFrame` — '목표 < 지금 위치'로 되돌리면 보이는 프레임으로 다시 시크할 때
   다음 프레임이 나오고 마지막 프레임에선 EOF 가 된다 — 셀프 테스트 ⑮ 16)
 - **시크는 UI 스레드에서 하지 않는다** — UI 는 `_pendingSeekMs` 만 쓰고 재생 루프가 다음 `Read` 직전에 `ApplyPendingSeek`(→ `VideoFileReader.Seek`). 슬라이더 값을 코드로 바꿀 땐 `_isPlaybackUpdatingSlider` 로 감싼다
+  (최댓값도 — `SetSliderMaximum`: 줄면 WPF 가 넘친 값을 따라 줄이며 `ValueChanged` 를 낸다. 길이 분석이 그것을 시크로 받아 '재생 완료'가 풀렸었다)
 - 재생 속도는 **재생 시계**(`WaitUntilDueAsync` — 각 프레임을 그 영상 시각에 보인다)로 맞춘다. 프레임마다 '1/fps − 처리 시간'만큼 기다리기로 되돌리지 말 것(0.82·0.41배속이 났었다).
   루프는 프레임을 건너뛰지 않는다 — 처리가 늦으면 그만큼 느리게 돈다
 - **재생 루프는 EOF·카메라 유실에서 절대 `break` 하지 않는다**(`continue` 로 `_playSignal` 에 파킹). EOF 뒤 재생은 처음부터(`_atEof`).
@@ -173,8 +174,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 ## 도메인 지식 — 화면 HUD
 
 자세한 설명·실측은 [docs/screen-hud.md](docs/screen-hud.md) — 이 영역을 고치기 전에 읽는다. 꼭 지킬 것:
-- 오버레이는 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` — **없으면 그린 박스가 다시 캡처돼 피드백 루프**. 클릭 통과(`WS_EX_TRANSPARENT`), 배치는 WPF `Left/Top` 이 아니라 `SetWindowPos` 물리 픽셀,
-  박스는 요소를 만들지 않고 `BoxLayer.OnRender` 한 번에 그린다
+- 오버레이는 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` — **없으면 그린 박스가 다시 캡처돼 피드백 루프**. 클릭 통과(`WS_EX_TRANSPARENT`), 배치는 WPF `Left/Top` 이 아니라 `SetWindowPos` 물리 픽셀
+  (앱은 System DPI aware 라 그 모니터 배율이 시스템 배율과 같을 때만 물리 픽셀이다 — docs/screen-hud.md '오버레이'), 박스는 요소를 만들지 않고 `BoxLayer.OnRender` 한 번에 그린다
 - **하이브리드 GPU 함정**: DXGI `DuplicateOutput` 은 **그 모니터가 붙은 어댑터의 장치로만** 된다. 하이브리드 GPU 에서 DXGI 가 안 되는 건 대개 프로세스 GPU 모드(Windows 그래픽 설정 — exe 경로별) 탓이지 코드 버그가 아니다.
   안내 문구는 `ScreenCapture.DescribeDxgiFailure` → `HybridGpuAdvice` 한 곳, 저전력/고성능 판정은 `GpuAdapters`
 - 캡처 루프는 **전용 스레드에서 동기로**(GDI 의 `GetDC`/`ReleaseDC` 는 같은 스레드여야 한다). `TryCapture` 가 준 `Mat` 은 다음 호출 전까지만 유효하다. 실패는 `DxgiScreenCapture.OnFailure` 가
@@ -269,7 +270,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   (2026-12-18 사용자 선택. 끝으로 옮겨 닿은 것은 그만둔 것 — 루프 EOF 가지의 `replayAtEnd`).
   **다시 보는 동안의 이벤트는 로그에 쌓지 않는다**(시크하면 추적기가 새 번호를 붙여 같은 후보가 또 선언된다) — 구간은 시크에 실어 루프로 넘기고(`_replayPending` → `replayArm`),
   루프는 그 프레임들을 분석 단계에 '조용한 프레임'으로 넘기고(`AnalysisInput.Quiet`), 분석 단계는 그동안 쌓인 감지 상태를 비울 때 나오는 끝 행도 버린다. 끝난 뒤 이어 재생하면 그 상태를 조용히 비우고 새로 센다 — 그 자리에 계속 선 차는 한 번 더 기록된다.
-  [다시 보기]의 것이 아닌 시크는 루프가 아직 안 꺼낸 구간을 걷는다(`SeekToMs` 의 `replay` — 참으로 부르는 건 `StartReplay` 뿐. 안 걷으면 구간이 새 시크에 실려 가 옮긴 자리에서 '다시 보기 끝'으로 멈춘다)
+  [다시 보기]의 것이 아닌 시크는 루프가 아직 안 꺼낸 구간을 걷는다(`SeekToMs` 의 `replay` — 참으로 부르는 건 `StartReplay` 뿐. 안 걷으면 구간이 새 시크에 실려 가 옮긴 자리에서 '다시 보기 끝'으로 멈춘다).
+  루프가 이미 꺼낸 구간을 보이지 못하고 버리면(grab 시크를 따라가는 사이 옮김 · 옮긴 곳에 프레임이 없음) 루프가 알린다(`DropReplayArmAsync` → `OnReplayCancelled` — 구간을 버리는 자리를 더할 땐 여기로)
 - **검수**(`MainWindow.Review.cs` · `ReviewLabels.cs`): 후보마다 정상 · 돌발(문제 차량 · 출동 차량) · 판단 보류를 고르고 멈춘 화면에서 놓친 사고 차를 찍는다 — **판정은 바꾸지 않고 기록만 한다**(`IncidentDetector` 는 검수를 모른다).
   영상 옆 `<영상>.label.json`(`PixelRule/track_tokens.py --label` 이 읽는 꼴 — 정상은 role `normal`, 기본 `"unmarked": "unknown"` 을 [검수 끝]이 뺀다 — 키가 없어도 표시 없이 `incident: true` 만 든 파일은 검수 끝으로 열지 않는다: `track_tokens` 도 나머지를 모름으로 읽는다)에 고를 때마다 저장하고 손으로 쓴 표시·모르는 키는 그대로 둔다. 꼴을 바꾸면 `track_tokens.py` 도 같이.
   손으로 쓴 `incident: true`(영상 단위 정답)는 `incident_by_hand` 키로 따로 남긴다(`incident` 값만으론 다시 열었을 때 손으로 쓴 것인지 표시에서 계산한 것인지 알 수 없다 — 짐작으로 되돌리지 말 것).
@@ -357,10 +359,12 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
 - `_yolo` 해제(`OnClosed`)도 **`_yoloLock` 안에서** 한다(SAHI 는 `Task.Run` 에서 돌고 `StopPlaybackAsync` 가 기다려 주지 않는다 — 분석 중에 창을 닫으면 추론 도중 세션이 해제될 수 있다)
 - **`lock` 블록 안에서 `await` 금지.** 결과를 플래그(`ended`, `captureGone`)로 받아 락 밖에서 처리한다
 - UI ↔ 루프 간 값 전달은 `Interlocked`/`volatile` + 불변 객체(`PixelRect` 등) 참조 교체로 한다.
-  여러 값을 한 번에 넘길 땐 **`volatile` 필드를 마지막에** 쓰고(release) 읽는 쪽은 그 필드를 먼저 읽는다(acquire) — HUD 의 `_latestDets` 가 그 예(먼저 쓰면 UI 가 새 박스를 옛 `_latestCapW/H` 로 스케일할 수 있다)
+  여러 값을 한 번에 넘길 땐 **불변 기록 하나로 묶어 `volatile` 참조 한 번으로** 넘긴다 — HUD 의 `_hudLatest`(`HudResult` — 박스 · 캡처 크기 · FPS)가 그 예
+  (예전엔 크기를 따로 쓰고 박스를 마지막에 쓰는 순서에 기댔다 — 어긋나면 UI 가 새 박스를 옛 캡처 크기로 스케일한다)
 - 버튼 상태 복원은 **`ApplyModeToUi()` 한 곳**으로 한다(멱등 — 재생 버튼 글자는 `_isPlaying` 을 따른다). `IsEnabled` 를 직접 켜면 await 중 모드가 바뀐 경우(예: SAHI 중 HUD 시작) 어긋난다.
   오래 걸리는 작업 중 막을 컨트롤은 상태 깃발을 두고 `ApplyModeToUi` 가 보게 한다(SAHI 의 `_sahiBusy`). await 뒤 결과를 쓰기 전엔 `_loadGeneration` 이 그대로인지 확인한다(모드 전환마다 증가)
-- 소스 전환(파일 열기·카메라 시작·HUD 시작·정지)은 **`_switchingMode` 로 하나씩만** 한다(정리를 await 하는 사이 다른 버튼을 누르면 두 핸들러가 `_cts`·`_playbackTask` 를 서로 덮어써 재생 루프가 둘 돈다)
+- 소스 전환(파일 열기·카메라 시작·HUD 시작·정지)은 **`_switchingMode` 로 하나씩만** 한다(정리를 await 하는 사이 다른 버튼을 누르면 두 핸들러가 `_cts`·`_playbackTask` 를 서로 덮어써 재생 루프가 둘 돈다).
+  창 닫기(`OnClosed`)는 `_switchingMode` 를 거치지 않으니 버튼은 `await TearDownSourceAsync()` 뒤 **`_closing` 을 보고 그만둔다**(창 정리와 같이 깨어나 닫히는 창에 새 소스를 세우지 않게 — 버튼을 더할 땐 여기도)
 - 이전 소스 정리는 **`TearDownSourceAsync()` 한 곳**(재생 정지 + 캡처 해제 + HUD 오버레이 닫기). 열기에 실패하면 `ResetToIdle(문구)` 로 `_mode = None` 까지 되돌린다(옛 모드가 남으면 버튼이 열리지 않은 소스 기준으로 켜진다).
   HUD 도 같다: `StartHud` 가 모드·오버레이를 먼저 세우고 캡처는 루프 스레드에서 만든다(GDI DC 규약). 루프가 첫 캡처 생성 결과를 `TaskCompletionSource` 로 알리고, `Btn_Screen_Click` 은 `_switchingMode` 를 쥔 채
   루프 작업과 함께(`WhenAny`) 기다린다 — 루프가 알리지 않고 끝나거나 시작 전에 취소돼도 멈추지 않는다. 실패면 `TearDownSourceAsync` → `ResetToIdle("화면 캡처 시작 실패")` → 오류 창(메인 창이 주인).
@@ -371,6 +375,7 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
   뷰 등록부(`ViewRegistry` — OpenCV 기술자·매처)는 소스를 내릴 때 `DisposeViewRegistry` 로 놓는다(`ClearRoi` · `OnClosed` — 루프가 끝난 뒤에만, 돌고 있으면 종료자에 맡긴다)
 - 길이 분석(`ScanFrames`)·SAHI 타일 루프는 `_loadGeneration` 이 바뀌면 중간에 멈춘다
 - 버리는 추론 세션(전환 실패·취소 때 만든 것)도 `SwapYolo` 처럼 백그라운드에서 해제한다(세션 해제 0.5초쯤 UI 가 멈칫한다).
+  새 세션은 `_yolo` · `SwapYolo` 로 넘기기 전까지 만든 쪽 책임이다 — 세션은 `NewYolo` 로 만들고 넘기기 전 단계(제목 만들기 등)는 `DisposeIfThrows` 로 감싼다(던지면 놓는다).
   세션 해제는 모두 **`DisposeYoloAside` — 백그라운드에서 `_yoloLock` 을 쥐고** 한다. 락 없이 해제하면 그동안 새 세션의 TensorRT 추론이
   'execution context enqueue failed' 로 실패했다(정밀 분석 중 장치를 바꾸면 '정밀 분석 실패' — `Test-NpuSwitch` 4b). 그 대신 UI 스레드에선 `_yoloLock` 을 잡지 않는다(해제 0.5초 동안 멈춘다 — `SwapYolo` 한 번은 예외)
 
@@ -414,8 +419,8 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 둘째 리뷰 18·20번(끝의 검출 실패 알림 · 파일 끝에 닿은 다시 보기)을 고친 판 — Debug `Run-All` 485 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(203 — 12-18) · `TrackerCheck gpu` 모두 통과(12-18 LUID 판). 배포본은 `d913f21`(12-18, 같은 판) — `Run-All -ExeDir publish` 373 모두 통과
+- 마지막 전체 통과: 2026-12-19 데스크탑, 10클래스 1280×736 · 셋째 리뷰(Gemini)의 권장 5건과 방어 묶음을 고친 판 — Debug `Run-All` 509 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(206 — 12-19) · `TrackerCheck gpu` 모두 통과(12-19). 배포본은 아직 `d913f21`(12-18 — 이 판 앞) — `Run-All -ExeDir publish` 373 모두 통과
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

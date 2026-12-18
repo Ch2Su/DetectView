@@ -249,6 +249,15 @@ namespace DetectView
                     if (FrameBoxes.ClearIncidents() > 0) Txt_DetectionCount.Text = $"검출 {FrameBoxes.Dets.Count}";
                 });
             }
+            // 시크에 실려 온 다시 보기 구간(replayArm)을 보이지 못하고 버렸다 — UI 에 그만뒀다고 알린다. 예전엔 grab 시크를 따라가는 사이 다른 곳으로 옮기면(superseded)
+            // 구간만 버리고 알리지 않아, 상태바엔 '다시 보기 — … 로그에 쌓지 않음'이 남은 채 평소대로 기록됐고 재생 버튼으로도 걷히지 않았다(2026-12-19 셋째 리뷰를 보다 찾음 —
+            // Test-FileDetectFault 9b). 그새 새 [다시 보기]가 구간을 실었으면(_replayPending — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 그것의 것이라 두고
+            async Task DropReplayArmAsync()
+            {
+                if (replayArm == null) return;
+                replayArm = null;
+                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
+            }
             // 프레임을 읽어 검출 · 분석 · 표시하는 본 루프 — 정지 · 종료(취소)와 캡처 유실에서만 끝난다. 예상 못 한 예외는 아래에서 받아 멈춘 것으로 되돌린 뒤 다시 들어온다
             async Task RunFramesAsync()
             {
@@ -291,6 +300,7 @@ namespace DetectView
                     bool vfrFound = false;   // 메타데이터를 믿은 파일이 이 프레임에서 VFR 로 드러났다
                     bool reseek = false;     // 그게 시크 직후라 grab 으로 다시 시크한다
                     bool superseded = false; // grab 정밀화 도중 새 시크·정지가 와서 멈췄다 — 옛 목표로 가던 중간 프레임은 보이지도 검출하지도 않는다
+                    ReplayRange? armDropped = null;   // 새 시크를 꺼내며 앞 시크에 실려 온 구간을 덮었다(보이기 전에 다시 옮김 — 분석 중단의 되돌리기 등) — 락 밖에서 알린다
 
                     // ★ lock 안에서는 await 금지 → 결과만 플래그로 받음
                     lock (_captureLock)
@@ -313,7 +323,9 @@ namespace DetectView
                                 // 연속 검출 실패는 이어 재생한 프레임끼리만 센다 — 옮긴 자리에서 새로 센다(파일 끝도 — 아래 EOF). 예전엔 끝에서 몇 번 실패한 뒤 옮겨 재생하면
                                 // 그 수에 이어 세어 열 번을 채우기 전에 멈추고, 첫 실패 위치(옮기기 전 자리)로 되돌아갔다 (2026-12-18 — Test-FileDetectFault 6 라)
                                 inferFails = 0;
+                                var prevArm = replayArm;
                                 replayArm = Interlocked.Exchange(ref _replayPending, null);   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
+                                if (prevArm != null && replayArm == null) armDropped = prevArm;
                             }
                             // 한 장 보기인데 꺼낼 시크가 없으면 앞 반복이 이미 꺼내 보인 시크에 남은 요청이다 (요청은 시크를 걸 때만 한다 —
                             // 루프 맨 위에서 요청을 지운 뒤 시크를 꺼내기 전에 일시정지·SAHI·멈춘 채 시크가 들어오면 남는다).
@@ -325,23 +337,33 @@ namespace DetectView
                             ended = read.Ended;
                             posMs = read.PosMs;
                             superseded = read.Superseded;
+#if DEBUG
+                            // 시험용: 다시 보기의 시크를 grab 으로 오래 따라가는 파일처럼 — 그사이 옮기면 이 읽기는 '멈춤' (DETECTVIEW_TEST_FAULTS=replay-seek-slow)
+                            if (replayArm != null && !read.Ended && TestFaults.ReplaySeekInterrupted(readInterrupted)) superseded = true;
+#endif
                             if (read.VfrFound)
                             {
                                 // 메타데이터를 믿고 연 파일이 VFR 로 드러났다 — 읽는 쪽은 이미 위치를 PTS 로, 시크를 grab 으로 바꿨다. 길이는 아래에서 다시 잰다(OnVfrDetectedAsync)
                                 vfrFound = true;
                                 if (!double.IsNaN(read.ReseekMs))
                                 {
-                                    // 그게 시크 직후다: 프레임 시크가 선 곳은 목표가 아니다 — grab 경로로 목표에 다시 간다 (멈춘 채 시크였으면 한 장 보기도 다시)
-                                    Interlocked.Exchange(ref _pendingSeekMs, read.ReseekMs);
-                                    if (step) Interlocked.Exchange(ref _stepRequest, 1);
-                                    if (replayArm != null) { Volatile.Write(ref _replayPending, replayArm); replayArm = null; }   // 다시 보기도 다시 시크할 때 같이
-                                    reseek = true;
+                                    // 그게 시크 직후다: 프레임 시크가 선 곳은 목표가 아니다 — grab 경로로 목표에 다시 간다 (멈춘 채 시크였으면 한 장 보기도 다시).
+                                    // 그새 사용자가 다른 곳으로 옮겼으면 그 시크가 이긴다 — 비어 있을 때만 건다(예전엔 덮어써 사용자가 옮긴 자리가 사라졌다 — 2026-12-19 셋째 리뷰).
+                                    // 그땐 옛 목표로 가던 이 프레임을 버리고(superseded) 실려 온 다시 보기도 그만둔다
+                                    if (double.IsNaN(Interlocked.CompareExchange(ref _pendingSeekMs, read.ReseekMs, double.NaN)))
+                                    {
+                                        if (step) Interlocked.Exchange(ref _stepRequest, 1);
+                                        if (replayArm != null) { Volatile.Write(ref _replayPending, replayArm); replayArm = null; }   // 다시 보기도 다시 시크할 때 같이
+                                        reseek = true;
+                                    }
+                                    else superseded = true;
                                 }
                             }
                         }
                     }
 
                     if (captureGone) break;
+                    if (armDropped != null) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
                     if (vfrFound)
                     {
                         vfrFound = false;
@@ -351,7 +373,7 @@ namespace DetectView
                     if (reseek) continue;   // 이 프레임은 버리고 다음 반복이 grab 으로 시크한다
                     // 새 시크가 왔다 — 다음 반복이 그것을 꺼낸다(멈춘 채면 그 시크가 건 한 장 보기로). 정지면 루프가 끝난다.
                     // 실려 온 다시 보기(replayArm)는 버린다: 사용자가 그 뒤 다른 곳으로 옮겼다 (다시 누른 다시 보기면 새로 실려 온다)
-                    if (superseded) { replayArm = null; continue; }
+                    if (superseded) { await DropReplayArmAsync(); continue; }
 
                     if (ended)
                     {
@@ -377,6 +399,7 @@ namespace DetectView
                         // 시크한 곳에 프레임이 없었으면(끝으로 시크) 화면엔 시크 전 프레임이 남는다 — 추적기·감지기는 다음에 나올 프레임에서 비우되(resetTracker 가 남아 있다)
                         // 선언된 유고 후보는 지금 끝낸다: 예전엔 '재생 완료' 뒤에도 빨간 박스·헤더 표시·열린 로그 행이 남았다 (끝까지 재생해서 닿은 EOF 는 그대로 둔다 — 마지막 프레임의 상태다)
                         if (resetTracker) await EndIncidentsOffFrameAsync("시크");
+                        await DropReplayArmAsync();   // 다시 보기의 시크가 선 곳에 프레임이 없었다 — 시작하지 못한 다시 보기다
                         // 다시 보던 중에 끝에 닿았다: 끝으로 옮겨 닿았으면(시크) 다시 보기를 그만둔 것이고, 재생해 닿았으면 구간 끝이 파일 끝과 겹친 것이다 —
                         // 끝 프레임은 영상 길이보다 앞이라 구간 끝(길이로 자른다)에 못 닿는다. 그땐 보통 다시 보기 끝처럼 판정 줄을 띄운다(2026-12-18 둘째 리뷰 20번, 사용자 선택 —
                         // 예전엔 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다). 감지 상태는 어느 쪽이든 다음 프레임에서 비운다
@@ -568,52 +591,58 @@ namespace DetectView
                     int incidentNow = analysis.LaneIncidents, shoulderNow = analysis.ShoulderIncidents;
                     bool replayingNow = replay != null;
 
-                    await Dispatcher.InvokeAsync(() =>
+                    try
                     {
-                        if (ct.IsCancellationRequested) return;
-
-                        MainImage.Source = resultImage;
-                        // [정밀 분석]의 대상도 지금 화면에 나온 이 프레임으로. 예전엔 루프가 분석 단계 앞에서 바꿔, 그 뒤(분석 단계 · VLM 그림 · 이 디스패치 앞)에서
-                        // 예외가 나면 화면엔 나온 적 없는 프레임을 분석하고 그 시각을 적었다 (2026-12-18 리뷰 15번 — Test-FileDetectFault 10b).
-                        // 맞바꾼 버퍼는 루프의 다음 Read 가 쓴다(루프는 이 디스패치를 기다린다). 내보내지 못하면 맞바꾸지 않으니 frame 이 그대로 이 프레임이고 다음 Read 가 덮는다
-                        lock (_lastFrameLock)
+                        await Dispatcher.InvokeAsync(() =>
                         {
-                            (_lastFrame, frame) = (shown, _lastFrame ?? new Mat());
-                            _lastFramePosMs = posMs;
-                        }
-                        FrameBoxes.Show(dets, width, height);   // 영상과 같은 디스패치에서 — 박스가 다른 프레임 위에 남지 않게
-                        ShowSceneBadge(badgeNow, badgeTextNow);
-                        if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
-                        // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs). 뷰를 바꾼 **뒤에** — 행의 구역은 보이는 구역(이 프레임의 뷰)에서
-                        // 찾는다. 예전엔 앞에서 불러, 다른 화면에서 옮겨 오면 떠나온 화면의 구역으로 찾아 행에 구역이 비었다 (2026-12-18 리뷰 19번 — Test-Incident 9a-2)
-                        if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);
-                        if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
-                        ShowIncidentCount(incidentNow, shoulderNow);
-                        if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
+                            if (ct.IsCancellationRequested) return;
 
-                        // 시크가 대기 중이면 이 프레임은 이전 위치의 것 → 진행 표시를 되돌리지 않는다
-                        if (_mode == SourceMode.File && !_isUserDraggingSlider && !SeekPending)
-                        {
-                            if (_durationMs > 0)
+                            MainImage.Source = resultImage;
+                            // [정밀 분석]의 대상도 지금 화면에 나온 이 프레임으로. 예전엔 루프가 분석 단계 앞에서 바꿔, 그 뒤(분석 단계 · VLM 그림 · 이 디스패치 앞)에서
+                            // 예외가 나면 화면엔 나온 적 없는 프레임을 분석하고 그 시각을 적었다 (2026-12-18 리뷰 15번 — Test-FileDetectFault 10b).
+                            // 맞바꾼 버퍼는 루프의 다음 Read 가 쓴다(루프는 이 디스패치를 기다린다). 내보내지 못하면 맞바꾸지 않으니 frame 이 그대로 이 프레임이고 다음 Read 가 덮는다
+                            lock (_lastFrameLock)
                             {
-                                _isPlaybackUpdatingSlider = true;
-                                VideoSlider.Value = Math.Min(posMs, VideoSlider.Maximum);
-                                _isPlaybackUpdatingSlider = false;
+                                (_lastFrame, frame) = (shown, _lastFrame ?? new Mat());
+                                _lastFramePosMs = posMs;
                             }
-                            UpdateTimeText(posMs);
-                        }
+                            FrameBoxes.Show(dets, width, height);   // 영상과 같은 디스패치에서 — 박스가 다른 프레임 위에 남지 않게
+                            ShowSceneBadge(badgeNow, badgeTextNow);
+                            if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
+                            // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs). 뷰를 바꾼 **뒤에** — 행의 구역은 보이는 구역(이 프레임의 뷰)에서
+                            // 찾는다. 예전엔 앞에서 불러, 다른 화면에서 옮겨 오면 떠나온 화면의 구역으로 찾아 행에 구역이 비었다 (2026-12-18 리뷰 19번 — Test-Incident 9a-2)
+                            if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);
+                            if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
+                            ShowIncidentCount(incidentNow, shoulderNow);
+                            if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
 
-                        Txt_Resolution.Text = $"{width}×{height}";
-                        if (detectFailWhy != null) { ShowFrameFailNote(posMs, detectFailWhy); return; }   // 박스 없이 보인 한 장 — FPS 는 그대로, 검출 수 칸·상태바에 알림
-                        Txt_InferenceFps.Text = $"{fpsToShow:F1} FPS";
-                        Txt_DetectionCount.Text = $"검출 {dets.Count}";
-                    });
+                            // 시크가 대기 중이면 이 프레임은 이전 위치의 것 → 진행 표시를 되돌리지 않는다
+                            if (_mode == SourceMode.File && !_isUserDraggingSlider && !SeekPending)
+                            {
+                                if (_durationMs > 0)
+                                {
+                                    _isPlaybackUpdatingSlider = true;
+                                    VideoSlider.Value = Math.Min(posMs, VideoSlider.Maximum);
+                                    _isPlaybackUpdatingSlider = false;
+                                }
+                                UpdateTimeText(posMs);
+                            }
 
-                    // VLM 일은 행이 생긴 뒤에 큐에 넣는다 (결과가 와도 붙일 행이 없는 일이 없게). 소스를 내리는 중이면 버린다
-                    if (vlmJobs != null)
+                            Txt_Resolution.Text = $"{width}×{height}";
+                            if (detectFailWhy != null) { ShowFrameFailNote(posMs, detectFailWhy); return; }   // 박스 없이 보인 한 장 — FPS 는 그대로, 검출 수 칸·상태바에 알림
+                            Txt_InferenceFps.Text = $"{fpsToShow:F1} FPS";
+                            Txt_DetectionCount.Text = $"검출 {dets.Count}";
+                        });
+                    }
+                    finally
                     {
-                        if (ct.IsCancellationRequested) foreach (var job in vlmJobs) job.Dispose();
-                        else EnqueueVlmJobs(vlmJobs);
+                        // VLM 일은 행이 생긴 뒤에 큐에 넣는다 (결과가 와도 붙일 행이 없는 일이 없게). 소스를 내리는 중이면 버린다.
+                        // 위 표시 코드가 던져도(바깥 고리가 받는다) 넣는다 — 예전엔 건너뛰어 이미 넣은 행이 '분석 중'에 남고 그림 복제가 샜다(행이 없으면 결과는 붙을 곳 없이 버려진다)
+                        if (vlmJobs != null)
+                        {
+                            if (ct.IsCancellationRequested) foreach (var job in vlmJobs) job.Dispose();
+                            else EnqueueVlmJobs(vlmJobs);
+                        }
                     }
 
                     // 다시 보기: 구간 끝(선언 2초 뒤)에 닿았으면 이 프레임에서 멈춘다. 감지 상태는 남긴다 — 멈춘 화면엔 다시 본 판정이 그대로 보이고,
@@ -727,6 +756,7 @@ namespace DetectView
         private void OnAnalysisStopped(double atMs, string why)
         {
             if (_mode is not (SourceMode.File or SourceMode.Camera)) return;
+            _analysisStops++;   // 그사이 돌던 [정밀 분석]이 옛 프레임의 결과로 덮지 않게 (MainWindow.Sahi.cs)
             _playSignal.Reset();
             _isPlaying = false;
             if (!_analysisStopped) _statusBeforeAnalysisStop = Txt_Status.Text;
@@ -747,6 +777,8 @@ namespace DetectView
             Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
             UpdateRoiUi();   // 멈췄다 — 파일이면 구역을 편집할 수 있다
         }
+
+        private int _analysisStops;   // '분석 중단'을 알린 수 (UI 스레드만) — [정밀 분석]이 분석하는 사이 왔는지 본다
 
         // 멈춘 채 옮긴 한 장의 검출이 실패해 박스 없이 보인 프레임의 상태바 알림 — 다음에 검출한 프레임이 걷는다 (ClearFrameFailNote)
         private string? _frameFailNote;
@@ -786,7 +818,11 @@ namespace DetectView
         // 알림은 검출하지 못한 한 장의 것과 같은 자리를 쓴다 — 다음에 검출한 프레임이 나오면 걷혀 앞 문구로 돌아온다(ClearFrameFailNote)
         private void OnPlaybackFault(string why, bool wasReplay)
         {
+            // 루프가 아직 꺼내지 않은 다시 보기 구간도 걷는다 — 남기면 다음 재생이 그 시크와 함께 꺼내 알림 없이 다시 보기를 시작했다 (2026-12-19 셋째 리뷰)
+            if (Interlocked.Exchange(ref _replayPending, null) != null) wasReplay = true;
             if (wasReplay || _replayActive) OnReplayCancelled();
+            // 루프가 이미 내렸지만 이 알림이 오기 전에 재생을 눌렀을 수 있다 — 버튼을 '재생'으로 두는 이상 신호도 내린다(어긋나면 버튼은 멈춤인데 루프가 돈다)
+            _playSignal.Reset();
             _isPlaying = false;
             Btn_PlayPause.Content = "재생";
             if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;

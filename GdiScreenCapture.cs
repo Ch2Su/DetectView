@@ -13,19 +13,22 @@ namespace DetectView
     /// </summary>
     internal sealed class GdiScreenCapture : IScreenCapture
     {
-        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hWnd);
+        // 만드는 쪽(GetDC · CreateCompatibleDC · CreateDIBSection · SelectObject)은 SetLastError — 실패하면 그 오류 코드를 예외에 담는다(Fail).
+        // GetDC · CreateCompatibleDC 는 문서상 마지막 오류를 남긴다고 하지 않아 0 이 나올 수 있다
+        [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr GetDC(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+        [DllImport("gdi32.dll", SetLastError = true)] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
         [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
+        [DllImport("gdi32.dll", SetLastError = true)] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr h);
         [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr h);
         [DllImport("gdi32.dll", SetLastError = true)] private static extern bool BitBlt(   // 실패 사유를 Interruption 에 남긴다
             IntPtr hdcDest, int x, int y, int w, int h, IntPtr hdcSrc, int x1, int y1, uint rop);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(
+        [DllImport("gdi32.dll", SetLastError = true)] private static extern IntPtr CreateDIBSection(
             IntPtr hdc, ref BITMAPINFO bmi, uint usage, out IntPtr bits, IntPtr hSection, uint offset);
 
         private const uint SRCCOPY = 0x00CC0020;
         private const uint CAPTUREBLT = 0x40000000;   // 레이어드 윈도우 포함
+        private static readonly IntPtr HGDI_ERROR = new(-1);   // SelectObject 가 영역이 아닌 개체에서 실패하면 NULL, 그 밖의 실패는 HGDI_ERROR
 
         [StructLayout(LayoutKind.Sequential)]
         private struct BITMAPINFOHEADER
@@ -76,8 +79,12 @@ namespace DetectView
             Width = Math.Max(1, width);
             Height = Math.Max(1, height);
 
+            // 단계마다 핸들을 본다 — 예전엔 GetDC · CreateCompatibleDC · SelectObject 가 NULL 이어도 이어 가, 캡처가 만들어진 것처럼 보이고
+            // BitBlt 만 매번 실패해 끊김(잠금 화면 등)으로 읽혔다 (2026-12-19 리뷰). 실패하면 만든 것을 놓고 단계 이름 · Win32 오류 코드를 담아 던진다
             _screenDc = GetDC(IntPtr.Zero);
+            if (_screenDc == IntPtr.Zero) throw Fail("화면 DC(GetDC)");
             _memDc = CreateCompatibleDC(_screenDc);
+            if (_memDc == IntPtr.Zero) throw Fail("메모리 DC(CreateCompatibleDC)");
 
             var bmi = new BITMAPINFO();
             bmi.bmiHeader.biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>();
@@ -88,13 +95,19 @@ namespace DetectView
             bmi.bmiHeader.biCompression = 0;    // BI_RGB
 
             _hBitmap = CreateDIBSection(_memDc, ref bmi, 0, out _bits, IntPtr.Zero, 0);
-            if (_hBitmap == IntPtr.Zero || _bits == IntPtr.Zero)
-            {
-                Dispose();
-                throw new InvalidOperationException("화면 캡처 버퍼(DIB) 생성에 실패했습니다.");
-            }
+            if (_hBitmap == IntPtr.Zero || _bits == IntPtr.Zero) throw Fail($"캡처 버퍼(CreateDIBSection {Width}×{Height})");
 
-            _oldBitmap = SelectObject(_memDc, _hBitmap);
+            var old = SelectObject(_memDc, _hBitmap);
+            if (old == IntPtr.Zero || old == HGDI_ERROR) throw Fail("버퍼 선택(SelectObject)");
+            _oldBitmap = old;
+        }
+
+        // 생성 단계 실패 — 오류 코드를 먼저 읽고(해제 호출이 덮어쓴다) 만든 것을 놓은 뒤 던질 예외를 돌려준다
+        private InvalidOperationException Fail(string step)
+        {
+            int error = Marshal.GetLastPInvokeError();
+            Dispose();
+            return new InvalidOperationException($"GDI 화면 캡처를 만들지 못했습니다 — {step} 실패 (Win32 오류 {error})");
         }
 
         /// <summary>항상 새로 캡처한다 (GDI 는 화면 변화 여부를 알 수 없음). 화면을 못 읽으면 timeoutMs 만큼 쉬고 null.</summary>

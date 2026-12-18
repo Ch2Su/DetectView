@@ -214,5 +214,23 @@ static class PipelineCheck
             check(e2 == 0 && d2 == 0 && e3 == 1 && d3 == 1,
                   $"구역이 끝에 못 미치면(y 0.995 — 716.4px) 끝에 걸친 차의 발(719.5px)은 여전히 밖: 진입 {e2} · 선언 {d2} (아래 715 는 진입 {e3} · 선언 {d3}) — 끝까지 덮으려면 구역 점을 화면 끝에 찍는다");
         }
+
+        // 9) 구역 이벤트·유고 판정이 예상 못 한 예외를 내면(2026-12-19 셋째 리뷰 3a): 감지기를 비우며 선언돼 있던 후보의 끝 행('관찰 끊김 (오류)')을 낸다 —
+        //    예전엔 그 catch 가 끝 행을 버려 헤더 표시만 걷히고 로그엔 열린 후보 행만 남았다. 지금 그 예외를 내는 입력은 없어 점이 없는(null) 구역으로 일으킨다
+        {
+            int errors = 0;
+            using var p = new AnalysisPipeline(file: true, views: null) { OnError = (_, _) => errors++ };
+            AnalysisStep s = default;
+            for (int i = 0; i < 240; i++) s = p.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), zs));
+            ZoneShape[] broken = [new(1, RoiKind.Lane, null!)];
+            var err = p.Step(new AnalysisInput(gray, Car(), Ms(240), Ms(240), broken));
+            check(s.LaneIncidents == 1 && errors == 1 && Is(err.Events, ZoneEventKind.IncidentEnd) && err.Events![0].Note.Contains("오류") && err.LaneIncidents == 0 && !err.Dets[0].Incident,
+                  $"9) 구역 처리 예외: 오류 {errors}번 · 그 프레임 {Ev(err.Events)} · 후보 {s.LaneIncidents} → {err.LaneIncidents}");
+            // 다시 보는 동안(조용한 프레임) 선언된 후보면 끝 행도 내지 않는다 — 시작 행이 로그에 없다
+            using var q = new AnalysisPipeline(file: true, views: null) { OnError = (_, _) => { } };
+            for (int i = 0; i < 240; i++) q.Step(new AnalysisInput(gray, Car(), Ms(i), Ms(i), zs, Quiet: true));
+            var qerr = q.Step(new AnalysisInput(gray, Car(), Ms(240), Ms(240), broken, Quiet: true));
+            check(qerr.Events == null && qerr.LaneIncidents == 0, $"   다시 보는 동안의 예외: 그 프레임 {Ev(qerr.Events)} · 후보 {qerr.LaneIncidents}");
+        }
     }
 }

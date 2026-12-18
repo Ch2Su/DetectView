@@ -83,10 +83,19 @@ namespace DetectView
         internal static List<(string Device, long SourceLuid, long TargetLuid)> ActivePaths()
         {
             var list = new List<(string, long, long)>();
-            if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out uint numPaths, out uint numModes) != 0) return list;
-            var paths = new DISPLAYCONFIG_PATH_INFO[numPaths];
-            var modes = new DISPLAYCONFIG_MODE_INFO[numModes];
-            if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ref numPaths, paths, ref numModes, modes, IntPtr.Zero) != 0) return list;
+            // 크기를 잰 뒤 묻기 전에 구성이 바뀌면(모니터 연결 · 해제 등) QueryDisplayConfig 가 ERROR_INSUFFICIENT_BUFFER 를 준다 — 문서대로 크기부터 다시 재 몇 번 더 묻는다.
+            // 예전엔 한 번에 그만둬, 그 순간이면 모니터의 GPU 를 몰라 GDI 대체 안내가 일반 문구로 갔다 (2026-12-19 리뷰)
+            DISPLAYCONFIG_PATH_INFO[] paths = [];
+            uint numPaths = 0;
+            int rc = ERROR_INSUFFICIENT_BUFFER;
+            for (int attempt = 0; attempt < QueryAttempts && rc == ERROR_INSUFFICIENT_BUFFER; attempt++)
+            {
+                if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, out numPaths, out uint numModes) != 0) return list;
+                paths = new DISPLAYCONFIG_PATH_INFO[numPaths];
+                var modes = new DISPLAYCONFIG_MODE_INFO[numModes];
+                rc = QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, ref numPaths, paths, ref numModes, modes, IntPtr.Zero);
+            }
+            if (rc != 0) return list;
 
             for (int i = 0; i < numPaths; i++)
             {
@@ -114,6 +123,8 @@ namespace DetectView
         // ---------- QueryDisplayConfig (CCD) ----------
         private const uint QDC_ONLY_ACTIVE_PATHS = 0x2;
         private const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
+        private const int ERROR_INSUFFICIENT_BUFFER = 122;
+        private const int QueryAttempts = 4;   // 크기 재기 → 묻기를 이만큼까지 (구성이 그 사이 거듭 바뀌는 일은 드물다)
 
         [DllImport("user32.dll")]
         private static extern int GetDisplayConfigBufferSizes(uint flags, out uint numPathArrayElements, out uint numModeInfoArrayElements);

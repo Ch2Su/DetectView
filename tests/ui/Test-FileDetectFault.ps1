@@ -37,6 +37,16 @@
 #      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
 #   10b) file-loop-throw(앱을 새로 띄움): 3초 전에 멈추고 4초로 옮긴 한 장에서 그 예외가 난다 → [정밀 분석]은 화면에 보이던(멈춘 곳의) 프레임을 분석한다
 #      (2026-12-18 리뷰 15번 — 예전엔 분석 대상(_lastFrame)을 화면에 내보내기 전에 바꿔, 그 사이에서 터지면 화면엔 나온 적 없는 4초 프레임을 분석하고 그 시각을 적었다)
+#   9b) replay-seek-slow(앱을 새로 띄움, test4 + 차로 구역): [다시 보기]의 시크를 루프가 꺼낸 뒤 그 첫 읽기가 1.5초 붙들린 사이(grab 으로 시크하는 파일처럼) 8.5초로 옮긴다 →
+#      다시 보기 알림이 걷히고 그 자리부터 이어 재생한다 (2026-12-19 셋째 리뷰를 보다 찾음 — 예전엔 실려 온 구간만 버리고 알리지 않아 상태바에 '다시 보기 — … 로그에 쌓지 않음'이
+#      남은 채 평소대로 기록됐고, 재생 버튼으로도 걷히지 않았다)
+#   11) box-tiny-hidpi(앱을 새로 띄움): 박스를 배율 450% 인 것처럼 · 가장 작은 상자(4 장치 픽셀)로 그린다 → 앱이 꺼지지 않고 재생이 이어진다
+#      (2026-12-19 셋째 리뷰 High 3 — 예전엔 테두리(5 장치 픽셀)를 뺀 폭이 음수라 사각형을 만들다 예외가 났고, 받는 곳이 없어 앱이 꺼졌다)
+#   12) sahi-analysis-stop(앱을 새로 띄움): [정밀 분석]이 검출 한 번을 마친 뒤 재생 루프가 '분석 중단'(1초 자리로 되돌림)을 알린 것처럼 → 옛 프레임의 분석 결과가
+#      되돌린 화면·상태바를 덮지 않는다 (2026-12-19 셋째 리뷰 — 예전엔 결과가 뒤에 나와 화면·상태바는 분석한 옛 프레임, 슬라이더는 1초로 어긋났다)
+#   13) file-seek-late + close-log(앱을 새로 띄움): 재생 루프가 내려가는 데 1초 걸리는 사이 [화면 HUD] 를 누르고 곧바로 창을 닫는다 → 정리가 끝까지 돌고 끝난다(종료 코드 77).
+#      새 소스를 세우지 않는다 (2026-12-19 셋째 리뷰 High 1 — 예전엔 내리기를 기다리던 버튼이 창 정리와 같이 깨어나 닫히는 창에 오버레이·HUD 루프를 세웠다.
+#      프로세스는 그래도 끝나 이 검사는 고치기 전에도 통과한다 — 고친 길이 닫기를 막지 않는지 본다)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -329,6 +339,32 @@ try {
         Check '9) [다시 보기] 직후 다른 곳(8.5초)으로 옮김 → 다시 보기 없이 그 자리부터 이어 재생 (구간이 새 시크에 실려 가지 않음)' `
             ($declared -and $null -ne $replayBtn -and $armed -and $moved -and $st -eq "파일: $incName" -and (NameOf $play) -eq '일시정지') `
             "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 표시 $armed · 상태='$st' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+
+        # 9b) [다시 보기]의 시크를 루프가 꺼낸 뒤 그 첫 읽기 사이에 옮김 (replay-seek-slow 가 그 읽기를 1.5초 붙든다 — grab 으로 시크하는 파일이 목표를 따라가는 동안처럼)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'replay-seek-slow'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        # 버튼이 처리된 뒤 루프가 그 시크를 꺼내 첫 읽기에 붙들릴 틈을 두고 옮긴다
+        $armed = WaitFor { (NameOf $status) -like '다시 보기 — *' } 800 20
+        Start-Sleep -Milliseconds 400
+        $range.SetValue(8500)
+        $moved = WaitFor { $range.Current.Value -gt 9000 } 5000
+        Start-Sleep -Milliseconds 300
+        $st = NameOf $status
+        Check '9b) [다시 보기]의 시크를 읽는 사이 다른 곳(8.5초)으로 옮김 → 다시 보기 알림이 걷히고 그 자리부터 이어 재생' `
+            ($declared -and $null -ne $replayBtn -and $armed -and $moved -and $st -eq "파일: $incName" -and (NameOf $play) -eq '일시정지') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 표시 $armed · 상태='$st' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
     }
 
     # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다
@@ -374,6 +410,69 @@ try {
     Check '10b) 멈춘 채 옮긴 한 장에서 루프 예외 → [정밀 분석]은 화면에 보이던 프레임 (멈춘 곳 — 나온 적 없는 4초 프레임이 아님)' `
         ($shownAt -lt 2900 -and $faulted -and $done -and $sahiAt -ge 0 -and [Math]::Abs($sahiAt - $shownAt) -lt 200) `
         "멈춘 곳 $([int]$shownAt) ms · 오류 알림 $faulted · 상태='$st' · 분석한 위치 $sahiAt ms"
+
+    # 11) 배율 450% 에서 4 장치 픽셀보다 작은 물체 (box-tiny-hidpi) — 그리기가 터지지 않고 재생이 이어진다
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'box-tiny-hidpi'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $count = Need $root 'Txt_DetectionCount'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $ran = WaitFor { $proc.HasExited -or ((NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 2500) } 10000
+    Start-Sleep -Milliseconds 300
+    $alive = -not $proc.HasExited
+    $cnt = if ($alive) { NameOf $count } else { '' }
+    $at = if ($alive) { [int]$range.Current.Value } else { -1 }
+    Check '11) 배율 450% 에서 아주 작은 상자도 그림 — 앱이 꺼지지 않고 재생이 이어짐' ($ran -and $alive -and $at -gt 2500 -and $cnt -match '^검출 [1-9]\d*$') `
+        "살아 있음 $alive · 위치 $at ms · 검출 칸 '$cnt'"
+    if (-not $alive) { $proc = $null }
+
+    # 12) [정밀 분석] 중에 재생 루프가 '분석 중단'을 알림 (sahi-analysis-stop — 검출 한 번 뒤 1초 자리로 되돌린 것처럼) → 옛 프레임의 결과가 덮지 않는다
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'sahi-analysis-stop'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $count = Need $root 'Txt_DetectionCount'
+    $sahiBtn = Need $root 'Btn_Sahi'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $null = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 3000 } 10000
+    Click $play
+    $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+    $pausedAt = [double]$range.Current.Value
+    Click $sahiBtn
+    $stopped = WaitFor { (NameOf $status) -like '분석 중단 — *' } 10000
+    $done = WaitFor { $sahiBtn.Current.IsEnabled } 20000
+    Start-Sleep -Milliseconds 500
+    $st = NameOf $status
+    $cnt = NameOf $count
+    Check '12) [정밀 분석] 중 분석 중단 → 되돌린 1초 화면·상태바를 옛 프레임의 결과가 덮지 않음' `
+        ($pausedAt -gt 2900 -and $stopped -and $done -and $st -like '분석 중단 — 00:01.0 부터*' -and $cnt -notlike '*SAHI*' -and [Math]::Abs($range.Current.Value - 1000) -lt 150) `
+        "멈춘 곳 $([int]$pausedAt) ms · 중단 알림 $stopped · 분석 끝 $done · 상태='$st' · 검출 칸 '$cnt' · 위치 $([int]$range.Current.Value) ms"
+
+    # 13) 소스를 바꾸는 사이 창 닫기 (file-seek-late — 재생 루프가 시크를 꺼내기 전 1초 쉬어 내려가는 데 그만큼 걸린다 + close-log)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-seek-late,close-log'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $playing = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 1500 } 10000
+    $range.SetValue(5000)
+    Click (Need $root 'Btn_Screen')
+    Start-Sleep -Milliseconds 150
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $null = $proc.CloseMainWindow()
+    $exited = $proc.WaitForExit(15000)
+    $code = if ($exited) { $proc.ExitCode } else { '(안 끝남)' }
+    Check '13) 소스를 바꾸는 사이 창을 닫아도 정리가 끝까지 돌고 끝남 (종료 코드 77)' ($playing -and $exited -and $code -eq 77) `
+        "재생 중 $playing · 종료 코드 $code · $([int]$sw.ElapsedMilliseconds) ms"
+    if ($exited) { $proc = $null }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

@@ -277,7 +277,10 @@ namespace DetectView
 
     /// <summary>
     /// 이 PC 의 Ollama(HTTP)로 VLM 을 부른다 — 앱은 Ollama 를 띄우지 않는다(사용자가 띄운다). 새 NuGet 없이 HttpClient + System.Text.Json 이라
-    /// ONNX Runtime 충돌(CLAUDE.md 1번)과 무관하다. 한 번에 하나만 부른다(MainWindow.Vlm.cs 의 작업이 하나)
+    /// ONNX Runtime 충돌(CLAUDE.md 1번)과 무관하다.
+    /// 요청은 <b>겹쳐 불릴 수 있다</b> — 후보 설명(<see cref="ObserveAsync"/>)은 MainWindow.Vlm.cs 의 작업 하나가 차례로 부르지만, 켤 때의 미리 올리기(<see cref="LoadAsync"/> — UI 쪽)가
+    /// 첫 후보의 설명과 겹치고 끄기·창 닫기의 내리기(<see cref="UnloadAsync"/>)도 진행 중 요청과 겹친다. 클라이언트가 바꾸는 상태는 보낼 GPU 순번(<c>_mainGpu</c>) 하나뿐이라
+    /// 그것만 Interlocked 로 바꾼다(<see cref="DropMainGpu"/>). 예전 주석은 '한 번에 하나만 부른다'였다 (2026-12-19 리뷰)
     /// </summary>
     internal sealed class OllamaVlmClient : IVlmClient
     {
@@ -299,14 +302,16 @@ namespace DetectView
         private const uint NvidiaVendorId = 0x10DE;
 
         // VLM 을 올릴 GPU — Ollama 의 main_gpu 순번, 보내지 않으면 -1. 요청마다 같은 값을 보낸다(다르면 Ollama 가 모델을 다시 올린다).
-        // 작업 스레드가 읽고 실패하면 -1 로 내린다
+        // 요청마다 보낼 때 한 번 읽어 그 값을 들고 간다(실패를 가를 때 그 요청이 실제로 보낸 값으로 — DropMainGpu). -1 로 내리는 것만 있고 다시 올리지 않는다
         private volatile int _mainGpu;
 
         /// <param name="mainGpu">시험용 — 주면 고르지 않고 이 순번을 보낸다 (Debug 의 vlm-main-gpu-9: 범위 밖 순번으로 되돌아가는 길을 진짜 Ollama 로 본다)</param>
         public OllamaVlmClient(int? mainGpu = null) => _mainGpu = mainGpu ?? PickMainGpu();
 
-        /// <summary>VLM 을 올리라고 Ollama 에 보내는 GPU 순번 (상태바 안내). 보내지 않으면 null — Ollama 가 고른다</summary>
-        public int? MainGpu => _mainGpu >= 0 ? _mainGpu : null;
+        /// <summary>VLM 을 올리라고 Ollama 에 보내는 GPU 순번 (상태바 안내). 보내지 않으면 null — Ollama 가 고른다. 한 번 null 이 되면(순번을 버림) 다시 돌아오지 않는다</summary>
+        public int? MainGpu => Sendable(_mainGpu);
+
+        private static int? Sendable(int mainGpu) => mainGpu >= 0 ? mainGpu : null;
 
         /// <summary>
         /// 앱(DirectML)과 다른 GPU 에 VLM 을 올린다 (2026-12-05 — VlmCheck 결과 16 ②: 같은 RTX 5060 Ti 두 장인 데스크탑에서 Ollama 는 4B 를 비어 있는 GPU 1 이 아니라
@@ -338,12 +343,15 @@ namespace DetectView
         }
 
         // Ollama 가 그 순번의 GPU 를 못 쓰면(보이는 GPU 가 더 적다 — CUDA_VISIBLE_DEVICES 등) 모델을 못 올리고 500('llama-server process has terminated')을 준다
-        // (12-05 실측: main_gpu 5). 그땐 순번을 버리고 한 번 더 부른다 — 이 클라이언트가 사는 동안 다시 보내지 않는다
-        private bool DropMainGpu(HttpResponseMessage res)
+        // (12-05 실측: main_gpu 5). 그땐 순번을 버리고 한 번 더 부른다 — 이 클라이언트가 사는 동안 다시 보내지 않는다.
+        // sent = 이 요청이 실제로 보낸 순번(-1 = 안 보냄). 지금 값이 아니라 그것으로 가른다 — 미리 올리기와 후보 설명이 같은 순번으로 함께 500 을 받으면
+        // 먼저 온 쪽이 버린 뒤라, 지금 값(-1)으로 가르던 예전엔 늦은 쪽이 순번 탓 실패를 진짜 실패로 알렸다('GPU n 에도, Ollama 가 고른 GPU 에도 못 올림' — 순번 없이는 불러 보지도 않고).
+        // 버리기는 아직 그 값일 때만(Interlocked.CompareExchange) — 안내 줄은 한 번, 다시 부르는 건 두 요청 모두 (2026-12-19 리뷰)
+        private bool DropMainGpu(HttpResponseMessage res, int sent)
         {
-            if (res.IsSuccessStatusCode || res.StatusCode == HttpStatusCode.NotFound || _mainGpu < 0) return false;
-            System.Diagnostics.Debug.WriteLine($"VLM: main_gpu {_mainGpu} 로 실패({(int)res.StatusCode}) — 순번 없이 다시 부른다");
-            _mainGpu = -1;
+            if (res.IsSuccessStatusCode || res.StatusCode == HttpStatusCode.NotFound || sent < 0) return false;
+            if (Interlocked.CompareExchange(ref _mainGpu, -1, sent) == sent)
+                System.Diagnostics.Debug.WriteLine($"VLM: main_gpu {sent} 로 실패({(int)res.StatusCode}) — 순번 없이 다시 부른다");
             return true;
         }
 
@@ -363,6 +371,8 @@ namespace DetectView
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return "Ollama 가 응답하지 않음 (3초)"; }
             catch (HttpRequestException) { return $"Ollama 가 꺼져 있음 ({Address}) — Ollama 를 띄운 뒤 다시 켜세요"; }
             catch (JsonException) { return "Ollama 답을 읽지 못함 (/api/tags)"; }
+            // HttpClient 는 요청을 만들지 못하면(잘못된 주소 등) InvalidOperationException 을 던진다 — 다른 실패처럼 사유로 돌려준다(예전엔 받지 않아 켜기가 처리 안 된 예외로 갔다)
+            catch (InvalidOperationException ex) { return $"Ollama 에 요청하지 못함 ({Address}): {ex.Message}"; }
         }
 
         // 실패(다시 부른 것까지)는 VlmException — 예전엔 상태 코드를 보지 않고 조용히 끝나, 순번을 버리고 다시 부른 것마저 실패해도(메모리 부족 500 등)
@@ -371,10 +381,11 @@ namespace DetectView
         {
             try
             {
-                using (var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false))
+                int sent = _mainGpu;   // 이 요청이 보내는 순번 (DropMainGpu)
+                using (var res = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, Sendable(sent)), ct).ConfigureAwait(false))
                 {
                     if (res.IsSuccessStatusCode) return;
-                    if (!DropMainGpu(res)) throw LoadFailed(res);
+                    if (!DropMainGpu(res, sent)) throw LoadFailed(res);
                 }
                 using var again = await PostAsync("/api/generate", VlmPrompt.LoadRequest(Model, KeepAlive, MainGpu), ct).ConfigureAwait(false);
                 if (!again.IsSuccessStatusCode) throw LoadFailed(again);
@@ -393,8 +404,9 @@ namespace DetectView
             string body;
             try
             {
-                var res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive, MainGpu), ct).ConfigureAwait(false);
-                if (DropMainGpu(res))
+                int sent = _mainGpu;   // 이 요청이 보내는 순번 (DropMainGpu)
+                var res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive, Sendable(sent)), ct).ConfigureAwait(false);
+                if (DropMainGpu(res, sent))
                 {
                     res.Dispose();
                     res = await PostAsync("/api/chat", VlmPrompt.ChatRequest(Model, jpeg, KeepAlive, MainGpu), ct).ConfigureAwait(false);

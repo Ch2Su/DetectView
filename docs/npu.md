@@ -21,6 +21,8 @@ GPU(DirectML)와 TensorRT 는 **앱이 고른 어댑터 한 장**에서 돈다(`
 EP 장치는 그 어댑터와 **LUID 가 같은 것**을 고른다(`WindowsMlExecutionProvider.PickFor` — 장치의 하드웨어 메타데이터 `LUID` · `DxgiAdapterNumber` 를 읽는다):
 ① LUID 가 같은 장치 ② LUID 를 못 읽은 장치 가운데 DXGI 순번·PCI ID 가 같은 것 ③ PCI ID 가 같은 첫 장치(예전 동작 — 어느 장인지는 모른다).
 TensorRT 는 고른 장에 장치가 없으면(NVIDIA RTX 가 아닌 장을 골랐을 때) 첫 TensorRT 장치로 간다.
+두 메타데이터는 따로 읽는다(`KeyOf` → `ParseLuid` · `ParseAdapterNumber` — 한쪽 값이 없거나 꼴이 낯설어도 다른 쪽으로 맞춘다). LUID 는 10진수(부호 없는 꼴 · 부호 있는 꼴 —
+HighPart 가 음수면 합친 값이 음수로 적힐 수 있다)와 `0x` 16진수를 받는다(2026-12-19 리뷰 — 데스크탑에선 부호 없는 작은 10진수였다(아래 '확인'의 71503 등). 음수 · 16진수로 주는 런타임은 확인 안 함)
 
 - **까닭**: Windows ML 의 EP 장치 목록은 DXGI 열거 순서가 아니고, 같은 GPU 두 장은 PCI 벤더·장치 ID 도 같다. 'ID 가 같은 첫 장치'(DirectML) · '첫 GPU 장치'(TensorRT)를 쓰던 때,
   데스크탑(RTX 5060 Ti 두 장)에서 목록이 어댑터 1 부터 나온 날 추론이 GPU 1 에서 돌았다(12-18. 12-05 실측 땐 GPU 0 이었다 — 순서는 부팅·드라이버에 따라 달라지는 것으로 보인다).
@@ -66,6 +68,9 @@ TensorRT 는 고른 장에 장치가 없으면(NVIDIA RTX 가 아닌 장을 골�
   `NvTensorRTRTX EP execution context enqueue failed` 로 실패했다(2026-12-18 데스크탑 — 정밀 분석 중 TensorRT 로 바꾸면 `정밀 분석 실패`: 락 없이 6번 중 3번 ·
   해제를 3초 늦추면 8번 모두 · 락 안에서 해제하면 14번 모두 통과. 재생 중이면 한 프레임 검출 실패, HUD 면 `검출 오류` 깜빡임으로 지나갔을 것이다 — 그쪽은 재 보지 않았다).
   대가: 바꾼 직후 추론이 해제 시간(0.5초쯤)만큼 한 번 기다린다. 그래서 UI 스레드에선 이 락을 잡지 않는다(전환 끝의 `_inferenceClosed` 읽기도 락 없이 — 모두 UI 스레드).
+  해제 예외는 그 작업 안에서 받아 Debug 로 남긴다(관찰되지 않는 예외가 되지 않게).
+  새로 만든 세션은 `_yolo` 에 넣거나 `SwapYolo` 로 넘기기 전까지 만든 쪽 책임이다 — 공급자를 만든 뒤 `Yolo` 생성이 던지면 공급자를(`NewYolo`), 세션을 만든 뒤 제목 만들기(`DescribeModel`)가
+  던지면 세션을(`DisposeIfThrows`) 같은 `DisposeYoloAside` 로 놓는다(2026-12-19 리뷰 — 예전엔 아무도 해제하지 않았다). GPU 제목(`GpuTitle`)은 던지지 않고 모델 설명을 뺀 제목으로 대신한다(docs/build-deploy.md '창 제목')
   바꾼 수(`_yoloSwaps`)도 같은 락 안에서 센다 — [정밀 분석]이 분석하는 사이 장치가 바뀌었으면 처음부터 다시 한다(docs/playback.md '멈춘 채 시크 — 한 장 보기 · SAHI 의 시크 대기' 의 끝 — `Test-NpuSwitch` 4b, Debug 결함 주입 `sahi-wait-swap`)
 
 ### 준비 단계 (`PrepareNpuYoloAsync` · `PrepareTrtYoloAsync` — 길이 같다)

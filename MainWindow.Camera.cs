@@ -78,6 +78,7 @@ namespace DetectView
             {
                 if (!ConfirmLeaveUnsaved("카메라를 시작하면", "저장하지 않고 시작")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
+                if (_closing) return;   // 내리는 사이 창을 닫았다 — 새 소스를 세우지 않는다 (MainWindow.xaml.cs OnClosing)
                 OpenCamera(camIndex);
             }
             finally { _switchingMode = false; }

@@ -263,10 +263,11 @@ namespace DetectView
 
             var sw = Stopwatch.StartNew();
             // 입력은 GPU 와 같은 YoloLetterbox(OpenCV 쌍선형 레터박스 — DetectBgra)로 들어간다. 짝 모델의 양자화 보정도 같은 규칙·같은 보간이다 (tools/npu_quantize.py)
-            var npuYolo = await Task.Run(() => new Yolo(YoloOptionsFor(
-                new WindowsMlExecutionProvider(check.NpuModelPath, prep.Device, prep.EpOptions))));
+            var npuYolo = await Task.Run(() => NewYolo(check.NpuModelPath, prep.Device, prep.EpOptions));
             Debug.WriteLine($"NPU 세션 {sw.Elapsed.TotalSeconds:F1}초 (캐시 {(prep.Cached ? "있음" : "없음")}, 키 {prep.CacheKey})");
-            return (npuYolo, $"DetectView — {DescribeModel(npuYolo)} — {prep.Device.HardwareDevice.Vendor} NPU (VitisAI · {check.Quant})");
+            // SwitchToAsync 가 받기 전에 제목 만들기가 던지면 세션을 놓는다 (받은 뒤 버리는 것은 SwitchToAsync 의 finally)
+            string title = DisposeIfThrows(npuYolo, () => $"DetectView — {DescribeModel(npuYolo)} — {prep.Device.HardwareDevice.Vendor} NPU (VitisAI · {check.Quant})");
+            return (npuYolo, title);
         }
 
         /// <summary>GPU 로 되돌린다 (GPU 세션을 다시 만든다, 1초 안팎). 가속 장치 준비 중이면 의향만 바꾼다</summary>
@@ -331,8 +332,14 @@ namespace DetectView
         // 추론 세션을 백그라운드에서 해제한다(UI 는 기다리지 않는다 — 0.5초쯤). **_yoloLock 안에서** 한다: 옛 세션을 해제하는 동안 새 세션으로 추론하면
         // TensorRT 가 'execution context enqueue failed' 로 실패했다 — 정밀 분석 중 TensorRT 로 바꾸면 '정밀 분석 실패'(2026-12-18 데스크탑, Test-NpuSwitch 4b:
         // 락 없이 6번 중 3번 실패 · 해제를 3초 늦추면 8번 모두 실패 · 락 안에서 해제하면 8번 모두 통과). 재생 중이면 한 프레임 검출 실패, HUD 면 '검출 오류' 깜빡임이었다.
-        // 대가: 바꾼 직후 추론(재생 루프 · HUD · 정밀 분석)이 해제 시간만큼 한 번 기다린다. 버리는 세션(준비 취소 · 실패)은 겹침을 재 보지 않았지만 같은 규칙으로 둔다
-        private void DisposeYoloAside(Yolo yolo) => _ = Task.Run(() => { lock (_yoloLock) yolo.Dispose(); });
+        // 대가: 바꾼 직후 추론(재생 루프 · HUD · 정밀 분석)이 해제 시간만큼 한 번 기다린다. 버리는 세션(준비 취소 · 실패)은 겹침을 재 보지 않았지만 같은 규칙으로 둔다.
+        // Yolo 를 만들다 실패해 남은 공급자(NewYolo)도 여기로 온다 — 그래서 IDisposable 을 받는다.
+        // 해제 예외는 받아 Debug 로 남긴다 — Task.Run 안이라 그대로 두면 아무도 관찰하지 않는다
+        private void DisposeYoloAside(IDisposable yolo) => _ = Task.Run(() =>
+        {
+            try { lock (_yoloLock) yolo.Dispose(); }
+            catch (Exception ex) { Debug.WriteLine($"추론 세션 해제 실패: {ex}"); }
+        });
 
         private void SetPrepStage(string text, bool resetClock = true)
         {

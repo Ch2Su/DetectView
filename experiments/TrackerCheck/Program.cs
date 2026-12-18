@@ -845,6 +845,11 @@ int SelfTest()
         // 검은 화면이 계속됨: 5초에 포기하고 전환으로 침 (기준은 버림)
         var dead = Feed(Repeat(i => i < 30 ? Pic(0, 0, 2) : Black(), 240));
         Check(dead.Changes >= 1 && dead.ChangeAt[0] is >= 178 and <= 182, $"검은 화면 8초: 5초 뒤 포기하고 전환 처리 — 프레임 {dead.ChangeAt.FirstOrDefault()}");
+        // 검은 화면이 12초 이어져도 전환은 한 번 — 예전엔 포기한 뒤 다음 검은 프레임이 새 움직임 구간을 열어 5초마다 또 전환으로 쳤다(로그에 '화면 전환' 행이 5초마다 —
+        // 2026-12-19 셋째 리뷰 3c). 흔들리는 화면(위)은 그대로 5초마다다. 검은 화면이 끝나 같은 화면이 돌아오면 안정만 하고 전환은 더하지 않는다(기준은 포기할 때 버렸다)
+        var longDead = Feed(Repeat(i => i < 30 ? Pic(0, 0, 2) : i < 390 ? Black() : Pic(0, 0, 2), 480));
+        Check(longDead.Changes == 1 && longDead.ChangeAt[0] is >= 178 and <= 182 && longDead.Settles == 2,
+              $"검은 화면 12초 뒤 같은 화면: 전환 {longDead.Changes}번(프레임 {string.Join(",", longDead.ChangeAt)}) · 안정 {longDead.Settles}번 (포기 1 + 돌아온 뒤 1)");
 
         // Reset(시크): 앞뒤 화면이 다르지만 Reset 하면 전환이 아니다. 움직이는 중이던 상태도 버린다
         var det = new SceneChangeDetector();

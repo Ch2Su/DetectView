@@ -93,6 +93,7 @@ namespace DetectView
         {
             _replayActive = false;
             if (_mode != SourceMode.File) return;
+            _playSignal.Reset();   // 루프가 내린 뒤 이 알림 전에 재생을 눌렀어도 버튼('재생')과 맞춘다 (OnPlaybackFault 와 같다)
             _isPlaying = false;
             Btn_PlayPause.Content = "재생";
             if (!_isUserDraggingSlider && !SeekPending) UpdateTimeText(atMs);   // 멈췄다 — 0.1초까지

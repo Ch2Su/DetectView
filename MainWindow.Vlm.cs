@@ -126,7 +126,9 @@ namespace DetectView
             catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
             catch (Exception ex) { failed = ex.Message; Debug.WriteLine($"VLM 모델 올리기 실패: {ex.Message}"); }
             if (!_vlmOn || token.IsCancellationRequested) return;
-            bool dropped = announced is not null && VlmClient is OllamaVlmClient { MainGpu: null };   // 켤 때 알린 순번을 버렸다(OllamaVlmClient.DropMainGpu)
+            // 켤 때 알린 순번을 버렸다(OllamaVlmClient.DropMainGpu). 클라이언트 상태로 본다 — 이 올리기든 겹친 첫 후보 설명이든 순번 탓 실패를 받은 쪽이 버리고,
+            // 둘 다 받았으면 둘 다 순번 없이 다시 부른다(각자 보낸 값으로 가른다 — 2026-12-19). 버린 뒤엔 다시 보내지 않으니 null 이면 Ollama 가 고른 GPU 다
+            bool dropped = announced is not null && VlmClient is OllamaVlmClient { MainGpu: null };
             // 못 올렸으면 그대로 알린다 — 예전엔 실패를 삼킨 뒤 순번만 보고 'Ollama 가 고른 GPU 에 올렸습니다'라고 했다(2026-12-12 리뷰). 후보마다 다시 부르니 켠 채 둔다
             if (failed != null)
                 Txt_Status.Text = $"VLM 설명 켜짐 — 모델을 미리 올리지 못했습니다{(dropped ? $" (GPU {announced} 에도, Ollama 가 고른 GPU 에도)" : "")}: {failed} — 후보가 나오면 다시 부릅니다";

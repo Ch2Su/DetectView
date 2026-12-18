@@ -19,6 +19,8 @@
 #       hud-capture-lost → 캡처를 새로 만들어 DXGI 로 이어 감(진단 값 '캡처 재연결' 1), 일시정지·재개로 화면을 바꾸면 다시 만든 캡처가
 #                          새 화면을 줌(F 증가 — 상태·FPS 칸만으로는 화면을 한 장도 못 받는 캡처도 '대기'로 통과한다) (이슈 #1)
 #       hud-detect-fail  → FPS 칸에 '검출 오류 …'(툴팁에 사유) → 풀리면 FPS/대기로 돌아옴 (이슈 #1)
+#       dxgi-redup-fail  → 2초 뒤 복제를 버리고(접근 상실처럼) 이어지는 다시 복제의 스테이징 만들기가 한 번 실패 → 캡처를 새로 만들지 않고(재연결 0) 다시 복제해 화면을 받음
+#                          (2026-12-19 셋째 리뷰 High 2 — 예전엔 만든 복제가 새고, 해제한 스테이징이 남아 다음 다시 복제가 그것을 다시 썼다)
 #       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
 #   - 결함은 Start-DetectView -Faults 로 건다(Common.ps1 — 환경 변수 DETECTVIEW_TEST_FAULTS 를 띄우는 순간만 바꾸고 되돌리며, 결함 없는 실행은 지운 채 띄운다.
 #     앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이 결함 없는 실행에 섞이면 안 된다)
@@ -30,7 +32,7 @@
 #     첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 #   - 항목 수 (PASS/FAIL 줄): 결함 없는 실행 DXGI 25 · GDI(그래픽 설정 안내) 24 · GDI(그 밖) 22, 일시정지 전 박스가 있으면 각각 +6
 #     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다 — 생성 실패 4 · 복제 상실 6(첫 캡처가 GDI 면 1) ·
-#     검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 43
+#     다시 복제 실패 1(첫 캡처가 GDI 면 0) · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 44
 #
 #   pwsh tests\ui\Test-ScreenHud.ps1
 #   pwsh tests\ui\Test-ScreenHud.ps1 -ExeDir publish
@@ -357,6 +359,35 @@ else {
         }
     }
     catch { Check '결함: 복제 상실 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp }
+
+    # (2b) 다시 복제하다 스테이징 텍스처 만들기가 실패 → 같은 캡처로 다시 복제해 이어 감
+    $fp = $null
+    try {
+        $fp = Start-WithFault 'dxgi-redup-fail'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fplay = ById $froot 'Btn_PlayPause'
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 다시 복제 실패 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 다시 복제 실패' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            Start-Sleep -Milliseconds 3500   # 처음 불린 지 2초에 복제를 버린다 → 다시 복제가 실패 → 0.25초 뒤 다시
+            $f0 = Get-HudDiag $fcount
+            Invoke-PauseResume $fplay   # 메인 창의 버튼 글자를 바꿔 새 화면을 만든다 — 다시 복제한 캡처가 그것을 스테이징으로 복사한다
+            $got = WaitFor { ($d = Get-HudDiag $fcount) -and $f0 -and $d.Frames -gt $f0.Frames } 3000
+            $d = Get-HudDiag $fcount
+            Check '결함: 다시 복제 실패 → 같은 캡처로 다시 복제해 화면을 줌 (캡처 새로 만들기 없음)' `
+                ($got -and -not $fp.HasExited -and (NameOf $fstatus) -like '*캡처 DXGI*' -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $ffps) -match 'FPS|대기') `
+                "상태='$(NameOf $fstatus)' 전='$($f0.Text)' 후='$($fcount.Current.HelpText)' FPS='$(NameOf $ffps)'"
+        }
+    }
+    catch { Check '결함: 다시 복제 실패 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp }
 
     # (3) 검출 예외가 이어짐 → FPS 칸에 사유 → 풀리면 FPS/대기로 (이슈 #1 — 예전엔 Debug 출력뿐이라 박스·FPS 가 마지막 값에 멈췄다)

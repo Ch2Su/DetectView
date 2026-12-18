@@ -12,7 +12,7 @@ namespace DetectView
     {
         // 아래 둘은 추적기를 거친 화면 표시용이다 (Tracker.UpdateTagged). 위치 인자가 아니라 init 속성인 이유: 검출기·SAHI·실험 도구가
         // 6개 인자로 만들고 풀어 쓰는 코드를 그대로 두려고. 추적하지 않은 검출(SAHI 결과 등)은 0 / false 로 남아 라벨에 안 나온다.
-        // 같은 필드가 박스와 함께 흘러가므로(HUD 의 _latestDets 처럼 한 참조로 넘기는 값) 번호와 박스가 어긋나는 일이 없다
+        // 같은 필드가 박스와 함께 흘러가므로(HUD 의 _hudLatest 처럼 한 참조로 넘기는 값) 번호와 박스가 어긋나는 일이 없다
 
         /// <summary>추적 번호 (1부터, 0 = 추적하지 않음)</summary>
         public int TrackId { get; init; }

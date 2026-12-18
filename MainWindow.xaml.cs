@@ -26,6 +26,7 @@ namespace DetectView
     ///   MainWindow.Scene.cs     화면 전환 · 뷰 배지
     ///   MainWindow.Events.cs    구역 이벤트·유고 후보 로그 패널 · CSV 저장
     ///   MainWindow.Replay.cs    유고 후보 장면 다시 보기
+    ///   MainWindow.Review.cs    유고 후보 검수 — 칩 · 판정 줄 · 놓친 사고 표시 (기록은 ReviewLabels.cs)
     ///   MainWindow.Vlm.cs       유고 후보 행의 VLM 설명 (로컬 Ollama — 질문·호출은 VlmAnnotator.cs, 그림은 VlmCrop.cs)
     /// </summary>
     public partial class MainWindow : Window
@@ -207,6 +208,7 @@ namespace DetectView
             {
                 if (!ConfirmLeaveUnsaved("정지하면", "저장하지 않고 정지")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다
                 await TearDownSourceAsync();
+                if (_closing) return;   // 내리는 사이 창을 닫았다 — 정리는 OnClosed 가 한다
                 ResetToIdle("정지됨");
             }
             finally { _switchingMode = false; }
@@ -398,12 +400,19 @@ namespace DetectView
             base.OnClosing(e);
             // 구역 · 검수 저장이 실패한 채면 한 번 더 써 보고, 그래도 안 되면 묻는다 — [취소]면 닫지 않는다 (종료 방식도 그대로 둔다)
             if (!e.Cancel && !ConfirmLeaveUnsaved("창을 닫으면", "저장하지 않고 닫기")) e.Cancel = true;
-            if (!e.Cancel && Application.Current is { } app) app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            if (e.Cancel) return;
+            _closing = true;   // 앞 소스를 내리는(await) 중이던 전환 버튼이 깨어나 닫히는 창에 새 소스를 세우지 않게 (각 버튼 처리)
+            if (Application.Current is { } app) app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
         }
+
+        // 창을 닫기로 정했다 (UI 스레드만). 소스 전환 버튼은 앞 소스를 내린 뒤(await) 이것을 보고 그만둔다 — 예전엔 내리기를 기다리던 버튼이 창 정리(OnClosed)와 같이 깨어나
+        // 닫히는 창에 오버레이·HUD 루프를 세웠고, 그 루프는 OnClosed 가 멈추지 못했다(정리가 기다린 것은 옛 루프 — 2026-12-19 셋째 리뷰 High 1)
+        private bool _closing;
 
         protected override async void OnClosed(EventArgs e)
         {
             int exitCode = 0;
+            _loadGeneration++;   // 아직 도는 길이 분석 · 정밀 분석 등이 닫힌 창에 결과를 쓰지 않게 (소스를 바꿀 때와 같다)
             try
             {
                 FlushReview();   // 검수 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 — OnClosing 이 묻고 왔으니 보통은 할 일이 없다 (묻지 않고 닫히는 길의 마지막 시도)

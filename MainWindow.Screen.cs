@@ -18,11 +18,11 @@ namespace DetectView
         // HUD 대상 모니터 (UI 스레드 전용). 캡처 루프는 시작할 때 사본을 받아 쓰고, 배치가 바뀌면(회전·해상도·배치 변경) 새 값을 UI 로 보낸다
         private MonitorInfo _hudMonitor;
 
-        // HUD 최신 결과 (캡처 루프가 쓰고 UI 스레드가 읽음).
-        // 루프가 UI 렌더링을 기다리지 않도록 "최신 값 우선" 방식으로 전달한다.
-        private volatile List<Det>? _latestDets;
-        private int _latestCapW, _latestCapH;
-        private double _latestFps;
+        // HUD 최신 결과 (캡처 루프가 쓰고 UI 스레드가 읽음). 루프가 UI 렌더링을 기다리지 않도록 "최신 값 우선" 방식으로 전달한다.
+        // 박스와 그 캡처 크기 · FPS 를 불변 기록 하나로 묶어 volatile 참조 한 번으로 넘긴다 — UI 는 늘 한 프레임의 값들을 함께 본다.
+        // 예전엔 크기·FPS 를 따로 쓰고 박스(volatile)를 마지막에 쓰는 순서에 기댔다(순서가 틀어지면 UI 가 새 박스를 옛 캡처 크기로 스케일할 수 있었다 — 2026-12-19 리뷰)
+        private sealed record HudResult(List<Det> Dets, int CapW, int CapH, double Fps);
+        private volatile HudResult? _hudLatest;
         private int _uiUpdatePending;
         // 1이면 다음 캡처에서 새 화면을 기다리지 않고 마지막 화면으로 다시 검출한다 (재개 — 정지 화면이면 새 프레임이 안 와서 박스가 안 돌아옴)
         private int _hudForceRefresh;
@@ -112,6 +112,7 @@ namespace DetectView
             {
                 if (!ConfirmLeaveUnsaved("화면 HUD 를 시작하면", "저장하지 않고 시작")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
+                if (_closing) return;   // 내리는 사이 창을 닫았다 — 오버레이·HUD 루프를 세우지 않는다 (MainWindow.xaml.cs OnClosing)
                 _hudMonitor = monitor;   // 옛 HUD 루프가 다 내려간 뒤에 바꾼다
                 var (started, loop, token) = StartHud();
 
@@ -140,7 +141,11 @@ namespace DetectView
             _mode = SourceMode.Screen;
             _durationMs = 0;
             _smoothedFps = 0;
-            _latestDets = null;
+            _hudLatest = null;
+            // 디스패치가 걸려 있다는 깃발도 0 부터 — 앞 HUD 가 콜백이 돌기 전에 내려가면 1 이 남아, 새 루프가 '이미 걸려 있다'고 보고 첫 결과를 디스패치하지 않는다
+            // (남은 옛 콜백은 옛 토큰이라 그리지 않고 돌아간다 — 정지 화면이면 새 HUD 의 박스가 화면이 바뀔 때까지 안 나왔다. 2026-12-19 리뷰). 옛 루프는 이미 내려갔다
+            Volatile.Write(ref _uiUpdatePending, 0);
+            Volatile.Write(ref _hudDiagPending, 0);
             _hudProblem = null;
             Txt_InferenceFps.ToolTip = null;
             _hudResumeRedetects = 0;   // 진단 값은 HUD 를 시작할 때마다 0 부터 (옛 루프는 이미 내려갔다)
@@ -205,7 +210,9 @@ namespace DetectView
                 _hudIgnoreRegion = null;
                 return;
             }
-            // PointToScreen 은 물리 픽셀을 돌려준다
+            // PointToScreen 은 화면 픽셀을 돌려준다. 단 이 앱은 매니페스트가 없어 WPF 가 System DPI aware 로 돈다 — 모니터 배율이 시스템 배율과 다르면
+            // Windows 가 좌표를 그 배율로 바꿔(DPI 가상화) 물리 픽셀이 아니다. 그래서 '물리 픽셀'은 그 모니터 배율이 시스템 배율과 같을 때만 맞다
+            // (이 파일 · 모니터 목록 · 오버레이 배치의 '물리 픽셀' 서술도 같은 단서가 붙는다. 배율이 다른 모니터를 어떻게 다룰지는 정하지 않았다 — docs/screen-hud.md '오버레이')
             var tl = StatusBarPanel.PointToScreen(new System.Windows.Point(0, 0));
             var br = StatusBarPanel.PointToScreen(new System.Windows.Point(StatusBarPanel.ActualWidth, StatusBarPanel.ActualHeight));
             _hudIgnoreRegion = new PixelRect(
@@ -233,15 +240,16 @@ namespace DetectView
             // FPS 칸에 문제(캡처 끊김·검출 오류)를 띄운 동안엔 밀려 온 옛 결과로 박스·FPS 를 되살리지 않는다.
             // 루프는 문제를 걷는 알림을 다음 결과보다 먼저 보낸다 (같은 스레드에서 Normal 이 Render 보다 먼저 처리됨)
             if (_hudProblem != null) return;
-            var dets = _latestDets;
-            if (dets == null) return;
+            var latest = _hudLatest;   // 한 번만 읽는다 — 박스·크기·FPS 가 같은 프레임의 것 (HudResult)
+            if (latest == null) return;
+            var dets = latest.Dets;
 
-            if (_overlay != null && _latestCapW > 0 && _latestCapH > 0)
+            if (_overlay != null && latest.CapW > 0 && latest.CapH > 0)
             {
                 // 캡처(물리 픽셀) → 오버레이(DIP) 변환. DPI 배율도 이걸로 흡수됨
                 double ow = _overlay.ActualWidth, oh = _overlay.ActualHeight;
                 if (ow > 0 && oh > 0)
-                    _overlay.UpdateBoxes(dets, ow / _latestCapW, oh / _latestCapH);
+                    _overlay.UpdateBoxes(dets, ow / latest.CapW, oh / latest.CapH);
             }
 
             // 상태바는 초당 4회까지만 갱신한다. 메인 창이 HUD 대상 모니터에 있으면 글자가 바뀔 때마다
@@ -249,8 +257,8 @@ namespace DetectView
             if (Stopwatch.GetElapsedTime(_lastHudStatusTicks).TotalMilliseconds < 250) return;
             _lastHudStatusTicks = Stopwatch.GetTimestamp();
 
-            Txt_Resolution.Text = $"{_latestCapW}×{_latestCapH}";
-            Txt_InferenceFps.Text = $"{_latestFps:F1} FPS";
+            Txt_Resolution.Text = $"{latest.CapW}×{latest.CapH}";
+            Txt_InferenceFps.Text = $"{latest.Fps:F1} FPS";
             Txt_DetectionCount.Text = $"검출 {dets.Count}";
         }
 
@@ -519,7 +527,7 @@ namespace DetectView
                                     if (ct.IsCancellationRequested || !_isPlaying || _hudProblem != null) return;
                                     Txt_InferenceFps.Text = "대기 (화면 변화 없음)";
                                     // 상태바는 4Hz 로 제한되므로 마지막 검출 수가 늦게 반영됐을 수 있어 여기서 맞춘다
-                                    if (_latestDets is { } last) Txt_DetectionCount.Text = $"검출 {last.Count}";
+                                    if (_hudLatest is { } last) Txt_DetectionCount.Text = $"검출 {last.Dets.Count}";
                                 });
                             }
                             continue;
@@ -603,12 +611,8 @@ namespace DetectView
 
                     // 최신 결과만 남기고, UI 렌더링을 기다리지 않는다.
                     // (await 하면 UI 시간이 캡처 주기에 더해져 박스가 눈에 띄게 밀린다)
-                    // volatile 인 _latestDets 는 반드시 마지막에 쓴다: volatile 쓰기는 "앞의 쓰기"만 먼저 보이게
-                    // 보장하므로, 순서가 반대면 UI 가 새 박스를 옛 캡처 크기로 스케일할 수 있다
-                    _latestCapW = capW;
-                    _latestCapH = capH;
-                    _latestFps = _smoothedFps;
-                    _latestDets = dets;
+                    // 박스·캡처 크기·FPS 를 불변 기록 하나로 만들어 참조 한 번으로 바꾼다 — 쓰는 순서에 기대지 않는다 (HudResult)
+                    _hudLatest = new HudResult(dets, capW, capH, _smoothedFps);
 
                     if (Interlocked.Exchange(ref _uiUpdatePending, 1) == 0)
                     {
@@ -727,6 +731,10 @@ namespace DetectView
                     capturer?.Dispose();
                     capturer = null;
                     waitingDxgi = false;
+                    // 다시 만들기의 셈도 비운다 — 돌아온 모니터는 새로 연다. 예전엔 남겨 둬, 빠지기 전에 시작된 DXGI 유예(dxgiGraceSince)가 이미 지난 것으로 보여
+                    // 돌아오자마자 잠깐의 실패에도 GDI 로 떨어지고 생성 실패 수(createFailures)로 다시 시도 간격이 길게 잡혔다 (2026-12-19 리뷰)
+                    createFailures = 0;
+                    dxgiGraceSince = 0;
                     outageWhy ??= "모니터 연결 끊김";
                     downText = HudMonitorGoneText;
                     downClears = true;   // 모니터가 빠지면 Windows 가 오버레이를 다른 모니터로 옮겨 놓는다 — 옛 박스가 엉뚱한 화면에 남지 않게

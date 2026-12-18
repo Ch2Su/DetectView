@@ -233,7 +233,7 @@ namespace DetectView
                     // grab 을 안 했으면 frame 은 이미 Read 가 디코딩한 그 프레임이다 (다시 변환할 필요 없음).
                     // 멈췄으면(superseded) 디코딩하지 않는다 — 예전엔 중간 프레임을 디코딩해 보이고 검출까지 한 뒤에야 새 시크로 갔다(2026-12-12 리뷰).
                     // 위치(_lastPosMs)는 따라간 곳 그대로 둔다 — 다음 시크가 앞으로 갈지 다시 열지를 그것으로 정한다
-                    if (grabbed && !superseded && !_capture.Retrieve(frame))
+                    if (grabbed && !superseded && (!_capture.Retrieve(frame) || frame.Empty()))   // 참을 돌려주고도 빈 프레임일 수 있다 — 빈 것은 못 푼 것과 같다
                     {
                         // grab 한 프레임을 못 풀었다 — 그대로 두면 앞서 Read 가 푼 키프레임을 목표 시각으로 보인다. 다음 프레임을 한 번 더 읽고
                         // (위의 '한 번 더 시도'와 같다) 그것도 안 되면 끝으로 본다. 처음부터 끝으로 보지 않는 건 디코드가 한 번 삐끗한 곳을 '재생 완료'로 멈추지 않으려고

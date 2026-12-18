@@ -240,6 +240,9 @@ namespace DetectView
             if (dets.Count == 0) return;
 
             double ppd = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+#if DEBUG
+            if (TestFaults.BoxTinyHiDpi()) ppd = 4.5;   // 시험용: 배율 450% 처럼 (DETECTVIEW_TEST_FAULTS=box-tiny-hidpi — 상자는 아래 BoxEdges 가 가장 작게)
+#endif
             var theme = Theme.Get(ppd);
             double sx = _sx, sy = _sy, ox = 0, oy = 0;
             if (_fitW > 0)
@@ -263,9 +266,10 @@ namespace DetectView
                 bool faded = opacity < 1;
                 if (faded) dc.PushOpacity(opacity);
 
-                // 꺾쇠를 잇는 옅은 테두리 (상자 바깥 줄 픽셀)
+                // 꺾쇠를 잇는 옅은 테두리 (상자 바깥 줄 픽셀). 폭·높이는 0 아래로 내리지 않는다 — 배율이 높으면(350% 이상) 테두리(배율을 반올림한 장치 픽셀)가
+                // 가장 작은 상자(4 장치 픽셀 — BoxEdges)보다 두꺼워 음수가 되고, Rect 가 예외를 내 앱이 꺼졌다(2026-12-19 셋째 리뷰 High 3 — Test-FileDetectFault 11)
                 double f = theme.FrameThickness;
-                dc.DrawRectangle(null, paint.Frame, new Rect(x0 + f / 2, y0 + f / 2, x1 - x0 - f, y1 - y0 - f));
+                dc.DrawRectangle(null, paint.Frame, new Rect(x0 + f / 2, y0 + f / 2, Math.Max(0, x1 - x0 - f), Math.Max(0, y1 - y0 - f)));
 
                 // 모서리 꺾쇠 — 어두운 둘레를 먼저 깔아 밝은 배경(흰 차·하늘)에서도 보이게.
                 // 작은 물체는 꺾쇠도 라벨과 같은 배율로 줄인다(굵기와 팔 길이의 하한) — 예전엔 굵기 2px(둘레까지 4px)·팔 최소 5 DIP 가 늘 같아서
@@ -356,6 +360,9 @@ namespace DetectView
             double x0 = Snap(ox + d.X * sx, ppd), y0 = Snap(oy + d.Y * sy, ppd);
             double x1 = Math.Max(x0 + 4 / ppd, Snap(ox + (d.X + d.W) * sx, ppd));
             double y1 = Math.Max(y0 + 4 / ppd, Snap(oy + (d.Y + d.H) * sy, ppd));
+#if DEBUG
+            if (TestFaults.BoxTinyHiDpi()) return (x0, y0, x0 + 4 / ppd, y0 + 4 / ppd);   // 시험용: 화면에서 4 장치 픽셀보다 작은 물체 (box-tiny-hidpi)
+#endif
             return (x0, y0, x1, y1);
         }
 

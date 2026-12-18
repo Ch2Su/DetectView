@@ -114,11 +114,12 @@ namespace DetectView
 
             var sw = Stopwatch.StartNew();
             // 입력은 GPU 와 같은 YoloLetterbox(DetectBgra) — FP16 짝도 입출력은 FP32 라(keep_io_types) YoloDotNet 이 그대로 넣고 읽는다
-            var trtYolo = await Task.Run(() => new Yolo(YoloOptionsFor(
-                new WindowsMlExecutionProvider(check.ModelPath, prep.Device, prep.EpOptions))));
+            var trtYolo = await Task.Run(() => NewYolo(check.ModelPath, prep.Device, prep.EpOptions));
             Debug.WriteLine($"TensorRT 세션 {sw.Elapsed.TotalSeconds:F1}초 (캐시 {(prep.Cached ? "있음" : "없음")}, 키 {prep.CacheKey})");
+            // SwitchToAsync 가 받기 전에 제목 만들기가 던지면 세션을 놓는다 (NPU 와 같다 — PrepareNpuYoloAsync)
+            string title = DisposeIfThrows(trtYolo, () => $"DetectView — {DescribeModel(trtYolo)} — {prep.GpuName} (TensorRT · FP16)");
             _trtGpuName = prep.GpuName;   // 콤보 툴팁의 '지금:' 줄 — 예전엔 DirectML 의 GPU 이름을 썼다(GPU 가 둘이면 다른 장일 수 있다)
-            return (trtYolo, $"DetectView — {DescribeModel(trtYolo)} — {prep.GpuName} (TensorRT · FP16)");
+            return (trtYolo, title);
         }
 
         /// <summary>② 의 결과 — TensorRT 장치·EP 옵션(엔진 커널 캐시)·키·캐시 유무·키 경고·그 GPU 의 이름 (평범한 값만 — NpuPrep 과 같게)</summary>

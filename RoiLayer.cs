@@ -66,7 +66,7 @@ namespace DetectView
     /// 같은 칸의 Image·BoxLayer 와 같은 자리에 겹친다. 구역은 프레임 0~1 좌표라 창 크기·해상도와 무관하다.
     /// 편집은 파일을 멈춘 채일 때만 (<see cref="Editable"/> — 재생 중엔 보이기만 하고 마우스를 통과시킨다):
     /// 새 구역 = 점 클릭(첫 점·Enter 로 닫기, 오른쪽 클릭으로 마지막 점 되돌리기, Esc 취소), 점 끌기로 옮기기,
-    /// 선택한 구역의 변 가운데 ○ 끌기로 점 넣기, 점 선택 뒤 Delete 로 점 지우기(3개까지). 바뀌면 <see cref="ZonesChanged"/> — 저장은 MainWindow.Roi.cs.
+    /// 선택한 구역의 변 가운데 ○ 끌기로 점 넣기, 점 선택 뒤 Delete 로 점 지우기(3개까지 — 끄는 중에 누르면 끌기를 끝내고 그 점을 지운다). 바뀌면 <see cref="ZonesChanged"/> — 저장은 MainWindow.Roi.cs.
     /// 한 번 그린 뒤 다시 그리지 않는 정적 그림이라 BoxLayer 처럼 새 화면 고리를 만들 일이 없다 (HUD 에는 아직 연결하지 않았다)
     /// </summary>
     internal sealed class RoiLayer : FrameworkElement
@@ -268,12 +268,19 @@ namespace DetectView
             ZonesChanged?.Invoke();
         }
 
-        /// <summary>고른 점을 지운다 (구역엔 점이 3개 이상 남아야 한다). 지웠으면 true</summary>
+        /// <summary>
+        /// 고른 점을 지운다 (구역엔 점이 3개 이상 남아야 한다). 지웠으면 true.
+        /// 그 점을 끄는 중이면 끌기를 먼저 끝낸다(옮긴 자리까지 저장 — EndDrag). 예전엔 끄는 번호(_dragVertex)를 그대로 둬, 점을 지운 뒤 번호가 당겨진
+        /// 이웃 점이 마우스를 따라 끌려가 그 자리로 저장됐다 (2026-12-19 리뷰 — Test-Roi 3b)
+        /// </summary>
         public bool DeleteSelectedVertex()
         {
             var z = SelectedZone;
             if (z == null || _selVertex < 0 || _selVertex >= z.Points.Count || z.Points.Count <= RoiSet.MinPoints || !_editable) return false;
-            z.Points.RemoveAt(_selVertex);
+            int vertex = _selVertex;
+            EndDrag();   // 끄는 중이 아니면 아무 일도 없다. 저장(ZonesChanged)이 고른 구역·점을 바꿨으면 지우지 않는다
+            if (!ReferenceEquals(SelectedZone, z) || _selVertex != vertex || vertex >= z.Points.Count || z.Points.Count <= RoiSet.MinPoints || !_editable) return false;
+            z.Points.RemoveAt(vertex);
             _selVertex = -1;
             InvalidateVisual();
             ZonesChanged?.Invoke();

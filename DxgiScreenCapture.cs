@@ -140,37 +140,50 @@ namespace DetectView
             _duplication = null;
 
             var dup = _output.DuplicateOutput(_device);
-            var desc = dup.Description;
-            // 회전된 디스플레이는 이미지가 회전 전 방향으로 오므로 지원하지 않음 (GDI 로 대체)
-            if (desc.Rotation is not (ModeRotation.Identity or ModeRotation.Unspecified))
+            // 복제를 _duplication 에 넘기기 전에 실패하면(회전 · 스테이징 만들기) 여기서 놓는다 — SharpGen 은 종료자에서 COM 객체를 놓지 않아, 예전엔 스테이징 만들기가
+            // 실패하면 그 복제가 앱을 끌 때까지 남았다(같은 출력을 다시 복제하지 못할 수 있다 — 2026-12-19 셋째 리뷰 High 2, Test-ScreenHud 결함 dxgi-redup-fail)
+            try
+            {
+                var desc = dup.Description;
+                // 회전된 디스플레이는 이미지가 회전 전 방향으로 오므로 지원하지 않음 (GDI 로 대체)
+                if (desc.Rotation is not (ModeRotation.Identity or ModeRotation.Unspecified))
+                    throw new DisplayRotatedException(desc.Rotation);
+
+                int w = (int)desc.ModeDescription.Width, h = (int)desc.ModeDescription.Height;
+                bool failStaging = false;
+#if DEBUG
+                failStaging = TestFaults.DxgiStagingFail(this);   // 시험용: 크기가 바뀐 것처럼 새로 만들다 실패 (dxgi-redup-fail)
+#endif
+                if (_staging == null || w != Width || h != Height || failStaging)
+                {
+                    Unmap();
+                    _staging?.Dispose();
+                    _staging = null;   // 아래 만들기가 실패하면 다음 다시 복제가 새로 만든다 — 예전엔 해제한 것이 남아 크기가 그대로인 다음 다시 복제가 그것을 다시 썼다
+                    var td = new Texture2DDescription
+                    {
+                        Width = (uint)w,
+                        Height = (uint)h,
+                        MipLevels = 1,
+                        ArraySize = 1,
+                        Format = Format.B8G8R8A8_UNorm,   // DuplicateOutput 결과는 항상 BGRA8
+                        SampleDescription = new SampleDescription(1, 0),
+                        Usage = ResourceUsage.Staging,
+                        CPUAccessFlags = CpuAccessFlags.Read,
+                        BindFlags = BindFlags.None,
+                        MiscFlags = ResourceOptionFlags.None,
+                    };
+                    if (failStaging) throw new InvalidOperationException($"시험용 결함: 스테이징 텍스처 만들기 실패 ({TestFaults.EnvVar}=dxgi-redup-fail)");
+                    _staging = _device.CreateTexture2D(in td);
+                    Width = w;
+                    Height = h;
+                }
+                _duplication = dup;
+            }
+            catch
             {
                 dup.Dispose();
-                throw new DisplayRotatedException(desc.Rotation);
+                throw;
             }
-
-            int w = (int)desc.ModeDescription.Width, h = (int)desc.ModeDescription.Height;
-            if (_staging == null || w != Width || h != Height)
-            {
-                Unmap();
-                _staging?.Dispose();
-                var td = new Texture2DDescription
-                {
-                    Width = (uint)w,
-                    Height = (uint)h,
-                    MipLevels = 1,
-                    ArraySize = 1,
-                    Format = Format.B8G8R8A8_UNorm,   // DuplicateOutput 결과는 항상 BGRA8
-                    SampleDescription = new SampleDescription(1, 0),
-                    Usage = ResourceUsage.Staging,
-                    CPUAccessFlags = CpuAccessFlags.Read,
-                    BindFlags = BindFlags.None,
-                    MiscFlags = ResourceOptionFlags.None,
-                };
-                _staging = _device.CreateTexture2D(in td);
-                Width = w;
-                Height = h;
-            }
-            _duplication = dup;
         }
 
         public Mat? TryCapture(int timeoutMs, bool forceLatest = false)
@@ -178,6 +191,10 @@ namespace DetectView
             ObjectDisposedException.ThrowIf(_disposed, this);
             Redelivered = false;
             TestFaults.DxgiTryCapture(this);   // 시험용 복제 상실 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=hud-capture-lost 일 때만)
+#if DEBUG
+            // 시험용: 접근 상실처럼 복제를 버린다 — 이어지는 다시 복제의 스테이징 만들기가 한 번 실패한다 (DETECTVIEW_TEST_FAULTS=dxgi-redup-fail)
+            if (_duplication != null && TestFaults.DxgiDropDuplication(this)) { _duplication.Dispose(); _duplication = null; _lastRecreateTicks = 0; }
+#endif
 
             // 강제(재개·검출 재시도)면 새 화면을 기다리지 않고 마지막 화면을 곧바로 다시 준다. 예전엔 먼저 timeoutMs 동안 새 화면을 기다려,
             // 재개 버튼 글자처럼 그사이 바뀐 화면이 오면 그걸 돌려줘서 강제 경로가 깨져도 드러나지 않았다 (이슈 #11).

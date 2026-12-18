@@ -7,6 +7,7 @@
 #   1) 재생 중엔 편집이 막힌다 (추가·목록·지우기 꺼짐, 사유는 툴팁) — 구역 파일 이름은 보인다
 #   2) 일시정지 → 추가 → 점 4개 → 첫 점을 눌러 닫기: 목록 'Z1 차로'·개수·파일(점 4개)
 #   3) 점 끌기 / 변 가운데 ○ 끌기(점이 5개) / Delete(점이 4개로) — 매번 파일의 좌표로 확인
+#   3b) 점을 누른 채(끄는 중) Delete → 움직이고 놓기: 그 점만 지워지고 이웃 점은 제자리 (2026-12-19 — 예전엔 번호가 당겨진 이웃 점이 끌려가 저장됐다)
 #   4) 유형 바꾸기 → 파일·목록 이름이 바뀜
 #   5) 그리다가 Esc · 재생하면 그리던 것을 버림
 #   6) 구역 지우기 → 목록·파일이 비고 파일이 지워짐
@@ -175,6 +176,20 @@ try {
     Press-Key $VK_DELETE   # 고른 점이 없으니 아무 일도 없어야 한다 (구역을 지우지 않는다)
     Start-Sleep -Milliseconds 300
     Check '점을 안 고르고 Delete: 구역·점이 그대로' ((Get-ZoneNames $list) -contains 'Z1 차로' -and @((Read-RoiFile).zones[0].points).Count -eq 4) "목록=[$((Get-ZoneNames $list) -join ', ')]"
+
+    # 3b) 점을 끄는 중에 Delete (2026-12-19 리뷰): 지금 점은 (0.25,0.85) (0.60,0.80) (0.55,0.40) (0.35,0.40). 셋째 점을 누른 채 Delete → 움직이고 놓는다.
+    #     끌기를 끝내고 그 점을 지워야 한다 — 고치기 전엔 점을 지운 뒤에도 끄는 번호(2)가 남아, 번호가 당겨진 넷째 점 (0.35,0.40) 이 마우스를 따라 끌려가 저장됐다
+    $hold = To-Screen $map 0.55 0.40; $to = To-Screen $map 0.70 0.25
+    Move-Mouse $hold[0] $hold[1]
+    $In::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120   # 누른 채 (Drag-Mouse 의 앞 절반)
+    Press-Key $VK_DELETE
+    for ($i = 1; $i -le 8; $i++) { Move-Mouse ($hold[0] + ($to[0] - $hold[0]) * $i / 8) ($hold[1] + ($to[1] - $hold[1]) * $i / 8) }
+    $In::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 600   # 놓은 뒤의 저장까지 기다린다 — 고치기 전엔 놓을 때의 저장이 끌려간 이웃 점을 썼다 (Delete 때의 저장은 아직 맞다)
+    $null = WaitFor { $j = Read-RoiFile; $null -ne $j -and @($j.zones[0].points).Count -eq 3 } 3000
+    $pts = @((Read-RoiFile).zones[0].points)
+    $okPts = $pts.Count -eq 3 -and (Near $pts[0] 0.25 0.85) -and (Near $pts[1] 0.60 0.80) -and (Near $pts[2] 0.35 0.40)
+    Check '점을 끄는 중 Delete: 그 점만 지워지고(3개) 이웃 점은 끌려가지 않음 — 나머지 셋이 제자리' $okPts "점=[$(($pts | ForEach-Object { $_ -join ',' }) -join ' / ')]"
 
     # 4) 유형 바꾸기
     $ok = Select-ComboItem $kind '갓길'

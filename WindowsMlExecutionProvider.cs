@@ -91,29 +91,51 @@ namespace DetectView
         /// <summary>EP 장치 하나에서 '어느 장인가'를 가리는 데 쓰는 값. LUID · DXGI 순번은 못 읽으면 null</summary>
         internal readonly record struct DeviceKey(uint VendorId, uint DeviceId, long? Luid, int? AdapterNumber);
 
-        /// <summary>EP 장치의 하드웨어 메타데이터에서 LUID(10진수 글자 — 16진수로 와도 읽는다) · DXGI 순번을 읽는다. 메타데이터가 없으면 ID 만</summary>
+        /// <summary>
+        /// EP 장치의 하드웨어 메타데이터에서 LUID · DXGI 순번을 읽는다(<see cref="ParseLuid"/> · <see cref="ParseAdapterNumber"/>). 메타데이터가 없으면 ID 만.
+        /// 두 값은 따로 읽는다 — 한쪽이 없거나(값이 null 포함) 꼴이 낯설어도 다른 쪽으로 맞출 수 있게(<see cref="PickFor"/> ②는 LUID 를 못 읽은 장치를 DXGI 순번으로 맞춘다).
+        /// 예전엔 한 블록에서 읽어 LUID 값의 Trim 이 던지면 순번까지 버렸다 (2026-12-19 리뷰)
+        /// </summary>
         internal static DeviceKey KeyOf(OrtEpDevice device)
         {
             var hw = device.HardwareDevice;
             long? luid = null;
             int? number = null;
-            try
-            {
-                var meta = hw.Metadata.Entries;
-                if (meta.TryGetValue("LUID", out var l))
-                {
-                    l = l.Trim();
-                    bool hex = l.StartsWith("0x", StringComparison.OrdinalIgnoreCase);
-                    if (ulong.TryParse(hex ? l[2..] : l, hex ? System.Globalization.NumberStyles.AllowHexSpecifier : System.Globalization.NumberStyles.None,
-                                       System.Globalization.CultureInfo.InvariantCulture, out ulong u))
-                        luid = unchecked((long)u);
-                }
-                if (meta.TryGetValue("DxgiAdapterNumber", out var n)
-                    && int.TryParse(n, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int i))
-                    number = i;
-            }
+            IReadOnlyDictionary<string, string>? meta = null;
+            try { meta = hw.Metadata.Entries; }
             catch { /* 메타데이터를 안 주는 런타임 — PCI ID 로만 맞춘다 */ }
+            if (meta != null)
+            {
+                try { if (meta.TryGetValue("LUID", out var l)) luid = ParseLuid(l); }
+                catch { /* LUID 만 모름 — 순번 · PCI ID 로 */ }
+                try { if (meta.TryGetValue("DxgiAdapterNumber", out var n)) number = ParseAdapterNumber(n); }
+                catch { /* 순번만 모름 — LUID · PCI ID 로 */ }
+            }
             return new(hw.VendorId, hw.DeviceId, luid, number);
+        }
+
+        /// <summary>
+        /// LUID 글자 → DXGI 의 LUID 와 같은 64비트 값(<c>GpuAdapters.Adapter.Luid</c> — HighPart 를 위 32비트에 부호째, LowPart 를 아래 32비트에). 못 읽으면 null.
+        /// 10진수는 부호 없는 꼴과 부호 있는 꼴을 다 받는다 — HighPart(LONG)가 음수면 합친 값을 부호 없는 수(2^63 이상)로도, 음수로도 적을 수 있다. '0x' 로 시작하면 16진수
+        /// </summary>
+        internal static long? ParseLuid(string? text)
+        {
+            var s = text?.Trim();
+            if (string.IsNullOrEmpty(s)) return null;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            if (s.StartsWith("0x", StringComparison.OrdinalIgnoreCase))
+                return ulong.TryParse(s.AsSpan(2), System.Globalization.NumberStyles.AllowHexSpecifier, inv, out ulong h) ? unchecked((long)h) : null;
+            if (ulong.TryParse(s, System.Globalization.NumberStyles.None, inv, out ulong u)) return unchecked((long)u);
+            if (long.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, inv, out long v)) return v;
+            return null;
+        }
+
+        /// <summary>DXGI 어댑터 순번 글자 → 순번(0 이상). 부호가 붙은 꼴도 읽되 음수는 순번이 아니라 모름(null)으로 본다</summary>
+        internal static int? ParseAdapterNumber(string? text)
+        {
+            var s = text?.Trim();
+            if (string.IsNullOrEmpty(s)) return null;
+            return int.TryParse(s, System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out int i) && i >= 0 ? i : null;
         }
 
         /// <summary>

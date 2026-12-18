@@ -141,3 +141,5 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 - **입력 크기**: ONNX 입력 꼴에서 읽는다 — 같은 가중치를 다른 입력 크기로 내보낸 판은 이름·학습일이 같은데 속도가 다르다(640×640 판과 640×384 판이 31% — 2026-11-06)
 - **학습일**: 메타데이터 `date` — Ultralytics 가 **내보낸 때**다(지금 모델은 12-06 학습 · 같은 날 22:15 내보냄)
 - **장치**: GPU `<GPU 이름> (DirectML)` · TensorRT `<GPU 이름> (TensorRT · FP16)` · NPU `AMD NPU (VitisAI · a16w8-pc)`(docs/npu.md). UI 테스트가 제목 형식에 기댄다 — 바꾸면 테스트도
+- **설명을 못 만들면**(메타데이터 · 입력 꼴 읽기가 던짐): GPU 는 세션을 그대로 쓰고 제목만 `DetectView — <GPU 이름> (DirectML)` 로(`GpuTitle` — 켤 때 '모델 로드 실패'로 가지 않게).
+  TensorRT · NPU 는 그 전환이 실패하고 만든 세션을 놓는다(지금 장치에 머문다 — 2026-12-19)

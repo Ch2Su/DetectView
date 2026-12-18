@@ -8,6 +8,8 @@
 #   - 길이는 있고 fps 가 타임베이스 값(1000)으로 읽히는 VFR 녹화도 같은 grab 경로로 목표 시각에 서는지 (이슈 #7, 두 번째 파일)
 #   - 열리지만 프레임이 없는 파일(media\noframes.avi — make_noframes.py)을 열면 앞 영상의 화면·검출 수가 남지 않고 '재생 완료' 대신 못 읽었다고 알리는지
 #     (2026-12-12 GPT-6.3 Astra 리뷰 P2 — 예전엔 앞 영상의 마지막 화면이 새 영상인 것처럼 남고 '재생 완료'였다)
+#   - (Debug 만) VFR 로 드러난 파일의 길이를 다시 재는 사이 끝에 닿으면(결함 vfr-scan-late) 줄어든 길이로 바뀌어도 '재생 완료'가 풀리지 않고 재생하면 처음부터
+#     (2026-12-19 셋째 리뷰 — 예전엔 줄어든 최댓값에 따라 준 슬라이더 값을 사용자가 옮긴 것으로 받아 끝 자리로 시크했다)
 #
 # media\vfr60_nodur.webm: OpenCV 로 만든 60fps VP8 webm(20초, 1200프레임)의 Segment Info Duration(0x4489)
 #   요소를 같은 길이의 Void(0xEC)로 덮은 것. FRAME_COUNT 가 쓰레기값(-5.5e17)이 되어 metaReliable=false 로 간다.
@@ -249,6 +251,36 @@ try {
     Click $play
     $ok = WaitFor { (& $status0) -eq $want4 -and (NameOf $play) -eq '재생' } 5000
     Check '프레임 없는 파일: 다시 재생해도 같은 알림' $ok ('상태={0} · 버튼={1}' -f (& $status0), (NameOf $play))
+
+    # ---- 길이를 다시 재는 사이 끝에 닿음 (Debug 만 — 결함 vfr-scan-late 가 VFR 로 드러난 뒤의 다시 재기를 파일 끝에 닿을 때까지 미룬다) ----
+    # 다시 잰 길이(23,967)가 메타데이터(24,000)보다 짧아 슬라이더 최댓값이 줄면 끝에 서 있던 값도 따라 준다. 예전엔 그 값 바뀜을 사용자가 옮긴 것으로 받아
+    # 끝 자리로 시크해 '재생 완료'가 풀렸고, 재생하면 처음부터가 아니라 그 끝을 다시 읽었다 (2026-12-19 셋째 리뷰 — 평소엔 긴 파일에서 재는 동안 끝에 닿을 때)
+    if ($ExeDir -notlike '*\bin\Debug\*') {
+        Note 'VFR 길이를 다시 재는 사이 끝에 닿음' "Debug 빌드가 아니라 건너뜀 — 결함 주입(TestFaults.cs)은 Release 에선 컴파일되지 않는다 ($ExeDir)"
+    }
+    else {
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'vfr-scan-late'
+        $root = $proc.Root
+        $status = ById $root 'Txt_Status'
+        $play = ById $root 'Btn_PlayPause'
+        $range = (ById $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $video5 = New-TestVideo (Join-Path $PSScriptRoot 'media\vfr_cfrmeta.mp4')
+        Open-VideoFile $root $video5
+        $null = WaitFor { $range.Current.Value -gt 1000 } 10000
+        $range.SetValue(21500)   # 끝 쪽으로 — 이 시크에서 VFR 로 드러난다(아직이면). 다시 재기는 끝에 닿을 때까지 미뤄진다
+        $ended = WaitFor { (NameOf $status) -like '재생 완료*' } 15000
+        $rescanned = WaitFor { [Math]::Abs($range.Current.Maximum - 23967) -lt 5 } 15000
+        Start-Sleep -Milliseconds 500
+        $st = NameOf $status
+        Check 'VFR 길이를 다시 재는 사이 끝에 닿음 → 길이가 줄어도 재생 완료 그대로 (위치는 끝)' `
+            ($ended -and $rescanned -and $st -like '재생 완료*' -and (NameOf $play) -eq '재생' -and [Math]::Abs($range.Current.Value - $range.Current.Maximum) -lt 1) `
+            ('끝 {0} · 다시 잼 {1} · 상태={2} · 버튼={3} · 위치 {4:N0} / {5:N0} ms' -f $ended, $rescanned, $st, (NameOf $play), $range.Current.Value, $range.Current.Maximum)
+        Click $play
+        $ok = WaitFor { $range.Current.Value -lt 3000 -and (NameOf $play) -eq '일시정지' } 5000
+        Check 'VFR 길이를 다시 재는 사이 끝에 닿음 → 그 뒤 재생하면 처음부터' $ok ('위치 {0:N0} ms · 버튼 {1} · 상태={2}' -f $range.Current.Value, (NameOf $play), (NameOf $status))
+    }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

@@ -71,11 +71,19 @@ namespace DetectView
             }
         }
 
-        // GPU 로 돌 때의 창 제목. 테스트가 "(DirectML)" 로 GPU 초기화 성공을 확인하므로 형식을 바꾸지 말 것
-        private string GpuTitle(Yolo yolo) => $"DetectView — {DescribeModel(yolo)} — {_gpuName} (DirectML)";
+        // GPU 로 돌 때의 창 제목. 테스트가 "(DirectML)" 로 GPU 초기화 성공을 확인하므로 형식을 바꾸지 말 것.
+        // 모델 설명(메타데이터 · 입력 크기 읽기)이 던져도 세션은 멀쩡하다 — 그 탓에 '모델 로드 실패'(켤 때)나 'GPU 로 되돌리지 못함'(이미 바꿔 끼운 뒤)으로
+        // 가지 않게 설명을 빼고 만든다. 예전엔 그대로 던져, 켤 때는 _yolo 가 든 채 로드 오류 창이 떴다 (2026-12-19 리뷰)
+        private string GpuTitle(Yolo yolo)
+        {
+            string? model = null;
+            try { model = DescribeModel(yolo); }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"모델 설명 실패 — 창 제목에서 뺀다: {ex.Message}"); }
+            return model == null ? $"DetectView — {_gpuName} (DirectML)" : $"DetectView — {model} — {_gpuName} (DirectML)";
+        }
 
         // DirectML(GPU) 추론 — 외장 GPU 를(가릴 수 없으면 전용 VRAM 이 가장 큰 GPU) 골라, Windows ML 의 DirectML 장치 가운데 그 어댑터와 같은 장(LUID)을 쓴다
-        private static (Yolo Yolo, string GpuName) CreateGpuYolo(string modelPath)
+        private (Yolo Yolo, string GpuName) CreateGpuYolo(string modelPath)
         {
             var (gpuName, adapter) = SelectBestGpu();
             var device = adapter is { } a ? WindowsMlExecutionProvider.FindDmlDevice(a) : null;
@@ -85,8 +93,27 @@ namespace DetectView
                          ?? throw new InvalidOperationException("DirectML 장치를 찾지 못했습니다.");
                 gpuName = $"{device.HardwareDevice.Vendor} GPU";   // 고른 것과 다른 장치로 돈다는 걸 제목에 드러낸다
             }
-            var yolo = new Yolo(YoloOptionsFor(new WindowsMlExecutionProvider(modelPath, device)));
-            return (yolo, gpuName);
+            return (NewYolo(modelPath, device), gpuName);
+        }
+
+        // 새 추론 세션 — 공급자(ONNX 세션)를 만든 뒤 Yolo 가 실패하면 그 공급자를 놓는다 (공급자 생성자는 자기 안의 실패만 치운다 — WindowsMlExecutionProvider).
+        // 돌려준 Yolo 는 _yolo 에 넣거나 SwapYolo 로 넘길 때까지 부른 쪽 책임이다 — 그 사이 단계(제목 만들기 등)는 DisposeIfThrows 로 감싼다
+        private Yolo NewYolo(string modelPath, Microsoft.ML.OnnxRuntime.OrtEpDevice device, IReadOnlyDictionary<string, string>? epOptions = null)
+        {
+            var provider = new WindowsMlExecutionProvider(modelPath, device, epOptions);
+            return DisposeIfThrows(provider, () => new Yolo(YoloOptionsFor(provider)));
+        }
+
+        // 새로 만든 세션(Yolo · 공급자)을 넘기기 전의 한 단계 — 던지면 그 세션을 놓고(DisposeYoloAside — 백그라운드 · _yoloLock) 다시 던진다.
+        // 예전엔 세션을 만든 뒤 다음 단계(DescribeModel 로 제목 만들기 · Yolo 생성)가 던지면 아무도 해제하지 않아 GPU · NPU 자원이 남았다 (2026-12-19 리뷰)
+        private T DisposeIfThrows<T>(IDisposable session, Func<T> step)
+        {
+            try { return step(); }
+            catch
+            {
+                DisposeYoloAside(session);
+                throw;
+            }
         }
 
         // 제목에 표시할 모델 이름. 배포 폴더의 best.onnx 를 수시로 바꿔 쓰므로(YOLO26s ↔ YOLO26x 등)

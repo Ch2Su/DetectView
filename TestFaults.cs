@@ -41,6 +41,16 @@ namespace DetectView
     ///                     [화면 HUD] 를 시작하는 사이 [새로고침]으로 목록이 줄어도 누른 때의 모니터로 시작하는지(Test-ScreenHud — 예전엔 범위 밖 예외로 앱이 꺼졌다)
     ///   replay-to-end     후보 장면 다시 보기의 구간 끝을 선언 2초 뒤가 아니라 영상 길이로 둔다 — 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 파일 끝에 닿는다:
     ///                     영상 끝 2초 안에 선언된 후보를 다시 볼 때와 같은 길(Test-Incident 12 — 예전엔 판정 줄 없이 '재생 완료'로 끝났다)
+    ///   replay-seek-slow  후보 장면 다시 보기가 실린 시크를 루프가 꺼낸 뒤 그 첫 읽기를 1.5초까지 붙든다 — grab 으로 시크하는 파일(VFR)이 목표를 따라가는 동안처럼:
+    ///                     그사이 다른 곳으로 옮기면 그 읽기는 '멈춤'(superseded)이 된다. 다시 보기 알림이 걷히는지(Test-FileDetectFault 9b — 예전엔 알림이 남은 채 평소대로 기록됐다)
+    ///   box-tiny-hidpi    박스를 그릴 때 배율이 450% 인 것처럼(픽셀/DIP 4.5) 하고 모든 상자를 가장 작게(4 장치 픽셀) — 테두리가 상자보다 두꺼워도 그리기가 터지지 않는지
+    ///                     (Test-FileDetectFault 11 — 예전엔 음수 폭의 사각형으로 예외가 나 앱이 꺼졌다. 이 PC 는 배율 100%)
+    ///   sahi-analysis-stop [정밀 분석]이 검출 한 번을 마친 뒤 재생 루프가 '분석 중단'을 알린 것처럼 1초 자리로 되돌린다(프로세스당 한 번) — 그 뒤 나온 옛 프레임의 결과가
+    ///                     되돌린 화면·상태바를 덮지 않는지(Test-FileDetectFault 12 — 평소엔 누른 순간 루프가 열 번째 실패를 처리 중일 때만)
+    ///   vfr-scan-late     메타데이터를 믿고 연 파일이 VFR 로 드러난 뒤 길이 다시 재기를 파일 끝에 닿을 때까지 미룬다 — 끝에서 슬라이더 최댓값이 줄어도 '재생 완료'가
+    ///                     풀리지 않는지(Test-VfrPlayback — 평소엔 긴 파일에서 재는 동안 끝에 닿을 때)
+    ///   dxgi-redup-fail   HUD 의 첫 DXGI 캡처가 2초 뒤 한 번 복제를 버리고(접근 상실처럼), 이어지는 다시 복제는 크기가 바뀐 것처럼 스테이징 텍스처를 새로 만들다 한 번 실패한다 —
+    ///                     그 뒤 다시 복제해 이어 가는지(Test-ScreenHud — 예전엔 만든 복제가 새고 해제된 스테이징을 다시 썼다)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -203,6 +213,58 @@ namespace DetectView
         /// <summary>[UI] 다시 보기 구간 끝을 영상 길이로 둘지 — replay-to-end (MainWindow.Replay.cs StartReplay)</summary>
         public static bool ReplayToEnd() => Has("replay-to-end");
 
+        /// <summary>[재생 루프] 다시 보기가 실린 시크를 꺼낸 뒤 첫 읽기 — replay-seek-slow 면 1.5초까지 새 시크·정지(interrupted)를 기다리고, 오면 참(그 읽기를 '멈춤'으로).
+        /// CFR 파일은 시크가 한 번에 끝나 이 틈이 없다 — grab 으로 시크하는 파일처럼 만든다 (MainWindow.Playback.cs)</summary>
+        public static bool ReplaySeekInterrupted(Func<bool> interrupted)
+        {
+            if (!Has("replay-seek-slow")) return false;
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < 1500)
+            {
+                if (interrupted()) return true;
+                Thread.Sleep(20);
+            }
+            return false;
+        }
+
+        /// <summary>[UI] 박스를 그릴 때 배율 450%·가장 작은 상자로 — box-tiny-hidpi (BoxLayer.cs)</summary>
+        public static bool BoxTinyHiDpi() => Has("box-tiny-hidpi");
+
+        /// <summary>[정밀 분석 작업] 검출 한 번 뒤 — sahi-analysis-stop 이면 참(프로세스당 한 번): 부르는 쪽이 UI 로 '분석 중단'을 보낸다 (MainWindow.Sahi.cs)</summary>
+        public static bool SahiAnalysisStop()
+        {
+            if (!Has("sahi-analysis-stop") || s_sahiStopDone) return false;
+            s_sahiStopDone = true;
+            return true;
+        }
+
+        /// <summary>[UI] VFR 로 드러난 파일의 길이 다시 재기 직전 — vfr-scan-late 면 파일 끝에 닿을 때(atEof)까지(60초까지) 기다린 뒤 0.3초 더 (MainWindow.File.cs)</summary>
+        public static async Task VfrScanLateAsync(Func<bool> atEof)
+        {
+            if (!Has("vfr-scan-late")) return;
+            var sw = Stopwatch.StartNew();
+            while (!atEof() && sw.ElapsedMilliseconds < 60_000) await Task.Delay(50);
+            await Task.Delay(300);
+        }
+
+        /// <summary>[HUD 루프] DXGI TryCapture 맨 앞 — dxgi-redup-fail 이면 처음 불린 캡처가 2초 뒤 한 번 참(복제를 버린다). 그 뒤 <see cref="DxgiStagingFail"/> 가 한 번 참</summary>
+        public static bool DxgiDropDuplication(object capture)
+        {
+            if (!Has("dxgi-redup-fail") || s_redupDropped) return false;
+            if (s_redupTarget == null) { s_redupTarget = capture; s_redupFirstCall = Stopwatch.GetTimestamp(); }
+            if (!ReferenceEquals(capture, s_redupTarget) || Stopwatch.GetElapsedTime(s_redupFirstCall).TotalMilliseconds < 2000) return false;
+            s_redupDropped = true;
+            return true;
+        }
+
+        /// <summary>[HUD 루프] 다시 복제의 스테이징 텍스처 만들기 — 복제를 버린 뒤 처음 한 번 참(크기가 바뀐 것처럼 새로 만들다 실패)</summary>
+        public static bool DxgiStagingFail(object capture)
+        {
+            if (!s_redupDropped || s_redupFailDone || !ReferenceEquals(capture, s_redupTarget)) return false;
+            s_redupFailDone = true;
+            return true;
+        }
+
         private enum FakeVlmMode { Answer, Down, Absent }
 
         // 정해진 답 — 받은 JPEG 를 풀어 그 크기를 설명에 넣는다: 테스트가 크롭(긴 변 512)과 그림이 실제로 갔는지까지 본다.
@@ -254,6 +316,10 @@ namespace DetectView
         private static bool s_fileLoopDone;    // file-loop-throw — 프로세스당 한 번
         private static bool s_sahiWaitDone;    // sahi-wait-swap — 프로세스당 한 번
         private static int s_monitorLists;     // monitors-gone — 지금까지 낸 목록 수 (UI 스레드만)
+        private static bool s_sahiStopDone;    // sahi-analysis-stop — 프로세스당 한 번
+        private static object? s_redupTarget;  // dxgi-redup-fail 의 대상 캡처 (HUD 루프 스레드만)
+        private static long s_redupFirstCall;
+        private static bool s_redupDropped, s_redupFailDone;
 #endif
     }
 }

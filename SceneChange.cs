@@ -49,6 +49,7 @@ namespace DetectView
         private byte[]? _prev;        // 바로 앞 프레임 (빈 프레임 제외)
         private byte[]? _anchor;      // 직전 안정 화면
         private bool _prevBlank;      // 바로 앞 프레임이 빈 프레임이었다 — 이 프레임의 변화량은 비교할 수 없다
+        private bool _blankGaveUp;    // 검은 화면이 5초 넘게 이어져 한 번 포기했다 — 그 검은 화면이 끝날 때까지 다시 포기하지 않는다
         private bool _unsettled;
         private double _episodeStartMs;
         private int _hotFrames;
@@ -70,6 +71,7 @@ namespace DetectView
             _prev = _anchor = null;
             _prevBlank = false;
             _unsettled = false;
+            _blankGaveUp = false;
             _hotFrames = _calmFrames = 0;
         }
 
@@ -84,7 +86,9 @@ namespace DetectView
                 _calmFrames = 0;
                 _episodeBlank = true;
                 _prevBlank = true;
-                if (ms - _episodeStartMs >= _o.MaxUnsettledMs)
+                // 이미 한 번 포기한 검은 화면이 이어지면 다시 포기하지 않는다 — 예전엔 포기한 뒤의 검은 프레임이 새 움직임 구간을 열어 5초마다 또 전환으로 쳐,
+                // 로그에 '화면 전환' 행이 5초마다 쌓였다(2026-12-19 셋째 리뷰 3c — 셀프 테스트 ⑨). 흔들리는 화면은 그대로 5초마다다(아래)
+                if (!_blankGaveUp && ms - _episodeStartMs >= _o.MaxUnsettledMs)
                 {
                     // 검은 화면이 계속된다 — 포기하고 전환으로 쳐 추적기를 비운다. 빈 프레임은 기준이 못 되니 기준도 버린다
                     int hotFrames = _hotFrames;
@@ -92,11 +96,18 @@ namespace DetectView
                     _unsettled = false;
                     _hotFrames = 0;
                     _anchor = null;
+                    _blankGaveUp = true;
                     return new SceneStep(false, true, true, 0, hotFrames, start, true);
                 }
                 return Pending(true);
             }
 
+            if (_blankGaveUp)
+            {
+                // 포기한 검은 화면이 끝났다 — 움직이는 중이면 안정을 기다리는 시간을 여기서부터 센다(검은 동안 센 것으로 곧바로 다시 포기하지 않게)
+                _blankGaveUp = false;
+                if (_unsettled) _episodeStartMs = ms;
+            }
             double d = 0;
             bool comparable = _prev != null && !_prevBlank;
             if (comparable) d = MeanAbsDiff(_prev!, thumb);

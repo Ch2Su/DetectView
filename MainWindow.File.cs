@@ -33,6 +33,7 @@ namespace DetectView
             {
                 if (!ConfirmLeaveUnsaved("다른 영상을 열면", "저장하지 않고 열기")) return;   // 구역 · 검수 저장이 실패한 채면 묻는다 (MainWindow.xaml.cs)
                 await TearDownSourceAsync();
+                if (_closing) return;   // 내리는 사이 창을 닫았다 — 새 소스를 세우지 않는다 (MainWindow.xaml.cs OnClosing)
                 OpenVideoFile(dlg.FileName);
             }
             finally { _switchingMode = false; }
@@ -150,7 +151,7 @@ namespace DetectView
             // 탐침이 우연히 통과한 fps=1000 녹화도 frameCount/fps 가 컨테이너 길이라 맞다
             _durationMs = durationMs;
 
-            VideoSlider.Maximum = _durationMs;
+            SetSliderMaximum(_durationMs);
             ApplyModeToUi();   // 슬라이더를 켠다 (SAHI 분석 중이면 끝날 때까지 꺼 둔다 — 직접 켜면 분석 중에 살아났다)
             SetStatusAfterAnalysis(shortName, $"파일: {shortName}");
         }
@@ -164,15 +165,30 @@ namespace DetectView
             string path = _filePath;
             string shortName = System.IO.Path.GetFileName(path);
             if (Txt_Status.Text == $"파일: {shortName}") Txt_Status.Text = AnalyzingStatus(shortName);
+#if DEBUG
+            await TestFaults.VfrScanLateAsync(() => _atEof);   // 시험용: 재는 동안 파일 끝에 닿는 긴 파일처럼 (DETECTVIEW_TEST_FAULTS=vfr-scan-late)
+            if (gen != _loadGeneration || _mode != SourceMode.File) return;
+#endif
             var (f, d) = await Task.Run(() => VideoFileReader.ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
             if (gen != _loadGeneration || _mode != SourceMode.File) return;
             if (f > 0 && d > 0)
             {
                 _durationMs = d;
-                VideoSlider.Maximum = _durationMs;
+                SetSliderMaximum(_durationMs);
                 ApplyModeToUi();
             }
             SetStatusAfterAnalysis(shortName, $"파일: {shortName}");
+        }
+
+        // [UI] 길이 분석이 잰 길이로 슬라이더 최댓값을 바꾼다. 최댓값이 줄어 값이 넘치면 WPF 가 값도 따라 줄여 ValueChanged 를 낸다 — 사용자가 옮긴 것이 아니라
+        // 코드가 바꾼 값이라 _isPlaybackUpdatingSlider 로 감싼다(CLAUDE.md '파일 재생 · 시크'). 예전엔 VFR 로 드러난 긴 파일을 다시 재는 사이 끝에 닿으면
+        // 그 바뀜을 시크로 받아 '재생 완료'가 풀리고, 재생하면 처음부터가 아니라 그 끝을 다시 읽었다(2026-12-19 셋째 리뷰 — Test-VfrPlayback 결함 vfr-scan-late)
+        private void SetSliderMaximum(double max)
+        {
+            _isPlaybackUpdatingSlider = true;
+            VideoSlider.Maximum = max;
+            _isPlaybackUpdatingSlider = false;
+            if (!_isPlaying && !_isUserDraggingSlider && !SeekPending) UpdateTimeText(VideoSlider.Value);   // 멈춰 있으면 시각 표시의 길이도 (재생 중이면 루프가 다음 프레임에)
         }
 
         private static string AnalyzingStatus(string shortName) => $"분석 중(재생 가능): {shortName}";

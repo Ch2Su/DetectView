@@ -62,6 +62,7 @@ namespace DetectView
         /// <summary>
         /// 창을 <b>물리 픽셀</b> 좌표로 정확히 배치한다.
         /// (WPF 의 Left/Top 은 DIP 라서 다중 모니터·혼합 DPI 에서 어긋날 수 있음)
+        /// 단 앱은 매니페스트가 없어 System DPI aware 로 돈다 — 그 모니터 배율이 시스템 배율과 같을 때만 물리 픽셀이다(다르면 Windows 가 좌표를 배율로 바꾼다 — docs/screen-hud.md '오버레이')
         /// </summary>
         public void SetBoundsPhysical(int x, int y, int width, int height)
         {

@@ -39,6 +39,7 @@ namespace DetectView
             _sahiBusy = true;
             ApplyModeToUi();
             int gen = _loadGeneration;
+            int stops = _analysisStops;
             Mat? snap = null;
             try
             {
@@ -55,6 +56,7 @@ namespace DetectView
                 }
 
                 double posMs;
+                stops = _analysisStops;   // 이 뒤에 '분석 중단'이 오면 아래 결과는 버린다 — 그 전에 왔으면 되돌린 자리의 프레임을 분석한다
                 lock (_lastFrameLock)
                 {
                     if (_lastFrame != null && !_lastFrame.Empty())
@@ -71,6 +73,10 @@ namespace DetectView
                 var (image, dets, redone) = await Task.Run(() => RunSahi(snap, gen));
                 // 분석 중 다른 파일·카메라·HUD 로 바꿨거나 정지했으면 옛 프레임 결과를 덮어쓰지 않는다
                 if (gen != _loadGeneration) return;
+                // 분석하는 사이 재생 루프가 '분석 중단'으로 실패가 시작된 자리로 되돌렸다(누를 때 루프가 열 번째 실패를 처리 중이었다) — 화면·슬라이더는 이미 그 자리라
+                // 옛 프레임의 결과로 덮지 않고 '분석 중단' 알림을 둔다. 예전엔 결과가 뒤에 나와 화면·상태바는 옛 프레임, 슬라이더는 되돌린 자리로 어긋났다
+                // (2026-12-19 셋째 리뷰 — Test-FileDetectFault 12)
+                if (stops != _analysisStops) return;
                 MainImage.Source = image;
                 FrameBoxes.Show(dets, image.PixelWidth, image.PixelHeight, "검출 · SAHI");   // 범례 머리에 SAHI 결과임을 (상태바 '(SAHI)'와 같이)
                 int count = dets.Count;
@@ -87,7 +93,7 @@ namespace DetectView
             }
             catch (Exception ex)
             {
-                Txt_Status.Text = "정밀 분석 실패";
+                if (stops == _analysisStops) Txt_Status.Text = "정밀 분석 실패";   // '분석 중단' 알림이 떠 있으면 덮지 않는다 (위와 같다)
                 Debug.WriteLine(ex);
             }
             finally
@@ -130,7 +136,15 @@ namespace DetectView
             lock (_yoloLock) { (tileW, tileH) = YoloLetterbox.InputSize(_yolo!); swaps = _yoloSwaps; started = _yolo; }   // NPU 세션도 같은 크기(짝은 같은 모델을 양자화한 것)
             int detected = 0;
             // 시험용: 검출 한 번 뒤 추론 장치가 바뀔 때까지 기다린다 (DETECTVIEW_TEST_FAULTS=sahi-wait-swap — Debug 만)
-            void Detected() { if (++detected == 1) TestFaults.SahiDetected(() => { lock (_yoloLock) return !ReferenceEquals(_yolo, started); }); }
+            void Detected()
+            {
+                if (++detected != 1) return;
+                TestFaults.SahiDetected(() => { lock (_yoloLock) return !ReferenceEquals(_yolo, started); });
+#if DEBUG
+                // 시험용: 분석하는 사이 재생 루프가 '분석 중단'(1초 자리로 되돌림)을 알린 것처럼 (DETECTVIEW_TEST_FAULTS=sahi-analysis-stop)
+                if (TestFaults.SahiAnalysisStop()) Dispatcher.Invoke(() => OnAnalysisStopped(1000, "시험용 결함: 검출이 계속 실패 (sahi-analysis-stop)"));
+#endif
+            }
             const double overlap = 0.3;   // 겹침↑ → 객체가 최소 한 타일엔 온전히 들어오도록
             int stepX = Math.Max(1, (int)(tileW * (1 - overlap)));
             int stepY = Math.Max(1, (int)(tileH * (1 - overlap)));
