@@ -411,7 +411,7 @@ pwsh tests/ui/Run-All.ps1
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
 - 마지막 전체 통과: 2026-12-18 데스크탑, 10클래스 1280×736 · 둘째 리뷰의 앱 버그를 고친 판 — Debug `Run-All` 478 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(203 — 12-18) · `TrackerCheck gpu` 모두 통과(12-18 LUID 판). 배포본은 `7b4475d`(12-18, 그 앞 판) — `Run-All -ExeDir publish` 369 모두 통과(다시 돌린 것 없음)
+  `TrackerCheck selftest` 모두 통과(203 — 12-18) · `TrackerCheck gpu` 모두 통과(12-18 LUID 판). 배포본은 `3e814c3`(12-18, 같은 판) — `Run-All -ExeDir publish` 373 중 372 통과(실패 1 은 `Test-Incident` 9a-2 가 첫 화면을 너무 일찍 읽은 것 — 테스트를 고쳐 그 파일만 다시 돌려 67 모두 통과)
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

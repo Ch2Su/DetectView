@@ -474,6 +474,8 @@ try {
     Click $play
     $null = WaitFor { (NameOf $play) -eq '재생' } 3000
     $pausedEarly = [int]$range.Current.Value
+    # 막 다시 연 첫 프레임의 화면 식별이 표시에 닿기 전에 읽으면 '뷰 확인 중'이다 — 배포본에선 멈춘 직후 그렇게 읽혔다(12-18, 15초에선 'V2 · 0개' 라 V1 은 등록돼 있었다)
+    $null = WaitFor { (NameOf $zoneCount) -eq 'V1 · 1개' } 5000
     $firstView = NameOf $zoneCount
     $markMs = [double]$mm[0].t * 1000
     $noRowYet = $null -eq (Find-Row $list $userPat)

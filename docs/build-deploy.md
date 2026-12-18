@@ -17,7 +17,15 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-18 아침 — 지금 배포본 `7b4475d`** (`4b68f31` 에 추론 장치를 고른 어댑터와 같은 장(LUID)으로 고르기를 더한 판 — docs/npu.md '어느 GPU 에서 도는가'): `DetectView.exe` **148,245,259 바이트**(141.4 MB).
+- **2026-12-18 저녁 — 지금 배포본 `3e814c3`** (`bfcd342` 에 둘째 리뷰(15~26번)의 앱 버그 6건과 덤 2건 수정을 더한 판 — 화면에 나온 프레임만 정밀 분석 · 검수 끝 판정 · 옮겨 간 화면의 구역 ·
+  HUD 시작 중 모니터 목록 · 정밀 분석 중 장치 전환 · CSV 라벨 · 연속 검출 실패 수 · 세션 해제를 추론 락 안에서. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,245,670 바이트**(141.4 MB).
+  임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
+  띄우면 1.8초에 `(DirectML)`, 5.1초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.9 · 10.9초) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
+  Release DLL 에 새 결함 이름(`sahi-wait-swap` · `monitors-gone`)은 없다. 앱의 전용 GPU 메모리는 한 장에만(TensorRT 319 MiB · DirectML 316 MiB, 다른 장 0).
+  `Run-All -ExeDir publish` 373 항목 중 **372 통과 · 1 실패**(건너뛴 영상 없음 — 앞 판 369 에서 는 4 는 `Test-Incident` 63 → 67: 9a-2 의 구역 검사 · 11).
+  실패는 `Test-Incident` 9a-2 의 구역 검사가 막 다시 연 첫 화면을 식별이 표시에 닿기 전에 읽은 것('뷰 확인 중' — 행의 구역 `Z1 차로` · 옮겨 간 화면 `V1 · 1개` 는 맞았다)이라
+  테스트가 `V1 · 1개` 를 5초까지 기다려 읽게 고치고 이 exe 로 `Test-Incident` 만 다시 돌려 **67 모두 통과**(Debug 빌드도 67 모두 통과). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-18 아침 — `7b4475d` (`4b68f31` 에 추론 장치를 고른 어댑터와 같은 장(LUID)으로 고르기를 더한 판 — docs/npu.md '어느 GPU 에서 도는가'): `DetectView.exe` **148,245,259 바이트**(141.4 MB).
   임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
   띄우면 2.0초에 `(DirectML)`, 5.4초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 3.9 · 12.3초) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
   기본 장치로 띄운 앱의 전용 GPU 메모리는 GPU 0 에 316 MiB · GPU 1 에 0(앞 판은 130 + 184 MiB 로 두 장에 나뉘었다).
