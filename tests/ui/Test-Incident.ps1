@@ -28,6 +28,9 @@
 #   10) 잠긴 검수 파일(2026-12-18 리뷰 1번): 다른 프로그램이 label.json 을 혼자 쥔 채 영상을 열면 사유를 알리고 파일은 그대로 둔다 → 가) 잠긴 채 [검수 끝]은 저장 실패(원본 그대로 · .bad 없음)
 #      나) 잠금이 풀린 뒤 [다시 저장]은 원본을 .bad 로 남긴 뒤에 쓴다 다) 잠근 채 다시 열고 잠금을 푼 뒤 고르면 파일을 다시 읽어 지난 표시가 남는다
 #   11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도(truck,heavy) CSV 의 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않았다)
+#   12) 다시 보는 구간이 파일 끝에 닿아 끝남(Debug 만 — 결함 replay-to-end 가 구간 끝을 영상 길이로): 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 끝에 닿는다 →
+#      보통 다시 보기 끝처럼 판정 줄이 그 후보를 묻고, 상태바 '다시 보기 끝 — 영상 끝 00:30.x 에서 멈춤 (재생하면 처음부터)', 다시 재생하면 처음부터
+#      (2026-12-18 둘째 리뷰 20번, 사용자 선택 — 예전엔 다시 보기를 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다. 영상 끝 2초 안에 선언된 후보에서 난다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -563,6 +566,55 @@ try {
     $raw = if ($saved) { @(Get-Content -Encoding utf8 "$v11.events.csv" | Where-Object { $_ -match ',user_mark,' }) -join ' | ' } else { '' }
     Check '11) 사용자 표시 라벨의 쉼표가 CSV 열을 밀지 않음 (label 은 truck,heavy 그대로 · zone 은 빈칸)' ($passed -and $saved -and $null -ne $u -and $u.label -eq 'truck,heavy' -and $u.zone -eq '' -and $u.zone_kind -eq '') `
         "1초 지남 $passed · 저장 $saved · 행 '$raw'"
+
+    # 12) 다시 보는 구간이 파일 끝에 닿아 끝남 (2026-12-18 둘째 리뷰 20번) — 결함 replay-to-end 가 구간 끝을 영상 길이(30.5초)로 늘린다.
+    #     끝 프레임(30.5초)은 영상 길이보다 앞이라 구간 끝에 못 닿고 파일 끝에 닿는다 — 영상 끝 2초 안에 선언된 후보를 다시 볼 때와 같은 길
+    if ($ExeDir -notlike '*\bin\Debug\*') {
+        Note '12) 다시 보기가 파일 끝에 닿음' "Debug 빌드가 아니라 건너뜀 — 결함 주입(TestFaults.cs)은 Release 에선 컴파일되지 않는다 ($ExeDir)"
+    }
+    else {
+        Stop-DetectView $proc; $proc = $null
+        $v12 = New-TestVideo $Video
+        '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+            Set-Content -Encoding utf8 "$v12.roi.json"
+        $proc = Start-DetectView $ExeDir -Faults 'replay-to-end'
+        $root = $proc.Root
+        $play = Need $root 'Btn_PlayPause'
+        $status = Need $root 'Txt_Status'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $v12
+        $null = WaitFor { $range.Current.Value -gt 8500 } 15000   # 선언(약 7.2초) 뒤 — 카메라가 도는 10.5초 전
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $list = Need $root 'EventList'
+        $toggleEl = Need $root 'Btn_EventToggle'
+        $headPaused = NameOf $toggleEl
+        $inc12 = Find-Row $list ' 유고 후보 — '
+        $no12 = if ($inc12 -and $inc12.Current.Name -match ' #(\d+) ') { $Matches[1] } else { 'x' }
+        $btn12 = if ($inc12) { $inc12.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        $started = $false
+        if ($btn12) {
+            Click $btn12
+            $started = WaitFor { (NameOf $status) -like '다시 보기 — 00:00.0 ~ 00:30.*' -and (NameOf $play) -eq '일시정지' } 3000
+        }
+        # 헤더는 다시 보기가 시작된 뒤에 읽는다 — 0초로 옮기며 아직 열린 후보(5.2초 선언)의 '관찰 끊김 (시크)' 행이 하나 남는다(다시 보기 전 상태의 행 — 4b 는 화면 전환 뒤라 열린 후보가 없다)
+        Start-Sleep -Milliseconds 700
+        $head12 = NameOf $toggleEl
+        $done = $started -and (WaitFor { $s = NameOf $status; $s -like '다시 보기 끝*' -or $s -like '재생 완료*' } 45000)
+        $st12 = NameOf $status
+        $q12 = ById $root 'Txt_ReviewQuestion'
+        $qName = if ($q12) { NameOf $q12 } else { '' }
+        Check '12) 다시 보는 구간이 파일 끝에 닿으면 다시 보기 끝 — 판정 줄이 그 후보를 묻고 상태바는 영상 끝 · 재생하면 처음부터 · 로그는 그대로' `
+            ($null -ne $btn12 -and $started -and $done -and $st12 -match '^다시 보기 끝 — 영상 끝 00:30\.\d 에서 멈춤 \(재생하면 처음부터\)$' -and (NameOf $play) -eq '재생' -and
+             $qName -match "#$no12 · 선언 \d\d:\d\d\.\d · 멈춤 \d+\.\d초 — 이 후보는\?$" -and (NameOf $toggleEl) -eq $head12) `
+            "행 '$(if ($inc12) { $inc12.Current.Name })' · 시작 $started · 상태='$st12' · 버튼 $(NameOf $play) · 질문='$qName' · 헤더 '$headPaused' → 시작 뒤 '$head12' → 끝 '$(NameOf $toggleEl)'"
+        Click $play
+        $ok = WaitFor { $range.Current.Value -lt 3000 -and (NameOf $play) -eq '일시정지' } 5000
+        Check '12) 그 뒤 재생하면 처음부터' ($ok -and (NameOf $status) -notlike '다시 보기 끝*') `
+            ('위치 {0:N0} ms · 버튼 {1} · 상태={2}' -f $range.Current.Value, (NameOf $play), (NameOf $status))
+    }
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally {

@@ -100,8 +100,9 @@ namespace DetectView
             if (_atEof)
             {
                 _atEof = false;   // 사용자가 위치를 옮겼으면 재생 시 그 위치부터 튼다
-                // '재생 완료'도 되돌린다 — 예전엔 그 위치부터 재생하는 내내 남았다
+                // '재생 완료'도 되돌린다 — 예전엔 그 위치부터 재생하는 내내 남았다. 끝 알림의 사유(툴팁)도 같이
                 Txt_Status.Text = $"파일: {System.IO.Path.GetFileName(_filePath)}";
+                if (_endFailNote != null) { _endFailNote = null; Txt_Status.ToolTip = null; }
             }
             Interlocked.Exchange(ref _pendingSeekMs, Math.Max(0, ms));
         }
@@ -193,6 +194,14 @@ namespace DetectView
             int cameraFailures = 0;
             int inferFails = 0;            // 이어서 실패한 검출(ProcessFrame) 수 — InferFailLimit 에 닿으면 멈추고 알린다
             double inferFailFromMs = 0;    // 그 연속 실패가 시작된 프레임의 영상 시각 (파일)
+            // 이번 재생에서 검출 실패로 건너뛴 프레임 (파일) — 끝에 닿으면 '재생 완료' 뒤에 수 · 처음 실패한 시각을 붙인다(사유는 툴팁)
+            // (2026-12-18 둘째 리뷰 18번, 사용자 선택 '건너뛴 장 수 모두' — 예전엔 열 번 안쪽으로 이어진 실패는 중간이든 끝이든 알림 없이 '재생 완료'였다).
+            // 시크로는 비우지 않고(옮기기 전에 건너뛴 것도 건너뛴 것이다) 파일을 열 때 · 끝을 알린 뒤 처음 읽은 프레임에서 새로 센다 — 끝에 다시 닿으면(멈춘 채 끝을 또 읽음) 같은 수를 다시 알린다.
+            // 분석 중단(열 번)의 프레임은 뺀다 — 그 자리로 되돌려 다시 분석한다
+            int skippedFrames = 0;
+            double skippedFromMs = 0;
+            string? skippedWhy = null;     // 마지막 실패의 사유
+            bool endReported = false;
 
             // 재생 시계 (파일 전용): 영상 시각(posMs)이 벽시계와 같은 속도로 흐르도록 "이 프레임이 보일 시각"까지 기다린다.
             // 예전엔 프레임마다 (1/fps − 처리 시간)만큼 기다렸는데, Task.Delay 가 15.6ms 단위로 올림돼 그 오차가
@@ -368,17 +377,33 @@ namespace DetectView
                         // 시크한 곳에 프레임이 없었으면(끝으로 시크) 화면엔 시크 전 프레임이 남는다 — 추적기·감지기는 다음에 나올 프레임에서 비우되(resetTracker 가 남아 있다)
                         // 선언된 유고 후보는 지금 끝낸다: 예전엔 '재생 완료' 뒤에도 빨간 박스·헤더 표시·열린 로그 행이 남았다 (끝까지 재생해서 닿은 EOF 는 그대로 둔다 — 마지막 프레임의 상태다)
                         if (resetTracker) await EndIncidentsOffFrameAsync("시크");
-                        // 다시 보는 구간 끝이 파일 끝과 겹쳐 끝 프레임에 못 닿았다 — 다시 보기를 그만둔다(감지 상태는 다음 프레임에서 비운다)
-                        if (replay != null) { replay = null; await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); }); }
+                        // 다시 보던 중에 끝에 닿았다: 끝으로 옮겨 닿았으면(시크) 다시 보기를 그만둔 것이고, 재생해 닿았으면 구간 끝이 파일 끝과 겹친 것이다 —
+                        // 끝 프레임은 영상 길이보다 앞이라 구간 끝(길이로 자른다)에 못 닿는다. 그땐 보통 다시 보기 끝처럼 판정 줄을 띄운다(2026-12-18 둘째 리뷰 20번, 사용자 선택 —
+                        // 예전엔 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다). 감지 상태는 어느 쪽이든 다음 프레임에서 비운다
+                        bool replayAtEnd = false;
+                        if (replay != null)
+                        {
+                            replay = null;
+                            if (resetTracker) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayCancelled(); });
+                            else replayAtEnd = true;
+                        }
                         // 이 파일에서 프레임을 한 장도 못 꺼낸 채 끝났으면 '재생 완료'가 아니다 (2026-12-12 GPT-6.3 Astra 리뷰 P2). 끝 뒤 다시 재생(처음으로 시크)해도 같은 알림 —
                         // 시크로 갈리게 하면 두 번째부터 '재생 완료'가 됐다. 열자마자 첫 프레임을 읽기 전에 끝으로 시크한 경우만 이 문구로 잘못 나오는데, 루프가 곧바로 첫 프레임을 읽어 닿기 어렵다
                         inferFails = 0;   // 끝에 닿았다 — 연속 실패는 여기서 끊긴다 (위 시크와 같다)
                         if (!anyFrame && !isCamera) await Dispatcher.InvokeAsync(OnNoFrames);
-                        else await Dispatcher.InvokeAsync(OnVideoEnded);
+                        else
+                        {
+                            int skipped = skippedFrames;
+                            double skipFrom = skippedFromMs;
+                            string? skipWhy = skippedWhy;
+                            await Dispatcher.InvokeAsync(() => OnVideoEnded(skipped, skipFrom, skipWhy, replayAtEnd));
+                        }
+                        endReported = true;
                         continue;
                     }
                     cameraFailures = 0;
                     anyFrame = true;
+                    if (endReported) { endReported = false; skippedFrames = 0; }   // 끝을 알린 뒤 처음 읽은 프레임 — 건너뛴 수를 새로 센다
 
                     int width = frame.Width;
                     int height = frame.Height;
@@ -401,8 +426,14 @@ namespace DetectView
                         if (!step)
                         {
                             if (inferFails++ == 0) inferFailFromMs = posMs;
+                            if (!isCamera)
+                            {
+                                if (skippedFrames++ == 0) skippedFromMs = posMs;
+                                skippedWhy = ex.Message;
+                            }
                             if (inferFails >= InferFailLimit)
                             {
+                                if (!isCamera) skippedFrames -= inferFails;   // 이 열 장은 그 자리로 되돌려 다시 분석한다 — 건너뛴 것이 아니다
                                 inferFails = 0;
                                 double at = inferFailFromMs;
                                 string why = ex.Message;
@@ -653,6 +684,31 @@ namespace DetectView
             UpdateRoiUi();   // 끝까지 재생했으면 멈춘 것 — 구역을 편집할 수 있다
         }
 
+        // 끝에 닿으며 상태바에 띄운 '검출 실패로 건너뜀' 알림 (UI 스레드 전용) — 그대로 떠 있는 동안 그 사유 전문인 툴팁을 지우지 않는다(FailNoteShowing)
+        private string? _endFailNote;
+
+        // [UI] 파일 끝에 닿았다. skipped: 이번 재생에서 검출 실패로 건너뛴 프레임 수(처음 실패 skipFromMs · 마지막 사유 skipWhy — 툴팁) — 있으면 '재생 완료' 뒤에 붙인다
+        // (2026-12-18 둘째 리뷰 18번). replayEnded: 다시 보던 구간이 끝에 닿아 끝났다 — 보통 다시 보기 끝처럼 판정 줄을 띄운다(20번 — MainWindow.Replay.cs)
+        private void OnVideoEnded(int skipped, double skipFromMs, string? skipWhy, bool replayEnded)
+        {
+            OnVideoEnded();
+            string skipNote = skipped > 0
+                ? $" — 검출 실패로 {skipped}장 건너뜀 (처음 {FormatTime(Math.Max(0, skipFromMs), Math.Max(_durationMs, skipFromMs) >= 3_600_000, tenths: true)})"
+                : "";
+            if (replayEnded) OnReplayEndedAtEnd(skipNote);
+            else Txt_Status.Text += skipNote;
+            if (skipped > 0)
+            {
+                _endFailNote = Txt_Status.Text;
+                Txt_Status.ToolTip = skipWhy;   // 마지막 실패 사유의 전문 (UIA HelpText)
+            }
+            else if (_endFailNote != null)
+            {
+                _endFailNote = null;
+                Txt_Status.ToolTip = null;
+            }
+        }
+
         // 연 파일의 처음부터 프레임을 하나도 못 읽었다(프레임 없는 파일 · 디코딩 못 하는 코덱 — 열기는 됐다). 끝에 닿은 것처럼 멈추되 '재생 완료'라 하지 않는다
         private void OnNoFrames()
         {
@@ -711,7 +767,8 @@ namespace DetectView
 
         // [UI] 상태바에 실패 알림(분석 중단 · 검출하지 못한 한 장)이 아직 떠 있는가 — 그 사유 전문인 툴팁을 ApplyModeToUi 가 지우지 않게
         private bool FailNoteShowing() =>
-            (_analysisStopped && Txt_Status.Text.StartsWith("분석 중단", StringComparison.Ordinal)) || (_frameFailNote != null && Txt_Status.Text == _frameFailNote);
+            (_analysisStopped && Txt_Status.Text.StartsWith("분석 중단", StringComparison.Ordinal)) || (_frameFailNote != null && Txt_Status.Text == _frameFailNote)
+            || (_endFailNote != null && Txt_Status.Text == _endFailNote);
 
         // [UI] 검출한 프레임이 나왔다 — 위 알림이 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다)
         private void ClearFrameFailNote()

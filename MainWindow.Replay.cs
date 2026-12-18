@@ -68,6 +68,9 @@ namespace DetectView
             if (ev.Kind != ZoneEventKind.Incident || _mode != SourceMode.File || _file == null || _sahiBusy) return false;
             double start = Math.Max(0, ev.Ms - ev.DwellMs - ReplayLeadMs);
             double end = ev.Ms + ReplayTailMs;
+#if DEBUG
+            if (TestFaults.ReplayToEnd()) end = double.MaxValue;   // 시험용: 구간 끝을 영상 길이로 — 파일 끝에 닿아 끝나는 다시 보기 (DETECTVIEW_TEST_FAULTS=replay-to-end)
+#endif
             if (_durationMs > 0) end = Math.Min(end, _durationMs);
             // 구간을 시크보다 먼저 놓는다 — 루프는 시크를 꺼낸 뒤에 이것을 꺼낸다 (거꾸로면 시크만 먼저 꺼내 다시 보기 없이 지나갈 수 있다)
             Volatile.Write(ref _replayPending, new ReplayRange(start, end));
@@ -94,6 +97,20 @@ namespace DetectView
             Btn_PlayPause.Content = "재생";
             if (!_isUserDraggingSlider && !SeekPending) UpdateTimeText(atMs);   // 멈췄다 — 0.1초까지
             ShowReplayNote($"다시 보기 끝 — {FormatTime(atMs, Math.Max(_durationMs, atMs) >= 3_600_000, true)} 에서 멈춤 (재생하면 여기서부터 다시 분석)");
+            UpdateRoiUi();
+            ShowReviewStripFor(_replayItem);   // 본 자리에서 그 후보를 고른다 (판정 줄 — MainWindow.Review.cs)
+        }
+
+        // [UI] 다시 보던 구간이 파일 끝에 닿아 끝났다 (OnVideoEnded 가 '재생 완료'로 멈춘 뒤 — suffix 는 그 뒤에 붙일 '검출 실패로 건너뜀' 알림).
+        // 끝 프레임은 영상 길이보다 앞이라 구간 끝(길이로 자른다)에 못 닿는다 — 영상 끝 2초 안에 선언된 후보. 보통 다시 보기 끝처럼 판정 줄을 띄우되,
+        // 끝 뒤 재생은 처음부터라(_atEof) '여기서부터 다시 분석'이 아니라 그렇게 적는다 (2026-12-18 둘째 리뷰 20번, 사용자 선택 — 예전엔 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다)
+        private void OnReplayEndedAtEnd(string suffix)
+        {
+            _replayActive = false;
+            if (_mode != SourceMode.File) return;
+            double atMs;
+            lock (_lastFrameLock) atMs = _lastFramePosMs;   // 멈춘 화면의 프레임 (시간 칸은 '재생 완료'처럼 끝)
+            ShowReplayNote($"다시 보기 끝 — 영상 끝 {FormatTime(atMs, Math.Max(_durationMs, atMs) >= 3_600_000, true)} 에서 멈춤 (재생하면 처음부터){suffix}");
             UpdateRoiUi();
             ShowReviewStripFor(_replayItem);   // 본 자리에서 그 후보를 고른다 (판정 줄 — MainWindow.Review.cs)
         }

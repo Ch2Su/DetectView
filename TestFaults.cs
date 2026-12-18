@@ -39,12 +39,15 @@ namespace DetectView
     ///                     분석하는 사이 장치가 바뀌면 처음부터 다시 분석하는지(Test-NpuSwitch 4b — 평소엔 켠 뒤 TensorRT 로 바뀌는 수 초 안에 누를 때 등)
     ///   monitors-gone     모니터 목록 새로고침(RefreshMonitors)이 처음 한 번 뒤로는 빈 목록을 낸다(모니터를 뺀 것처럼 — HUD 루프의 모니터 확인은 그대로) —
     ///                     [화면 HUD] 를 시작하는 사이 [새로고침]으로 목록이 줄어도 누른 때의 모니터로 시작하는지(Test-ScreenHud — 예전엔 범위 밖 예외로 앱이 꺼졌다)
+    ///   replay-to-end     후보 장면 다시 보기의 구간 끝을 선언 2초 뒤가 아니라 영상 길이로 둔다 — 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 파일 끝에 닿는다:
+    ///                     영상 끝 2초 안에 선언된 후보를 다시 볼 때와 같은 길(Test-Incident 12 — 예전엔 판정 줄 없이 '재생 완료'로 끝났다)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
     /// 파일 훅은 재생 루프 스레드에서만, SAHI 훅은 정밀 분석 작업에서만 부른다 — 어느 쪽도 한 번에 하나라 락을 두지 않는다. 가짜 VLM(<see cref="VlmClient"/>)·TensorRT 준비 실패(<see cref="TrtPrepAsync"/>)·
-    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)·닫을 때의 종료 코드(<see cref="ClosedExitCode"/>)·모니터 목록(<see cref="Monitors"/>)은
-    /// 값을 돌려줘야 해서 #if DEBUG 로 감쌌다 (부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs · MainWindow.xaml.cs · MainWindow.Screen.cs)
+    /// 이벤트 목록 행 수(<see cref="EventListRows"/>)·VLM 순번(<see cref="VlmMainGpu"/>)·닫을 때의 종료 코드(<see cref="ClosedExitCode"/>)·모니터 목록(<see cref="Monitors"/>)·
+    /// 다시 보기 구간 끝(<see cref="ReplayToEnd"/>)은 값을 돌려줘야 해서 #if DEBUG 로 감쌌다
+    /// (부르는 쪽도 — MainWindow.Vlm.cs · MainWindow.Trt.cs · MainWindow.Events.cs · MainWindow.xaml.cs · MainWindow.Screen.cs · MainWindow.Replay.cs)
     /// </summary>
     internal static class TestFaults
     {
@@ -196,6 +199,9 @@ namespace DetectView
 
         /// <summary>[UI] 모니터 목록 새로고침이 찾은 목록 — monitors-gone 이면 처음 한 번 뒤로는 빈 목록 (MainWindow.Screen.cs RefreshMonitors — HUD 루프의 모니터 확인엔 걸지 않는다)</summary>
         public static List<MonitorInfo> Monitors(List<MonitorInfo> found) => !Has("monitors-gone") || s_monitorLists++ == 0 ? found : [];
+
+        /// <summary>[UI] 다시 보기 구간 끝을 영상 길이로 둘지 — replay-to-end (MainWindow.Replay.cs StartReplay)</summary>
+        public static bool ReplayToEnd() => Has("replay-to-end");
 
         private enum FakeVlmMode { Answer, Down, Absent }
 

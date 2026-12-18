@@ -95,6 +95,7 @@ namespace DetectView
                 _atEof = false;
                 _analysisStopped = false;
                 _frameFailNote = null;
+                _endFailNote = null;
 
                 // 영상 옆 구역 파일(<영상>.roi.json)을 읽는다 (재생 시작 전에 — 시작하면 편집이 꺼진다). 못 읽으면 사유를 상태바에
                 string? roiWarning = LoadRoi(path, file.FrameWidth, file.FrameHeight);
