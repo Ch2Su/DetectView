@@ -17,7 +17,13 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-18 저녁 — 지금 배포본 `3e814c3`** (`bfcd342` 에 둘째 리뷰(15~26번)의 앱 버그 6건과 덤 2건 수정을 더한 판 — 화면에 나온 프레임만 정밀 분석 · 검수 끝 판정 · 옮겨 간 화면의 구역 ·
+- **2026-12-18 밤 — 지금 배포본 `d913f21`** (`3e814c3` 에 둘째 리뷰 18 · 20번을 더한 판 — 파일 끝에서 검출 실패로 건너뛴 프레임 알림 · 파일 끝에 닿아 끝난 다시 보기, 문구는 사용자 선택.
+  docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,246,237 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다
+  (MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음). 띄우면 1.7초에 `(DirectML)`, 4.9초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.8 · 7.4초) ·
+  모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`replay-to-end`)은 없다.
+  `Run-All -ExeDir publish` **373 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 수는 앞 판과 같다: 새 단계(`Test-FileDetectFault` 3b · 6 라 · `Test-Incident` 12)는 모두 결함 주입이라 Release 에선 [INFO]).
+  스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-18 저녁 — `3e814c3` (`bfcd342` 에 둘째 리뷰(15~26번)의 앱 버그 6건과 덤 2건 수정을 더한 판 — 화면에 나온 프레임만 정밀 분석 · 검수 끝 판정 · 옮겨 간 화면의 구역 ·
   HUD 시작 중 모니터 목록 · 정밀 분석 중 장치 전환 · CSV 라벨 · 연속 검출 실패 수 · 세션 해제를 추론 락 안에서. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,245,670 바이트**(141.4 MB).
   임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
   띄우면 1.8초에 `(DirectML)`, 5.1초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.9 · 10.9초) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
