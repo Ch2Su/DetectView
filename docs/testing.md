@@ -67,6 +67,8 @@ pwsh tests/ui/Test-Roi.ps1 -ExeDir publish   # 한 파일만
 - **배속**: `Measure-PlaybackRate` — 슬라이더(영상 시각)가 벽시계 2초 동안 나아간 양. 슬라이더는 길이를 안 뒤에만 움직인다
 - **결함 주입**(Debug 빌드만 — `TestFaults.cs`, 환경 변수 `DETECTVIEW_TEST_FAULTS`): `hud-create-fail` · `hud-capture-lost` · `hud-detect-fail` · `file-detect-once` · `file-detect-fail` · `file-detect-step` ·
   `file-detect-stuck` · `file-show-late` · `file-seek-late` · `file-loop-throw` · `sahi-wait-swap` · `monitors-gone` · `replay-to-end` · `close-log` · `event-rows-2` · `trt-prep-fail` · `replay-seek-slow` · `box-tiny-hidpi` · `sahi-analysis-stop` · `vfr-scan-late` · `dxgi-redup-fail` · `dxgi-map-fail` · `replay-end-late` · `file-end-late` · `scan-late` · 가짜 VLM `vlm-fake` · `vlm-down` · `vlm-absent`. Release 에선 훅이 컴파일되지 않아 그 단계는 [INFO] 로 건너뛴다.
+  앱 코드가 `#if DEBUG` 없이 부르는 훅은 `[Conditional("DEBUG")]` 를 붙여 **`TestFaults.cs` 의 `#if DEBUG` 구역 밖에** 둔다(몸통만 `#if DEBUG`) — 구역 안에 두면 Debug 는 되고 Release 빌드가 '정의 없음'으로 깨진다
+  (2026-12-19 넷째 리뷰의 훅 둘이 그랬다 — 결함 훅을 더하면 `dotnet build -c Release` 도 돌린다)
   결함은 **`Start-DetectView -Faults`** 로만 건다 — 환경 변수를 띄우는 순간만 그 값으로(빈 값이면 지운 채) 두고 곧바로 처음 값으로 되돌린다. 테스트에서 환경 변수를 직접 바꾸지 말 것
   (예전엔 테스트마다 직접 바꾸고 결함 없는 실행은 지우지 않아, 셸에 그 변수가 남아 있으면 결함 없는 실행에 섞였다 — 2026-12-12)
 - **스크립트는 UTF-8 BOM 으로 저장한다**(Windows PowerShell 5.1 이 한국어 문자열을 깨뜨리지 않게). pwsh 는 BOM 없이도 읽어서 도구가 다시 쓰며 BOM 을 빼먹어도 모르고 지나간다 —

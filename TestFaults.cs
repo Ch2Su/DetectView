@@ -189,6 +189,24 @@ namespace DetectView
 #endif
         }
 
+        /// <summary>[재생 루프] 다시 보기 구간 끝에서 멈춘 뒤 끝 알림을 보내기 전 — replay-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void ReplayEndLate(Func<bool> pending)
+        {
+#if DEBUG
+            if (Has("replay-end-late")) WaitUntil(pending, 1500);
+#endif
+        }
+
+        /// <summary>[재생 루프] 파일 끝을 읽은 뒤 '재생 완료' 알림을 보내기 전 — file-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void FileEndLate(Func<bool> pending)
+        {
+#if DEBUG
+            if (Has("file-end-late")) WaitUntil(pending, 1500);
+#endif
+        }
+
 #if DEBUG
         /// <summary>[UI] 가짜 VLM — vlm-fake · vlm-down · vlm-absent 중 하나가 있으면 그것, 없으면 null(진짜 Ollama)</summary>
         public static IVlmClient? VlmClient() =>
@@ -253,24 +271,6 @@ namespace DetectView
             var sw = Stopwatch.StartNew();
             while (!atEof() && sw.ElapsedMilliseconds < 60_000) await Task.Delay(50);
             await Task.Delay(300);
-        }
-
-        /// <summary>[재생 루프] 다시 보기 구간 끝에서 멈춘 뒤 끝 알림을 보내기 전 — replay-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
-        [Conditional("DEBUG")]
-        public static void ReplayEndLate(Func<bool> pending)
-        {
-#if DEBUG
-            if (Has("replay-end-late")) WaitUntil(pending, 1500);
-#endif
-        }
-
-        /// <summary>[재생 루프] 파일 끝을 읽은 뒤 '재생 완료' 알림을 보내기 전 — file-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
-        [Conditional("DEBUG")]
-        public static void FileEndLate(Func<bool> pending)
-        {
-#if DEBUG
-            if (Has("file-end-late")) WaitUntil(pending, 1500);
-#endif
         }
 
         private static void WaitUntil(Func<bool> done, int maxMs)
