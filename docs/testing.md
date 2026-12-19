@@ -467,6 +467,8 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-19 저녁, 데스크탑 — 배포본 `b7a4595`**(docs/build-deploy.md '배포 이력' — 다섯째 리뷰를 고친 판): `Run-All -ExeDir publish` **379 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
+  파일별 수는 앞 배포본(`ca8f08b`)과 같다(새 단계 — `Test-FileDetectFault` 9d · 9e · `Test-VfrPlayback` 두 결함 · `Test-ScreenHud` 2d · 2e — 는 모두 결함 주입이라 Release 에선 [INFO] 로 건너뛴다). Debug 판은 아래
 - **2026-12-19, 데스크탑 — 다섯째 리뷰의 권장 4건과 방어 묶음을 고친 판**(DXGI 매핑만 실패할 때 GDI 로 · 드문 새 화면의 캡처 오류 · 다시 보기 그만둔 알림 경합 · VFR 다시 시크 중 일시정지 + 닫는 창 확인 셋 · 정밀 분석 실패 문구 · VFR 다시 시크의 구간 순서 · 한 장 보기 중 길이 바뀜):
   Debug `Run-All` **555 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음). 앞(532)에서 는 23 은 새 단계다 — `Test-FileDetectFault` 79 → 86(9d · 9e — 앱을 하나 더 띄운다) ·
   `Test-VfrPlayback` 51 → 62(`vfr-reseek-late` · `step-read-late` — 앱을 둘 더 띄운다) · `Test-ScreenHud` 49 → 54(2d · 2e). 새 검사는 모두 고치기 전 빌드(결함 훅과 테스트만 넣은 것)에서 먼저 실패했다

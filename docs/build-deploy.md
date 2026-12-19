@@ -17,7 +17,14 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-19 — 지금 배포본 `ca8f08b`** (`d913f21` 에 셋째 리뷰(`fca8dbd` — 권장 5건과 방어 묶음) · 넷째 리뷰(`45859a9` — 권장 6건과 방어 묶음 셋) · Release 빌드 고침(`ca8f08b`)을 더한 판.
+- **2026-12-19 저녁 — 지금 배포본 `b7a4595`** (`ca8f08b` 에 다섯째 리뷰(`b7a4595` — 권장 4건과 방어 묶음)를 더한 판 — DXGI 매핑만 실패할 때 GDI 로 · 드문 새 화면의 캡처 오류 ·
+  다시 보기 그만둔 알림 경합 · VFR 다시 시크 중 일시정지 + 닫는 창 확인 셋 등. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,250,702 바이트**(141.4 MB).
+  임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
+  띄우면 2.0초에 `(DirectML)`, 5.3초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 3.2 · 8.0초) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
+  Release DLL 에 새 결함 이름(`replay-cancel-late` · `vfr-reseek-late` · `step-read-late` · `dxgi-map-fail-all` · `dxgi-map-sparse`)은 없다.
+  `Run-All -ExeDir publish` **379 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 수는 앞 판과 같다: 새 단계는 모두 결함 주입이라 Release 에선 [INFO]).
+  앱의 전용 GPU 메모리는 한 장에만(TensorRT 319 MiB · DirectML 316 MiB, 다른 장 0). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-19 — `ca8f08b` (`d913f21` 에 셋째 리뷰(`fca8dbd` — 권장 5건과 방어 묶음) · 넷째 리뷰(`45859a9` — 권장 6건과 방어 묶음 셋) · Release 빌드 고침(`ca8f08b`)을 더한 판.
   docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,250,084 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다
   (MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음). 띄우면 1.8초에 `(DirectML)`, 5.1초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.9 · 8.0초) ·
   모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`replay-end-late` · `file-end-late` · `scan-late` · `dxgi-map-fail`)은 없다.
