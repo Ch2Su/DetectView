@@ -43,6 +43,13 @@ namespace DetectView
     ///                     영상 끝 2초 안에 선언된 후보를 다시 볼 때와 같은 길(Test-Incident 12 — 예전엔 판정 줄 없이 '재생 완료'로 끝났다)
     ///   replay-seek-slow  후보 장면 다시 보기가 실린 시크를 루프가 꺼낸 뒤 그 첫 읽기를 1.5초까지 붙든다 — grab 으로 시크하는 파일(VFR)이 목표를 따라가는 동안처럼:
     ///                     그사이 다른 곳으로 옮기면 그 읽기는 '멈춤'(superseded)이 된다. 다시 보기 알림이 걷히는지(Test-FileDetectFault 9b — 예전엔 알림이 남은 채 평소대로 기록됐다)
+    ///   replay-cancel-late 다시 보던 중에 다른 곳으로 옮겨 루프가 다시 보기를 그만둘 때, 그 알림을 UI 로 보내기 전에 새 [다시 보기]를 1.5초까지 기다린다 —
+    ///                     그 틈에 누른 새 다시 보기가 옛 알림에 지워지지 않는지(Test-FileDetectFault 9d · 9e — 2026-12-19 다섯째 리뷰. 평소엔 옮긴 프레임을 처리하는 수십 ms)
+    ///   vfr-reseek-late   파일의 첫 프레임을 읽기 전에 시크가 올 때까지 3초까지 붙들고(열자마자 재생 중에 옮긴 것처럼 — VFR 을 알아보기 전의 프레임 시크가 되게),
+    ///                     그 시크에서 VFR 로 드러나 grab 으로 다시 시크를 걸기 직전에 재생이 멈출 때까지 1.5초까지 기다린다 — 그 틈에 누른 일시정지 · [정밀 분석]이
+    ///                     목표 자리의 프레임을 보이는지(Test-VfrPlayback — 2026-12-19 다섯째 리뷰. 평소엔 그 한 프레임을 읽는 사이)
+    ///   step-read-late    멈춘 채 옮긴 한 장(한 장 보기)마다 시크를 꺼낸 뒤 그 읽기를 2.5초 늦추고(VFR 을 멀리 grab 으로 따라가는 동안처럼), VFR 로 드러난 파일의
+    ///                     길이 다시 재기를 그 읽기가 붙들린 동안으로 미룬다 — 그사이 길이가 바뀌어도 슬라이더가 옛 프레임 자리로 돌아가지 않는지(Test-VfrPlayback — 다섯째 리뷰 '봐 줄 것' ②)
     ///   box-tiny-hidpi    박스를 그릴 때 배율이 450% 인 것처럼(픽셀/DIP 4.5) 하고 모든 상자를 가장 작게(4 장치 픽셀) — 테두리가 상자보다 두꺼워도 그리기가 터지지 않는지
     ///                     (Test-FileDetectFault 11 — 예전엔 음수 폭의 사각형으로 예외가 나 앱이 꺼졌다. 이 PC 는 배율 100%)
     ///   sahi-analysis-stop [정밀 분석]이 검출 한 번을 마친 뒤 재생 루프가 '분석 중단'을 알린 것처럼 1초 자리로 되돌린다(프로세스당 한 번) — 그 뒤 나온 옛 프레임의 결과가
@@ -58,7 +65,12 @@ namespace DetectView
     ///   dxgi-redup-fail   HUD 의 첫 DXGI 캡처가 2초 뒤 한 번 복제를 버리고(접근 상실처럼), 이어지는 다시 복제는 크기가 바뀐 것처럼 스테이징 텍스처를 새로 만들다 한 번 실패한다 —
     ///                     그 뒤 다시 복제해 이어 가는지(Test-ScreenHud — 예전엔 만든 복제가 새고 해제된 스테이징을 다시 썼다)
     ///   dxgi-map-fail     HUD 의 첫 DXGI 캡처가 처음 새 화면을 매핑한 지 2초 뒤부터 매핑(Map)이 늘 E_OUTOFMEMORY 로 실패한다(새 화면은 그대로 받는다 —
-    ///                     AcquireNextFrame 은 성공) — 3초 넘게 이어지면 캡처를 새로 만들어 이어 가는지(Test-ScreenHud 2c — 2026-12-19 넷째 리뷰 36번)
+    ///                     AcquireNextFrame 은 성공) — 3초 넘게 이어지면 캡처를 새로 만들어 이어 가는지(Test-ScreenHud 2c — 2026-12-19 넷째 리뷰 36번).
+    ///                     새 화면이 드물어도(시간 초과가 사이사이 끼어도) 다시 만들기 전에 FPS 칸에 '캡처 오류'가 뜨는지(Test-ScreenHud 2e — 다섯째 리뷰 H1)
+    ///   dxgi-map-fail-all 프로세스의 첫 매핑 2초 뒤부터 모든 DXGI 캡처의 매핑이 늘 E_OUTOFMEMORY 로 실패한다(다시 만든 캡처 · GDI 뒤 다시 연 캡처도) —
+    ///                     DXGI 를 다시 만들어도 매핑만 실패하면 사유가 붙은 GDI 로 넘어가는지(Test-ScreenHud 2d — 2026-12-19 다섯째 리뷰 H1)
+    ///   dxgi-map-sparse   (dxgi-map-fail 과 함께) DXGI 캡처의 매핑 실패가 이어지는 동안 캡처를 한 번 걸러 새 화면 없이 시간 초과로 돌려보낸다 — 새 화면이 드물어도
+    ///                     다시 만들기 전에 FPS 칸에 '캡처 오류'가 뜨는지(Test-ScreenHud 2e — 화면에 다른 움직임이 있으면 결함 없이는 시간 초과가 끼지 않는다)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -163,6 +175,47 @@ namespace DetectView
         {
 #if DEBUG
             if (pending && Has("file-seek-late")) Thread.Sleep(1000);
+#endif
+        }
+
+        /// <summary>[재생 루프] 다시 보기를 그만둔 알림을 UI 로 보내기 전 — replay-cancel-late 면 새 [다시 보기](pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void ReplayCancelLate(Func<bool> pending)
+        {
+#if DEBUG
+            if (Has("replay-cancel-late")) WaitUntil(pending, 1500);
+#endif
+        }
+
+        /// <summary>[재생 루프] 시크 직후 VFR 로 드러나 다시 시크를 걸기 직전 — vfr-reseek-late 면 재생이 멈출 때(paused)까지 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void VfrReseekLate(Func<bool> paused)
+        {
+#if DEBUG
+            if (Has("vfr-reseek-late")) WaitUntil(paused, 1500);
+#endif
+        }
+
+        /// <summary>[재생 루프, _captureLock 안] 파일 프레임을 읽기 직전 — step-read-late 면 한 장 보기(step)의 읽기를 2.5초 늦춘다 (시크는 이미 꺼냈다).
+        /// 붙들린 동안은 <see cref="StepReadScanAsync"/> 가 기다리던 길이 다시 재기를 놓아준다</summary>
+        [Conditional("DEBUG")]
+        public static void StepRead(bool step)
+        {
+#if DEBUG
+            if (!step || !Has("step-read-late")) return;
+            s_stepReading = true;
+            Thread.Sleep(2500);
+            s_stepReading = false;
+#endif
+        }
+
+        /// <summary>[재생 루프, _captureLock 안] 기다리는 시크를 꺼내기 직전 — vfr-reseek-late 면 이 파일의 첫 프레임을 읽기 전(anyFrame 거짓)에 시크가 올 때까지(pending) 3초까지 붙든다.
+        /// 이 시험의 표본(vfr_cfrmeta.mp4)은 30fps 구간을 FPS 23 으로 읽어 재생 0.4초쯤이면 VFR 로 알아본다 — 그 전에 재생 중의 시크가 오게</summary>
+        [Conditional("DEBUG")]
+        public static void HoldFirstRead(bool anyFrame, Func<bool> pending)
+        {
+#if DEBUG
+            if (!anyFrame && Has("vfr-reseek-late")) WaitUntil(pending, 3000);
 #endif
         }
 
@@ -273,6 +326,14 @@ namespace DetectView
             await Task.Delay(300);
         }
 
+        /// <summary>[UI] VFR 로 드러난 파일의 길이 다시 재기 직전 — step-read-late 면 한 장 보기의 읽기가 붙들린 동안(<see cref="StepRead"/>)이 될 때까지 20초까지 기다린다 (MainWindow.File.cs)</summary>
+        public static async Task StepReadScanAsync()
+        {
+            if (!Has("step-read-late")) return;
+            var sw = Stopwatch.StartNew();
+            while (!s_stepReading && sw.ElapsedMilliseconds < 20_000) await Task.Delay(20);
+        }
+
         private static void WaitUntil(Func<bool> done, int maxMs)
         {
             var sw = Stopwatch.StartNew();
@@ -308,13 +369,19 @@ namespace DetectView
             return true;
         }
 
-        /// <summary>[HUD 루프] DXGI 캡처가 새 화면을 매핑한 직후(매핑이 성공했을 때) — dxgi-map-fail 이면 처음 매핑한 캡처가 그 첫 매핑 2초 뒤부터 늘 참:
-        /// 부르는 쪽이 매핑을 풀고 결과를 E_OUTOFMEMORY 로 바꾼다. 캡처를 새로 만들면 대상이 아니다(새 객체)</summary>
+        /// <summary>[HUD 루프] dxgi-map-sparse: DXGI 캡처의 매핑 실패가 이어지는 동안 부를 때마다 참 · 거짓을 번갈아 — 참이면 부르는 쪽이 새 화면 없이 시간 초과로 돌아간다
+        /// (화면이 초당 10번보다 드물게 바뀌어 매핑 실패 사이사이 시간 초과가 끼는 것처럼 — 화면에 다른 움직임이 있으면 결함 없이는 안 생긴다)</summary>
+        public static bool DxgiSparseFrames() => Has("dxgi-map-sparse") && (s_sparseFlip = !s_sparseFlip);
+
+        /// <summary>[HUD 루프] DXGI 캡처가 새 화면을 매핑한 직후(매핑이 성공했을 때) — 참이면 부르는 쪽이 매핑을 풀고 결과를 E_OUTOFMEMORY 로 바꾼다.
+        /// dxgi-map-fail: 처음 매핑한 캡처만 그 첫 매핑 2초 뒤부터 늘 참 — 캡처를 새로 만들면 대상이 아니다(새 객체).
+        /// dxgi-map-fail-all: 프로세스의 첫 매핑 2초 뒤부터 모든 캡처에서 늘 참 — 다시 만든 캡처도 매핑만 실패한다(생성은 되고 새 화면도 받는다)</summary>
         public static bool DxgiMapFail(object capture)
         {
-            if (!Has("dxgi-map-fail")) return false;
+            bool all = Has("dxgi-map-fail-all");
+            if (!all && !Has("dxgi-map-fail")) return false;
             if (s_mapFailTarget == null) { s_mapFailTarget = capture; s_mapFailFirst = Stopwatch.GetTimestamp(); }
-            return ReferenceEquals(capture, s_mapFailTarget) && Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds >= 2000;
+            return (all || ReferenceEquals(capture, s_mapFailTarget)) && Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds >= 2000;
         }
 
         private enum FakeVlmMode { Answer, Down, Absent }
@@ -369,10 +436,12 @@ namespace DetectView
         private static bool s_sahiWaitDone;    // sahi-wait-swap — 프로세스당 한 번
         private static int s_monitorLists;     // monitors-gone — 지금까지 낸 목록 수 (UI 스레드만)
         private static bool s_sahiStopDone;    // sahi-analysis-stop — 프로세스당 한 번
+        private static volatile bool s_stepReading;   // step-read-late — 재생 루프가 한 장 보기의 읽기를 붙들고 있다 (UI 의 길이 다시 재기가 읽는다)
         private static object? s_redupTarget;  // dxgi-redup-fail 의 대상 캡처 (HUD 루프 스레드만)
         private static long s_redupFirstCall;
         private static bool s_redupDropped, s_redupFailDone;
-        private static object? s_mapFailTarget;   // dxgi-map-fail 의 대상 캡처 — 처음 매핑한 것 (HUD 루프 스레드만)
+        private static bool s_sparseFlip;         // dxgi-map-sparse 의 번갈이 (HUD 루프 스레드만)
+        private static object? s_mapFailTarget;   // dxgi-map-fail 의 대상 캡처 — 처음 매핑한 것 (HUD 루프 스레드만). dxgi-map-fail-all 은 그 첫 매핑 시각만 쓴다
         private static long s_mapFailFirst;
 #endif
     }

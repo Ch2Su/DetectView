@@ -171,6 +171,7 @@ namespace DetectView
             if (Txt_Status.Text == $"파일: {shortName}") Txt_Status.Text = AnalyzingStatus(shortName);
 #if DEBUG
             await TestFaults.VfrScanLateAsync(() => _atEof);   // 시험용: 재는 동안 파일 끝에 닿는 긴 파일처럼 (DETECTVIEW_TEST_FAULTS=vfr-scan-late)
+            await TestFaults.StepReadScanAsync();              // 시험용: 멈춘 채 옮긴 한 장을 읽는 사이에 길이가 바뀌게 (DETECTVIEW_TEST_FAULTS=step-read-late)
             if (gen != _loadGeneration || _mode != SourceMode.File) return;
 #endif
             var (f, d) = await Task.Run(() => VideoFileReader.ScanFrames(path, () => gen != Volatile.Read(ref _loadGeneration)));
@@ -189,9 +190,11 @@ namespace DetectView
         // 그 바뀜을 시크로 받아 '재생 완료'가 풀리고, 재생하면 처음부터가 아니라 그 끝을 다시 읽었다(2026-12-19 셋째 리뷰 — Test-VfrPlayback 결함 vfr-scan-late)
         // 멈춰 있으면 엄지를 보이는 프레임 자리(끝이면 끝)로 옮기고 시각 표시도 고친다(재생 중이면 루프가 다음 프레임에) — 길이를 모르는 동안 슬라이더는 0~1 이라 값이 0·1 에 붙어 있어,
         // 예전엔 멈춘 채 길이 분석이 끝나면 시각이 00:00.0 으로 바뀌고 엄지는 처음에 남았다([정밀 분석] · 다시 보기 끝 · 분석 중단으로 멈춘 화면도 — 2026-12-19 넷째 리뷰 33번)
+        // 보일 프레임을 만드는 중이면(_stepping — 시크는 꺼냈다 · 한 장 보기 요청 _stepRequest) 옮기지 않는다: 그 프레임이 나오며 엄지 · 시각을 맞춘다. 멈춘 채 옮긴 한 장을
+        // 읽는 사이(VFR 을 멀리 grab 으로 따라가면 수 초) 끝나면, 예전엔 엄지가 보이던 프레임(옮기기 전) 자리로 돌아가 한 장이 나올 때까지 그쪽을 가리켰다 (다섯째 리뷰 '봐 줄 것' ②)
         private void SetSliderMaximum(double max)
         {
-            bool paused = !_isPlaying && !_isUserDraggingSlider && !SeekPending;
+            bool paused = !_isPlaying && !_isUserDraggingSlider && !SeekPending && !_stepping && Volatile.Read(ref _stepRequest) == 0;
             _isPlaybackUpdatingSlider = true;
             VideoSlider.Maximum = max;
             if (paused && (_atEof || !double.IsNaN(_shownFrameMs))) VideoSlider.Value = _atEof ? max : Math.Min(_shownFrameMs, max);

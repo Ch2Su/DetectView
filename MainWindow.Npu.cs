@@ -191,6 +191,9 @@ namespace DetectView
         /// </summary>
         private async Task SwitchToAsync(InferenceDevice target)
         {
+            // 창을 닫는 중이면 새로 준비하지 않는다 — OnClosed 가 재생 루프를 기다리는(await) 동안엔 _inferenceClosed 가 아직 서지 않아, 그사이 끝난 켤 때의 확인
+            // (InitInferenceDeviceAsync) · 앞 준비의 finally 가 TensorRT 엔진 만들기 같은 새 준비를 닫히는 창에서 시작할 수 있었다 (2026-12-19 다섯째 리뷰 M4)
+            if (_closing || _inferenceClosed) return;
             if (target == InferenceDevice.Gpu) { await SwitchToGpuAsync(); return; }
             _wantDevice = target;
             _deviceError = null;

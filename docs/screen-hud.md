@@ -83,6 +83,12 @@
 - **새 화면의 매핑(`Map`) 실패는 따로 센다**(`OnMapFailure` · `_mapFailSinceTicks`): 장치 제거면 곧바로 던지고, 그 밖(E_OUTOFMEMORY 등 — 기다리면 될 코드도 봐주지 않는다)은 첫 매핑 실패에서 3초 넘게 이어지면 던진다 —
   그 시계는 **매핑이 될 때만** 지운다. 매핑은 새 화면을 받은(`AcquireNextFrame` 성공) 뒤에야 하는데 위 3초 시계는 새 화면 · 시간 초과마다 지워져, 매핑만 계속 실패하면 3초에 영영 닿지 않았다 —
   다시 만들지도 GDI 로 넘어가지도 않고 화면이 바뀔 때마다 캡처 오류만 났다(2026-12-19 넷째 리뷰 36번 · `Test-ScreenHud` 결함 `dxgi-map-fail` — 다시 만든 캡처는 결함 대상이 아니라 이어 간다)
+  - 던질 때 실패 코드를 담는다(`ScreenCaptureLostException.MapFailureCode`). HUD 루프는 **마지막으로 DXGI 캡처가 화면을 준 뒤 매핑 실패로 잃은 수**(`dxgiMapLosses` — DXGI 의 화면을 받을 때만 0,
+    GDI 의 화면으로는 지우지 않는다)를 세어 첫 번째엔 DXGI 를 한 번 다시 만들고(잠깐의 실패면 풀린다), 둘째부터는 DXGI 를 만들지 않고 사유가 붙은 GDI(`캡처 GDI (DXGI 매핑 실패: 0x…)` · 툴팁에 사유)로 간다.
+    DXGI 생성자는 매핑하지 않아 다시 만들기는 늘 되므로, 이 셈이 없으면 3초마다 DXGI 를 다시 만들 뿐 GDI 로는 끝내 안 넘어갔다(2026-12-19 다섯째 리뷰 H1 · 결함 `dxgi-map-fail-all`).
+    GDI 뒤의 DXGI 재시도(아래)가 또 매핑만 실패하면 3초 유예 뒤 잃자마자 GDI 로 돌아온다 — 그 3초는 `캡처 오류`, 재시도 간격은 시도마다 늘어난다(30초까지)
+  - 매핑 실패가 이어지는 동안(`DxgiScreenCapture.MapFailing`) 새 화면 없이 돌아온 시간 초과는 캡처 오류 시각을 지우지 않는다 — 지우면 화면이 초당 10번보다 드물게 바뀔 때
+    매핑 실패 사이사이에 지워져 1초 문턱에 못 닿고, `캡처 오류 (재시도 중)` 대신 옛 박스가 남은 채 `대기 (화면 변화 없음)` 이 보였다(다섯째 리뷰 H1 · `Test-ScreenHud` 2e)
 - 다시 복제(`CreateDuplication`)가 복제를 넘기기 전에 실패하면(회전 · 스테이징 텍스처 만들기) 만든 복제를 그 자리에서 놓고, 해제한 스테이징은 비워 다음 다시 복제가 새로 만든다 —
   SharpGen 은 종료자에서 COM 객체를 놓지 않는다(2026-12-19 셋째 리뷰 High 2 — 예전엔 그 복제가 앱을 끌 때까지 남고, 크기가 그대로인 다음 다시 복제가 해제한 스테이징을 다시 써 `캡처 끊김` 에 머물렀다.
   `Test-ScreenHud` 결함 `dxgi-redup-fail`)
@@ -91,7 +97,8 @@
 - `ScreenLoop` 이 같은 루프 스레드에서 해제하고 모니터를 장치 이름으로 다시 읽어 새로 만든다. **DXGI 를 쓴 적 있는 HUD 는 `DxgiScreenCapture` 를 바로 연다**
   (`ScreenCapture.Create` 는 DXGI 가 안 되면 곧바로 GDI 라, 잠긴 동안 다시 만들면 GDI 로 떨어진다). 생성 실패는 `ClassifyCreateFailure` 로 가른다 —
   기다리면 될 것(Wait)은 캡처 없이 0.5·1·2초 뒤 2초마다 다시 열고(그때마다 장치를 새로 만든다 — 0.2초씩), 잠깐일 수도 있는 것(Grace: UNSUPPORTED·장치 생성 실패·출력 못 찾음)은 3초까지 그렇게 기다리며,
-  회전(Fallback)이나 Grace 초과면 사유가 붙은 GDI(`ScreenCapture.Fallback`). 처음부터 GDI 였던 HUD 는 `ScreenCapture.Create` 로 만든다(GDI 까지 실패하면 0.5·1·2·4초 뒤 5초마다)
+  회전(Fallback)이나 Grace 초과면 사유가 붙은 GDI(`ScreenCapture.Fallback`) — 다시 만든 DXGI 캡처도 매핑만 실패해 또 잃었으면(위) DXGI 를 만들지 않고 곧바로 그리로.
+  처음부터 GDI 였던 HUD 는 `ScreenCapture.Create` 로 만든다(GDI 까지 실패하면 0.5·1·2·4초 뒤 5초마다)
 - GDI 로 떨어져도 DXGI 를 쓴 적 있으면 3초마다 DXGI 를 다시 열어 본다(TDR 끝, 0°↔180° 회전 되돌림). `D3D11CreateDevice` 가 한 번에 0.18~0.24초라 그동안 루프가 멈춰서
   장치까지 만든 시도마다 간격을 두 배로(30초까지). 처음부터 GDI 면(환경 탓) 다시 시도하지 않는다
 - 루프는 1초마다 `GetMonitors`(약 10 µs)로 대상 모니터를 장치 이름으로 확인한다. 영역(X·Y·W·H)이 바뀌면 오버레이·무시 영역·상태바를 새 좌표로 맞추고, 캡처는 GDI 만 새로 만든다 —

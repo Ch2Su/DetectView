@@ -232,6 +232,58 @@ function Stop-DetectView($Proc) {
     try { $null = $Proc.WaitForExit(10000) } catch { }
 }
 
+# 화면을 계속 바꾸는 작은 창을 따로 띄운다 — DXGI 는 화면이 바뀔 때만 새 화면을 줘서, 새 화면이 와야 도는 결함(매핑 실패 등)을 이것으로 돌린다.
+# 일시정지·재개로 새 화면을 만들면 재개의 강제 갱신 길(_hudForceRefresh)이 섞여 '화면이 드물게 바뀌는' 경우를 못 본다 (Test-ScreenHud 2d · 2e).
+# 지금 셸과 같은 PowerShell 을 콘솔 창 없이 따로 띄운 WPF 창: 주 모니터(HUD 기본 대상) 왼쪽 위 160×160 DIP, 맨 위, 띄울 때 활성화하지 않고(포커스를 뺏지 않음)
+# 작업 표시줄에도 없다. 메인 창은 (40,40) 으로 옮겨 두므로 그 상태바(HUD 캡처 무시 영역)와 겹치지 않는다. $IntervalMs 마다 색을 바꾼다.
+# 창이 뜬 것을 표시 파일로 확인한 뒤 프로세스를 돌려준다(15초 안에 안 뜨면 던진다). 끄는 건 Stop-ScreenBlinker — 그 프로세스만 끈다
+function Start-ScreenBlinker([int]$IntervalMs = 300) {
+    $ready = Join-Path ([IO.Path]::GetTempPath()) ('DetectView-blinker-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '.ready')
+    $script = @'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$w = [System.Windows.Window]::new()
+$w.Title = 'DetectView UI test screen blinker'
+$w.WindowStyle = [System.Windows.WindowStyle]::None
+$w.ResizeMode = [System.Windows.ResizeMode]::NoResize
+$w.ShowInTaskbar = $false
+$w.ShowActivated = $false
+$w.Topmost = $true
+$w.WindowStartupLocation = [System.Windows.WindowStartupLocation]::Manual
+$w.Left = 0; $w.Top = 0; $w.Width = 160; $w.Height = 160
+$colors = @([System.Windows.Media.Brushes]::Red, [System.Windows.Media.Brushes]::Lime, [System.Windows.Media.Brushes]::Blue, [System.Windows.Media.Brushes]::Yellow)
+$state = @{ I = 0 }
+$w.Background = $colors[0]
+$timer = [System.Windows.Threading.DispatcherTimer]::new()
+$timer.Interval = [TimeSpan]::FromMilliseconds(__INTERVAL__)
+$timer.add_Tick({ $state.I = ($state.I + 1) % $colors.Count; $w.Background = $colors[$state.I] })
+$w.Show()
+$timer.Start()
+[IO.File]::WriteAllText('__READY__', 'up')
+[System.Windows.Threading.Dispatcher]::Run()
+'@
+    $script = $script.Replace('__INTERVAL__', "$IntervalMs").Replace('__READY__', $ready.Replace("'", "''"))
+    $psi = [Diagnostics.ProcessStartInfo]::new([Diagnostics.Process]::GetCurrentProcess().MainModule.FileName)
+    # 인자는 한 문자열로 — Windows PowerShell 5.1(.NET Framework)엔 ArgumentList 가 없다. Base64 라 따옴표가 필요 없다
+    $psi.Arguments = '-NoProfile -NonInteractive -Sta -EncodedCommand ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true   # 콘솔 창 없이. 창 모양(WindowStyle)은 주지 않는다 — 주면 WPF 창의 첫 표시가 그 모양(숨김 등)으로 바뀔 수 있다
+    $p = [Diagnostics.Process]::Start($psi)
+    $null = WaitFor { $p.HasExited -or (Test-Path -LiteralPath $ready) } 15000
+    $shown = Test-Path -LiteralPath $ready
+    Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    if (-not $shown) {
+        $why = if ($p.HasExited) { "종료 코드 $($p.ExitCode)" } else { '15초 안에 안 뜸' }
+        Stop-ScreenBlinker $p
+        throw "화면을 바꾸는 창을 띄우지 못함 ($why)"
+    }
+    $p
+}
+function Stop-ScreenBlinker($Proc) {
+    if (-not $Proc) { return }
+    try { if (-not $Proc.HasExited) { $Proc.Kill() } } catch { }
+    try { $null = $Proc.WaitForExit(5000) } catch { }
+}
+
 # "파일 열기" → 대화상자에 경로 입력 → 열기. 대화상자가 닫힐 때까지 기다린다
 function Open-VideoFile($Root, [string]$Path) {
     Click (ByName $Root '파일 열기')

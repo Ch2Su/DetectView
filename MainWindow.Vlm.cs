@@ -88,6 +88,9 @@ namespace DetectView
             catch (OperationCanceledException) { return; }   // 창을 닫는 중
             catch (Exception ex) { reason = ex.Message; }    // 이벤트 핸들러에서 새면 앱이 죽는다
             finally { _vlmChecking = false; }
+            // 확인하는 사이 창을 닫기 시작했다 — 켜지 않는다. OnClosed 가 재생 루프를 기다리는(await) 동안엔 확인이 취소되지 않아(_vlmLife 는 그 뒤에 취소된다),
+            // 예전엔 그사이 끝난 확인이 일꾼을 세우고 모델 올리기를 보내 닫을 때의 내리기와 엇갈릴 수 있었다 (2026-12-19 다섯째 리뷰 M4)
+            if (_closing) return;
 
             if (reason != null)
             {

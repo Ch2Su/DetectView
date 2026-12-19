@@ -24,6 +24,12 @@
 #       dxgi-map-fail    → 첫 매핑 2초 뒤부터 매핑(Map)만 늘 실패(새 화면은 받는다) → 첫 실패에서 3초 넘게 지난 실패에서 캡처를 새로 만들어(재연결 1) DXGI 로 이어 가고,
 #                          다시 만든 캡처가 새 화면을 줌 (2026-12-19 넷째 리뷰 36번 — 예전엔 새 화면을 받을 때마다 유예 시계가 지워져 3초에 닿지 않았다:
 #                          다시 만들지도 GDI 로 넘어가지도 않고 화면을 받을 때마다 캡처 오류만 났다)
+#       dxgi-map-fail-all + 깜빡이는 창 → 다시 만든 캡처도 매핑만 실패 → 둘째 상실에서 DXGI 를 또 만들지 않고 사유가 붙은 GDI(재연결 2 이상 · 25초 안)로 가서 화면을 받음
+#                          (2026-12-19 다섯째 리뷰 H1 — 예전엔 DXGI 를 3초마다 다시 만들 뿐 GDI 로 끝내 안 넘어갔다)
+#       dxgi-map-fail + 깜빡이는 창 → 새 화면이 드물어(0.3초마다) 매핑 실패 사이에 시간 초과가 끼어도 다시 만들기 전에 FPS 칸에 '캡처 오류 (재시도 중)'
+#                          (다섯째 리뷰 H1 — 예전엔 시간 초과가 캡처 오류 시각을 지워 1초 문턱에 못 닿았다)
+#     깜빡이는 창: Start-ScreenBlinker(Common.ps1) — 따로 띄운 작은 창이 주 모니터 왼쪽 위에서 0.3초마다 색을 바꿔 새 화면을 만든다.
+#     일시정지·재개로 만들지 않는다 — 재개의 강제 갱신 길이 섞여 화면이 드물게 바뀌는 경우를 못 본다
 #       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
 #   - 결함은 Start-DetectView -Faults 로 건다(Common.ps1 — 환경 변수 DETECTVIEW_TEST_FAULTS 를 띄우는 순간만 바꾸고 되돌리며, 결함 없는 실행은 지운 채 띄운다.
 #     앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이 결함 없는 실행에 섞이면 안 된다)
@@ -34,8 +40,9 @@
 #   - HUD 대상은 기본 선택인 주 모니터. 메인 창을 주 모니터로 옮겨 둔다 — DXGI 는 화면이 바뀔 때만 프레임을 주고 갓 만든 복제의
 #     첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 #   - 항목 수 (PASS/FAIL 줄): 결함 없는 실행 DXGI 25 · GDI(그래픽 설정 안내) 24 · GDI(그 밖) 22, 일시정지 전 박스가 있으면 각각 +6
-#     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다 — 생성 실패 4 · 복제 상실 6(첫 캡처가 GDI 면 1) ·
-#     다시 복제 실패 1(첫 캡처가 GDI 면 0) · 매핑 실패 3(첫 캡처가 GDI 면 0) · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 47
+#     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다(결함마다 띄울 때의 '모델 로드' 1 포함) — 생성 실패 4 ·
+#     복제 상실 6(첫 캡처가 GDI 면 1) · 다시 복제 실패 2(GDI 면 1) · 매핑 실패 4(GDI 면 1) · 다시 만든 캡처도 매핑 실패 3(GDI 면 1) · 드문 새 화면 사이 매핑 실패 2(GDI 면 1) ·
+#     검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 54
 #
 #   pwsh tests\ui\Test-ScreenHud.ps1
 #   pwsh tests\ui\Test-ScreenHud.ps1 -ExeDir publish
@@ -438,6 +445,97 @@ else {
     }
     catch { Check '결함: 매핑 실패 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp }
+
+    # (2d) 다시 만든 캡처도 매핑만 계속 실패 → 둘째 상실부터는 DXGI 를 다시 만들지 않고 사유가 붙은 GDI 로 (2026-12-19 다섯째 리뷰 H1).
+    #      예전엔 매핑 실패로 잃을 때마다 DXGI 를 다시 만들기만 했다 — 생성자는 매핑하지 않아 생성은 늘 되고 상실 셈도 비워져, 3초마다 '캡처 재연결'만 늘 뿐
+    #      GDI 로 끝내 안 넘어갔다(화면은 한 장도 못 받는다). 결함 dxgi-map-fail-all 은 다시 만든 캡처에도 걸린다.
+    #      새 화면은 따로 띄운 작은 창이 0.3초마다 색을 바꿔 만든다(Start-ScreenBlinker — 일시정지·재개는 재개의 강제 갱신 길이 섞여 쓰지 않는다)
+    $fp = $null
+    $blink = $null
+    try {
+        $blink = Start-ScreenBlinker
+        $fp = Start-WithFault 'dxgi-map-fail-all'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 다시 만든 캡처도 매핑 실패 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 다시 만든 캡처도 매핑 실패' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            # 첫 매핑 2초 뒤부터 모든 매핑이 실패 → 첫 실패 3초 뒤 첫 상실(DXGI 를 한 번 다시 만듦 — 재연결 1) → 다시 만든 캡처도 3초 넘게 실패해 둘째 상실에서 GDI(재연결 2).
+            # 고친 빌드는 보통 10초 안팎. GDI 로 3초 지나면 DXGI 를 다시 열어 보므로(그 캡처도 매핑만 실패해 잃자마자 다시 GDI) GDI 인 동안을 놓치지 않게 0.1초마다 보고
+            # 맞은 그 순간의 상태·툴팁·진단을 남긴다. 지나간 캡처 방식은 상세에 남긴다
+            $seen = [System.Collections.Generic.List[string]]::new()
+            $got = @{}
+            $mapWatch = [Diagnostics.Stopwatch]::StartNew()
+            $gdi = WaitFor {
+                $st = NameOf $fstatus
+                $m = if ($st -match '캡처 (DXGI|GDI.*)$') { $Matches[1] } else { $st }
+                if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $m) { $seen.Add($m) }
+                if ($st -notlike '*캡처 GDI (*') { return $false }
+                $got.Status = $st
+                $got.Help = $fstatus.Current.HelpText
+                $got.Diag = Get-HudDiag $fcount
+                $true
+            } 25000
+            Check '결함: 다시 만든 캡처도 매핑만 실패 → DXGI 를 또 만들지 않고 사유가 붙은 GDI 로 (재연결 2 이상)' `
+                ($gdi -and $got.Status -like '*캡처 GDI (DXGI 매핑 실패*' -and -not [string]::IsNullOrEmpty($got.Help) -and $null -ne $got.Diag -and $got.Diag.Recreate -ge 2) `
+                "$([int]($mapWatch.ElapsedMilliseconds / 1000))초 · 상태='$(if ($gdi) { $got.Status } else { NameOf $fstatus })' 툴팁 있음=$(-not [string]::IsNullOrEmpty($got.Help)) 진단='$(if ($gdi) { $got.Diag.Text } else { $fcount.Current.HelpText })' 캡처 방식=[$($seen -join ' → ')]"
+            # GDI 는 매번 새로 캡처해 화면을 준다 — 받은 화면(F)이 늘고 FPS 칸이 'N FPS' 로 돌아오는지 (GDI 인 동안: 3초 뒤엔 DXGI 를 다시 열어 본다)
+            $f0 = Get-HudDiag $fcount
+            $ok = WaitFor { (NameOf $fstatus) -like '*캡처 GDI (*' -and ($d = Get-HudDiag $fcount) -and $f0 -and $d.Frames -gt $f0.Frames -and (NameOf $ffps) -match '^[\d.]+ FPS$' } 2500
+            Check '결함: 다시 만든 캡처도 매핑 실패 → GDI 로 화면을 받아 FPS 표시로 돌아옴' ($ok -and -not $fp.HasExited) `
+                "상태='$(NameOf $fstatus)' 전='$($f0.Text)' 후='$($fcount.Current.HelpText)' FPS='$(NameOf $ffps)'"
+        }
+    }
+    catch { Check '결함: 다시 만든 캡처도 매핑 실패 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
+
+    # (2e) 매핑 실패가 이어지는 동안 새 화면이 드물면(초당 10번보다 드묾 — 사이사이 새 화면 없이 시간 초과) FPS 칸에 '캡처 오류'가 뜨는지 (2026-12-19 다섯째 리뷰 H1).
+    #      예전엔 TryCapture 가 예외 없이 돌아오면(시간 초과도) 캡처 오류 시각을 지워, 매핑 실패 사이의 시간 초과가 그 시각을 지우고 1초 문턱에 못 닿았다 —
+    #      '캡처 오류 (재시도 중)' 이 안 뜨고 옛 박스가 남은 채 '대기 (화면 변화 없음)' 으로 보였다. 새 화면은 깜빡이는 창(0.3초)으로 만들고 일시정지·재개는 쓰지 않는다 —
+    #      재개의 강제 갱신은 오류가 이어지는 동안 50 ms 마다 되풀이돼 시간 초과가 끼지 않아 이 버그가 안 드러난다
+    $fp = $null
+    $blink = $null
+    try {
+        $blink = Start-ScreenBlinker
+        # 시간 초과는 결함 dxgi-map-sparse 로 끼운다 — 화면에 다른 움직임(이 PC 의 다른 창)이 있으면 새 화면이 초당 10번 넘게 와 시간 초과가 끼지 않아,
+        # 깜빡이는 창만으로는 고치기 전 빌드에서도 통과했다(2026-12-19 데스크탑)
+        $fp = Start-WithFault 'dxgi-map-fail,dxgi-map-sparse'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 드문 새 화면 사이 매핑 실패 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 드문 새 화면 사이 매핑 실패' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            # 첫 매핑 2초 뒤부터 첫 캡처의 매핑이 실패 → 1초 넘게 이어지면 '캡처 오류' → 첫 실패 3초 뒤 상실로 다시 만듦(재연결 1). 그 사이(2초쯤)를 0.05초마다 본다.
+            # FPS 칸을 먼저 읽고 진단을 읽는다 — 진단이 아직 재연결 0 이면 그 앞에 읽은 FPS 칸은 다시 만들기 전의 것이다(다시 만든 뒤엔 FPS 칸 글자가 남아 있을 수 있다)
+            $seen = [System.Collections.Generic.List[string]]::new()
+            $got = @{ Error = $false }
+            $mapWatch = [Diagnostics.Stopwatch]::StartNew()
+            $recreated = WaitFor {
+                $t = NameOf $ffps
+                $d = Get-HudDiag $fcount
+                if ($d -and $d.Recreate -ge 1) { return $true }
+                if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $t) { $seen.Add($t) }
+                if ($t -eq '캡처 오류 (재시도 중)') { $got.Error = $true }
+                $false
+            } 20000 50
+            Check '결함: 매핑 실패 사이에 새 화면 없이 시간 초과가 끼어도 다시 만들기 전에 FPS 칸에 캡처 오류' ($recreated -and $got.Error -and -not $fp.HasExited) `
+                "다시 만듦=$recreated ($([int]($mapWatch.ElapsedMilliseconds / 1000))초) · FPS 칸=[$(($seen | Select-Object -Unique) -join ' / ')] 진단='$($fcount.Current.HelpText)'"
+        }
+    }
+    catch { Check '결함: 드문 새 화면 사이 매핑 실패 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
 
     # (3) 검출 예외가 이어짐 → FPS 칸에 사유 → 풀리면 FPS/대기로 (이슈 #1 — 예전엔 Debug 출력뿐이라 박스·FPS 가 마지막 값에 멈췄다)
     $fp = $null

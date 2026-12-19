@@ -12,6 +12,10 @@
 #     (2026-12-19 셋째 리뷰 — 예전엔 줄어든 최댓값에 따라 준 슬라이더 값을 사용자가 옮긴 것으로 받아 끝 자리로 시크했다)
 #   - (Debug 만) 길이를 모르는 동안 멈추면 시각 칸이 멈춘 프레임 시각이고, 길이 분석이 멈춘 뒤에 끝나도(결함 scan-late) 시각 칸 · 슬라이더가 그 자리다
 #     (2026-12-19 넷째 리뷰 33번 — 예전엔 둘 다 00:00.0 이었다: 길이를 모르는 동안 슬라이더는 0~1 이라 그 값을 읽었다)
+#   - (Debug 만) 재생 중 옮긴 곳에서 VFR 로 드러나 grab 으로 다시 시크하는 사이 일시정지 · [정밀 분석]을 누르면(결함 vfr-reseek-late) 목표 자리의 프레임을 보이고 분석한다
+#     (2026-12-19 다섯째 리뷰 MH3 — 예전엔 다시 시크에 한 장 보기를 멈춘 채 옮겼을 때만 다시 걸어, 화면이 옮기기 전에 머물고 [정밀 분석]은 10초 기다리다 그만뒀다)
+#   - (Debug 만) 멈춘 채 옮긴 한 장을 읽는 사이 길이 다시 재기가 끝나도(결함 step-read-late) 슬라이더가 옛 프레임 자리로 돌아가지 않는지
+#     (다섯째 리뷰 '봐 줄 것' ② — 예전엔 길이를 쓰며 엄지를 보이던 프레임 자리로 옮겨, 한 장이 나올 때까지 옮기기 전 자리를 가리켰다)
 #
 # media\vfr60_nodur.webm: OpenCV 로 만든 60fps VP8 webm(20초, 1200프레임)의 Segment Info Duration(0x4489)
 #   요소를 같은 길이의 Void(0xEC)로 덮은 것. FRAME_COUNT 가 쓰레기값(-5.5e17)이 되어 metaReliable=false 로 간다.
@@ -310,6 +314,67 @@ try {
         Check '길이 분석이 멈춘 뒤 끝남 → 시각 칸 · 슬라이더가 멈춘 프레임 자리 (00:03.x / 00:19.9)' `
             ($scanned -and $t1ms -gt 0 -and $t2 -match '^00:0[34]\.\d / 00:(19\.9|20\.0)$' -and $t2.Substring(0, 7) -eq $t1.Substring(0, 7) -and [Math]::Abs($v - $t1ms) -lt 150 -and (NameOf $play) -eq '재생') `
             ('길이 {0} ({1:N0} ms) · 시각=''{2}'' (멈췄을 때 ''{3}'') · 슬라이더 {4:N0} ms · 버튼 {5}' -f $scanned, $range.Current.Maximum, $t2, $t1, $v, (NameOf $play))
+
+        # ---- 재생 중 옮긴 곳에서 VFR 로 드러나 다시 시크하는 사이 일시정지 · [정밀 분석] (Debug 만 — 결함 vfr-reseek-late 가 첫 프레임 전에 시크를 기다리고,
+        #      다시 시크를 걸기 직전에 멈추기를 1.5초까지 기다린다. 평소엔 그 한 프레임을 읽는 사이) ----
+        # 시크를 꺼낸 뒤라 누를 때 시크 대기는 없다. 예전엔 다시 시크가 한 장 보기를 멈춘 채 옮겼을 때만 다시 걸어, 루프는 시크만 다시 걸어 둔 채 멈춰
+        # 화면이 옮기기 전(여기선 첫 프레임 전이라 빈 화면)에 머물고, [정밀 분석]은 10초 기다리다 '시크한 위치를 아직 읽는 중'으로 그만뒀다 (2026-12-19 다섯째 리뷰 MH3)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'vfr-reseek-late'
+        $root = $proc.Root
+        $status = ById $root 'Txt_Status'
+        $play = ById $root 'Btn_PlayPause'
+        $zone = ById $root 'ZoneLayer'
+        $range = (ById $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $video7 = New-TestVideo (Join-Path $PSScriptRoot 'media\vfr_cfrmeta.mp4')
+        foreach ($how in @('일시정지', '정밀 분석')) {
+            Open-VideoFile $root $video7
+            $opened = WaitFor { [Math]::Abs($range.Current.Maximum - 24000) -lt 5 } 5000   # 메타데이터 길이 — 아직 VFR 을 모른다
+            $range.SetValue(9200)   # 재생 중 · 첫 프레임 전 — VFR 을 알아보기 전의 프레임 시크라 선 곳이 목표가 아니다(그 자리에서 VFR 로 드러나 다시 시크한다)
+            Start-Sleep -Milliseconds 300
+            if ($how -eq '일시정지') {
+                Click $play
+                $seen = @{ Ms = -1 }
+                $ok = WaitFor { $seen.Ms = Get-ShownFrameMs $zone; $seen.Ms -eq 9500 -and [Math]::Abs($range.Current.Value - 9500) -le 1 } 5000 150
+                Check 'VFR 로 드러난 시크를 다시 거는 사이 일시정지 → 목표 자리의 프레임을 보임 (9,500 ms)' ($opened -and $ok -and (NameOf $play) -eq '재생') `
+                    ('보인 프레임 {0} (막대 부호, 기대 9,500) · 슬라이더 {1:N0} ms · 버튼 {2} · 상태={3}' -f $(if ($seen.Ms -lt 0) { '(없음)' } else { '{0:N0} ms' -f $seen.Ms }), $range.Current.Value, (NameOf $play), (NameOf $status))
+            }
+            else {
+                Click (ById $root 'Btn_Sahi')
+                $done = WaitFor { $s = NameOf $status; $s -like '정밀 분석 완료*' -or $s -like '시크한 위치를 아직 읽는 중*' } 15000
+                $st = NameOf $status
+                Check 'VFR 로 드러난 시크를 다시 거는 사이 [정밀 분석] → 목표 자리의 프레임을 분석 (00:09.5)' ($opened -and $done -and $st -match '^정밀 분석 완료: \d+개 \(00:09\.5\)$') `
+                    "상태='$st' · 슬라이더 $([int]$range.Current.Value) ms"
+            }
+        }
+
+        # ---- 멈춘 채 옮긴 한 장을 읽는 사이 길이 다시 재기가 끝남 (Debug 만 — 결함 step-read-late 가 한 장 보기의 읽기를 2.5초 늦추고, VFR 로 드러난 뒤의
+        #      길이 다시 재기를 그 읽기가 붙들린 동안으로 미룬다: VFR 을 멀리 grab 으로 따라가는 사이에 끝나는 것처럼) ----
+        # 예전엔 길이를 쓰며 '멈춰 있으면 엄지를 보이는 프레임 자리로' 옮겨, 한 장이 나올 때까지 슬라이더가 옮기기 전 자리를 가리켰다 (2026-12-19 다섯째 리뷰 '봐 줄 것' ②)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'step-read-late'
+        $root = $proc.Root
+        $status = ById $root 'Txt_Status'
+        $play = ById $root 'Btn_PlayPause'
+        $zone = ById $root 'ZoneLayer'
+        $range = (ById $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $video8 = New-TestVideo (Join-Path $PSScriptRoot 'media\vfr_cfrmeta.mp4')
+        Open-VideoFile $root $video8
+        $null = WaitFor { $range.Current.Value -gt 1500 } 10000   # 재생 0.4초쯤 VFR 로 알아본다 — 길이 다시 재기는 미뤄져 있다
+        Click $play
+        $paused = WaitFor { (NameOf $play) -eq '재생' } 2000
+        Start-Sleep -Milliseconds 200
+        $before = [double]$range.Current.Value
+        $range.SetValue(9200)
+        $low = @{ Min = [double]::MaxValue }
+        $seen = @{ Ms = -1 }
+        $ok = WaitFor { $v = [double]$range.Current.Value; if ($v -lt $low.Min) { $low.Min = $v }; $seen.Ms = Get-ShownFrameMs $zone; $seen.Ms -eq 9500 } 10000 50
+        $rescanned = [Math]::Abs($range.Current.Maximum - 23967) -lt 5
+        Check '멈춘 채 옮긴 한 장을 읽는 사이 길이가 바뀜 → 슬라이더가 옛 프레임 자리로 돌아가지 않음' `
+            ($paused -and $ok -and $rescanned -and $low.Min -ge 9100 -and [Math]::Abs($range.Current.Value - 9500) -le 1) `
+            ('옮기기 전 {0:N0} ms · 옮긴 뒤 가장 낮은 값 {1:N0} ms · 보인 프레임 {2:N0} ms · 슬라이더 {3:N0} / 길이 {4:N0} ms (다시 잼 {5})' -f $before, $low.Min, $seen.Ms, $range.Current.Value, $range.Current.Maximum, $rescanned)
     }
 }
 catch { Check '예외' $false (Format-Error $_) }

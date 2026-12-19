@@ -73,11 +73,19 @@ namespace DetectView
     /// 같은 장치·출력으로는 다시 살릴 수 없는 캡처 상실 — GPU 장치 제거(TDR·드라이버 재시작·업데이트), 회전,
     /// UNSUPPORTED·모르는 실패가 프레임 없이 몇 초 넘게 이어짐(출력이 다른 어댑터 아래로 옮겨감 등). <see cref="IScreenCapture.TryCapture"/> 가
     /// 던지면 호출 측(HUD 루프)이 캡처를 버리고 새로 만든다 — DXGI 를 쓰던 HUD 는 DXGI 로 바로 다시 열고, 잠금 화면처럼 기다리면 될 실패면
-    /// 캡처 없이 기다렸다가 다시 열며, 기다려도 안 될 실패(회전 등)만 GDI 로 넘어간다. GDI 로 넘어가도 몇 초마다 DXGI 를 다시 열어 본다.
+    /// 캡처 없이 기다렸다가 다시 열며, 기다려도 안 될 실패(회전 등)와 다시 만든 DXGI 캡처도 매핑만 실패해 또 잃은 것(<see cref="MapFailureCode"/>)만 GDI 로 넘어간다.
+    /// GDI 로 넘어가도 몇 초마다 DXGI 를 다시 열어 본다.
     /// 잠금 화면·UAC 보안 데스크톱처럼 기다리면 같은 장치로 다시 복제되는 접근 상실엔 던지지 않는다 — 장치째 새로 만들어도 그동안은
     /// DXGI 를 못 열어 장치 생성(0.2초)만 버리고, 같은 장치로 다시 복제하면 풀리자마자(0.25초 안) 이어진다
     /// </summary>
-    internal sealed class ScreenCaptureLostException(string message, Exception? inner = null) : Exception(message, inner);
+    internal sealed class ScreenCaptureLostException(string message, Exception? inner = null, int mapFailureCode = 0) : Exception(message, inner)
+    {
+        /// <summary>
+        /// 새 화면의 매핑(Map)만 이어서 실패해 잃었으면 그 실패 코드 (0 = 매핑 실패로 잃은 것이 아님). 복제 · 장치는 멀쩡해 DXGI 캡처를 다시 만들면
+        /// 생성은 늘 되므로(생성자는 매핑하지 않는다) HUD 루프는 이걸로 세어, 다시 만든 캡처가 화면을 주기 전에 또 잃으면 DXGI 를 또 만들지 않고 GDI 로 간다
+        /// </summary>
+        public int MapFailureCode { get; } = mapFailureCode;
+    }
 
     internal static class ScreenCapture
     {
@@ -85,7 +93,7 @@ namespace DetectView
         /// 모니터용 캡처를 만든다. DXGI Desktop Duplication(GPU 복사, 화면이 바뀔 때만 프레임)을
         /// 우선 쓰고, 지원되지 않는 환경(원격 데스크톱, 회전 디스플레이 등)에서는 GDI 로 대체한다.
         /// HUD 루프는 DXGI 를 한 번도 못 쓴 HUD 가 캡처를 새로 만들 때도 이걸 쓴다 (DXGI 를 쓰던 HUD 는 <see cref="DxgiScreenCapture"/> 를
-        /// 바로 만들고, 기다려도 안 될 실패만 <see cref="Fallback"/> 으로 GDI 로 넘어간다).
+        /// 바로 만들고, 기다려도 안 될 실패와 다시 만든 캡처도 매핑만 실패해 또 잃은 것만 <see cref="Fallback"/> 으로 GDI 로 넘어간다).
         /// </summary>
         public static IScreenCapture Create(MonitorInfo mon)
         {
@@ -122,8 +130,17 @@ namespace DetectView
             // 외장 GPU 에 붙은 외부 모니터는 '절전'이면 오히려 실패했다(10/24 확인) → 실제 연결과 지금 설정을 보고 고른다
             SharpGen.Runtime.SharpGenException { HResult: unchecked((int)0x887A0004) } => HybridGpuAdvice(deviceName),
             NotSupportedException => (ex.Message, null),   // 회전 디스플레이·출력 없음 (DxgiScreenCapture 의 한국어 메시지)
+            // 다시 만든 DXGI 캡처도 새 화면의 매핑(Map)만 이어서 실패했다 (HUD 루프). 예외의 HResult 는 실패 코드가 아니라서 담아 온 코드를 쓴다
+            ScreenCaptureLostException { MapFailureCode: not 0 } lost => ($"DXGI 매핑 실패: 0x{lost.MapFailureCode:X8}", MapFailureHelp(lost)),
             _ => ($"DXGI 불가: 0x{ex.HResult:X8}", null),
         };
+
+        private static string MapFailureHelp(ScreenCaptureLostException lost) =>
+            "DXGI 화면 캡처가 새 화면을 받고도 CPU 로 읽어 오지(Map) 못해 느린 GDI 로 캡처하고 있습니다.\n" +
+            $"사유: {lost.Message}\n" +
+            "DXGI 캡처를 새로 만들어도 매핑이 계속 실패했습니다.\n\n" +
+            "몇 초마다(3초에서 시작해 30초까지 늘려 가며) DXGI 를 다시 열어 보고, 되면 DXGI 로 돌아갑니다.\n" +
+            "다시 열어 본 DXGI 도 매핑이 안 되면 몇 초 동안 '캡처 오류 (재시도 중)' 을 띄운 뒤 GDI 로 돌아옵니다.";
 
         private static (string Reason, string? Help) HybridGpuAdvice(string deviceName)
         {

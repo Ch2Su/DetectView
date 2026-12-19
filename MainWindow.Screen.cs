@@ -128,6 +128,7 @@ namespace DetectView
                 // 파일·카메라 열기 실패와 같게: [정지]와 같은 정리 → 소스 없음 → 사유. ResetToIdle 은 _isPlaying 을 안 내리므로
                 // StopPlaybackAsync(TearDownSourceAsync 안)를 먼저 거쳐야 꺼진 재생 버튼에 '일시정지'가 남지 않는다
                 await TearDownSourceAsync();
+                if (_closing) return;   // 내리는 사이 창을 닫기 시작했다 — 닫히는 창에 오류 창을 띄우지 않는다 (위의 첫 내리기와 같다 — 2026-12-19 다섯째 리뷰 M4)
                 ResetToIdle("화면 캡처 시작 실패");
                 // 주인 창을 준다 — 앱이 앞에 없을 때도 메인 창의 모달이 되게 (UI 테스트가 메인 창의 자식으로 찾는다)
                 MessageBox.Show(this, $"화면 캡처를 시작할 수 없습니다:\n{error}");
@@ -415,6 +416,9 @@ namespace DetectView
                 int createFailures = 0;
                 bool waitingDxgi = false;              // 캡처가 없는 게 기다리면 될 DXGI 실패 때문 → 짧은 간격(HudDxgiWaitMaxMs 까지)으로 다시 연다
                 long dxgiGraceSince = 0;               // 다시 열다 '잠깐일 수도 있는' DXGI 실패(UNSUPPORTED·장치 생성 실패 등)가 처음 난 시각 (0 = 없음)
+                // 마지막으로 DXGI 캡처가 화면을 준 뒤 매핑(Map) 실패로 잃은 수 — 둘째부터는 DXGI 를 다시 만들지 않고 GDI 로 간다(catch ScreenCaptureLostException).
+                // DXGI 캡처에서 화면을 받았을 때만 0 으로 — GDI 의 화면으로는 지우지 않는다(GDI 뒤 다시 열어 본 DXGI 가 또 매핑만 실패하면 잃자마자 GDI 로)
+                int dxgiMapLosses = 0;
                 string? outageWhy = null;              // 캡처를 다시 만들기 시작한 이유 (다시 시도해도 툴팁에 그대로 남긴다)
                 string? downText = null, downDetail = null;   // 캡처가 없는 이유 (모니터 없음 · DXGI 다시 열기 대기 · 다시 만들기 실패)
                 bool downClears = false;                      // 그동안 오버레이 박스를 지울지 (대기는 두고 모니터 없음·실패는 지운다 — PostHudProblem)
@@ -508,7 +512,10 @@ namespace DetectView
                         // 새 화면을 최대 100ms 기다린다. 변화가 없으면 null → 추론을 건너뛰고 이전 박스 유지
                         capturer.IgnoreRegion = _hudIgnoreRegion;
                         using var bgra = capturer.TryCapture(100, force);
-                        captureErrorSince = 0;   // 예외 없이 돌아왔으면 캡처는 돈다 (화면 변화가 없을 뿐일 수 있음)
+                        // 예외 없이 돌아왔으면 캡처는 돈다 (화면 변화가 없을 뿐일 수 있음). 단 DXGI 의 매핑 실패가 이어지는 중이면 지우지 않는다 — 새 화면 없이
+                        // 돌아온 시간 초과일 뿐이라, 지우면 화면이 드물게 바뀔 때 매핑 실패 사이사이에 지워져 1초 문턱에 못 닿고 '캡처 오류' 대신 옛 박스가 남은 채
+                        // '대기'로 보였다(2026-12-19 다섯째 리뷰 H1 — Test-ScreenHud 2e). 매핑이 되면 그 상태가 풀려 화면을 받는 순간 지워진다
+                        if (capturer is not DxgiScreenCapture { MapFailing: true }) captureErrorSince = 0;
                         if (capturer.Interruption == null) interruptedSince = 0;
                         else if (interruptedSince == 0) interruptedSince = Stopwatch.GetTimestamp();
 
@@ -546,6 +553,7 @@ namespace DetectView
                         }
                         lastFrameTicks = Stopwatch.GetTimestamp();
                         idleShown = false;
+                        if (capturer is DxgiScreenCapture) dxgiMapLosses = 0;   // DXGI 가 화면을 줬다 — 매핑이 된다
 
                         frameTs = capturer.FrameTimestamp;
                         capW = bgra.Width;
@@ -562,9 +570,13 @@ namespace DetectView
                     {
                         // 같은 장치·출력으로는 못 살린다(장치 제거·회전·UNSUPPORTED 가 이어짐 등) → 새로 만든다 (Recreate — DXGI 를 쓰던 HUD 는 DXGI 를
                         // 바로 다시 열고 기다리면 될 실패면 기다린다). 예전엔 같은 장치로 0.25초마다 다시 복제만 해서 끝없이 실패했고, 상태는 '대기'에 머물렀다 (이슈 #1)
-                        Debug.WriteLine($"화면 캡처 상실 → 새로 만듦: {ex.Message}");
+                        // 새 화면의 매핑(Map)만 이어서 실패해 잃었으면 센다 — 첫 번째는 DXGI 를 한 번 다시 만들어 보고(잠깐의 실패면 풀린다), DXGI 캡처가 화면을 주기 전에
+                        // 또 그렇게 잃으면 사유가 붙은 GDI 로 간다. DXGI 다시 만들기는 늘 돼서(생성자는 매핑하지 않는다) 그대로 두면 3초마다 다시 만들 뿐
+                        // GDI 로는 끝내 안 넘어갔다 (2026-12-19 다섯째 리뷰 H1 — Test-ScreenHud 2d, 결함 dxgi-map-fail-all)
+                        bool toGdi = ex.MapFailureCode != 0 && ++dxgiMapLosses >= 2;
+                        Debug.WriteLine($"화면 캡처 상실 → {(toGdi ? "GDI 로" : "새로 만듦")}: {ex.Message}");
                         if (resumed) Interlocked.Exchange(ref _hudForceRefresh, 1);
-                        RecreateFresh(ex.Message);
+                        RecreateFresh(ex.Message, toGdi ? ex : null);
                         continue;
                     }
                     catch (Exception ex)
@@ -631,21 +643,24 @@ namespace DetectView
 
                 // ---- 루프 스레드 전용 도우미 (위 지역 변수를 같이 쓴다) ----
 
-                // 지금 모니터 값을 다시 읽어 새로 만든다 (회전이면 가로·세로가 바뀌었다). 모니터가 없어졌으면 돌아올 때까지 기다린다
-                void RecreateFresh(string why)
+                // 지금 모니터 값을 다시 읽어 새로 만든다 (회전이면 가로·세로가 바뀌었다). 모니터가 없어졌으면 돌아올 때까지 기다린다.
+                // toGdi 는 Recreate 로 넘긴다 (모니터가 없어졌으면 버린다 — 돌아오면 DXGI 를 다시 열어 보고, 또 매핑만 실패하면 그때 GDI 로)
+                void RecreateFresh(string why, Exception? toGdi = null)
                 {
                     var fresh = FindMonitor(mon.Device, out bool known);
-                    if (fresh is { } m) Recreate(m, why);
+                    if (fresh is { } m) Recreate(m, why, toGdi);
                     else if (known) MarkMonitorGone();
-                    else Recreate(mon, why);   // 모니터 열거 실패 — 아는 값으로
+                    else Recreate(mon, why, toGdi);   // 모니터 열거 실패 — 아는 값으로
                 }
 
                 // 캡처를 버리고 target 으로 새로 만든다 — 해제·생성 모두 이 루프 스레드에서 (GDI DC 규약).
                 // DXGI 를 쓴 적 있으면 DXGI 를 바로 연다: ScreenCapture.Create 는 DXGI 가 안 되면 곧바로 GDI 로 떨어지는데, 잠금 화면·UAC 보안 데스크톱·
                 // 모드 전환 중에 다시 만들면 DuplicateOutput 이 잠깐 실패해(E_ACCESSDENIED 등) GDI 로 떨어졌고, 풀린 뒤에도 GDI→DXGI 재시도를
                 // 기다려야 했다(장치까지 만든 시도마다 간격이 두 배, 30초까지). 그래서 기다리면 될 실패면 캡처 없이(FPS 칸 '캡처 끊김', 박스는 그대로)
-                // 2초 안 간격으로 다시 열고, 기다려도 안 될 실패(회전·UNSUPPORTED 나 장치 생성 실패가 이어짐)만 사유가 붙은 GDI 로 넘어간다
-                void Recreate(MonitorInfo target, string why)
+                // 2초 안 간격으로 다시 열고, 기다려도 안 될 실패(회전·UNSUPPORTED 나 장치 생성 실패가 이어짐)만 사유가 붙은 GDI 로 넘어간다.
+                // toGdi(다시 만든 DXGI 캡처도 매핑만 실패해 잃음)면 DXGI 를 만들지 않고 그 사유가 붙은 GDI 로 간다 — 매핑 실패는 DXGI 생성에선 안 드러나
+                // 위 생성 실패의 가름(ClassifyCreateFailure)으로는 GDI 에 닿지 않는다
+                void Recreate(MonitorInfo target, string why, Exception? toGdi = null)
                 {
                     capturer?.Dispose();
                     capturer = null;
@@ -654,7 +669,13 @@ namespace DetectView
                     outageWhy ??= why;
                     IScreenCapture? created = null;
                     Exception? failure = null;
-                    if (usedDxgi)
+                    if (toGdi != null)
+                    {
+                        // GDI→DXGI 재시도가 이어서 DXGI 를 다시 열어 본다(간격은 시도마다 늘어난다). 그 캡처도 매핑만 실패하면 잃자마자 다시 여기로 (dxgiMapLosses)
+                        try { created = ScreenCapture.Fallback(target, toGdi); }
+                        catch (Exception gex) { failure = gex; }
+                    }
+                    else if (usedDxgi)
                     {
                         try { created = new DxgiScreenCapture(target.Device); }
                         catch (Exception ex)

@@ -93,7 +93,8 @@ namespace DetectView
             }
             catch (Exception ex)
             {
-                if (stops == _analysisStops) Txt_Status.Text = "정밀 분석 실패";   // '분석 중단' 알림이 떠 있으면 덮지 않는다 (위와 같다)
+                // '분석 중단' 알림이 떠 있으면 덮지 않는다(위와 같다). 그사이 소스를 바꿨거나 창을 닫는 중이면(_loadGeneration) 새 모드의 문구도 덮지 않는다 — 취소로 끝난 위 길과 같다 (2026-12-19 다섯째 리뷰 LM5)
+                if (stops == _analysisStops && gen == _loadGeneration) Txt_Status.Text = "정밀 분석 실패";
                 Debug.WriteLine(ex);
             }
             finally

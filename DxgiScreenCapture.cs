@@ -72,6 +72,13 @@ namespace DetectView
         public string? Interruption => _duplication == null ? _lostReason ?? "화면 복제 끊김" : null;
         public bool Redelivered { get; private set; }
 
+        /// <summary>
+        /// 새 화면의 매핑(Map) 실패가 이어지는 중인지 (매핑이 되면 풀린다). HUD 루프는 이동안 새 화면 없이 돌아온(시간 초과) <see cref="TryCapture"/> 로
+        /// 캡처 오류 시각을 지우지 않는다 — 화면이 초당 10번보다 드물게 바뀌면 매핑 실패 사이사이의 시간 초과가 그 시각을 지워 1초 문턱에 못 닿고,
+        /// '캡처 오류 (재시도 중)' 대신 옛 박스가 남은 채 '대기 (화면 변화 없음)' 이 보였다 (2026-12-19 다섯째 리뷰 H1 — Test-ScreenHud 2e)
+        /// </summary>
+        internal bool MapFailing => _mapFailSinceTicks != 0;
+
         /// <summary>캡처에 쓰는 어댑터 이름 (디스플레이가 연결된 GPU)</summary>
         public string AdapterName { get; }
 
@@ -206,6 +213,12 @@ namespace DetectView
                 return again;
             }
 
+#if DEBUG
+            // 시험용: 매핑 실패가 이어지는 동안 새 화면이 드문 것처럼 한 번 걸러 새 화면 없이 시간 초과로 돌아간다 (DETECTVIEW_TEST_FAULTS=dxgi-map-sparse) —
+            // 화면에 다른 움직임이 있는 PC 에선 새 화면이 초당 10번 넘게 와서 시간 초과가 끼지 않는다
+            if (_mapFailSinceTicks != 0 && TestFaults.DxgiSparseFrames()) { Thread.Sleep(Math.Clamp(timeoutMs, 0, 100)); return null; }
+#endif
+
             if (_duplication == null)
             {
                 // 접근 상실(UAC 보안 데스크톱·잠금 화면·해상도 변경 등) 후 재생성. 너무 자주 시도하지 않는다
@@ -281,7 +294,7 @@ namespace DetectView
             // ReleaseFrame 뒤에 매핑 (Map 은 GPU 복사 완료까지 대기). CopyResource 는 반환값이 없어 장치 제거가 여기서야 드러난다
             var mapped = _context.Map(_staging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out _map);
 #if DEBUG
-            // 시험용: 매핑만 계속 실패한다 — 새 화면은 그대로 받으므로 AcquireNextFrame 은 성공한다 (DETECTVIEW_TEST_FAULTS=dxgi-map-fail).
+            // 시험용: 매핑만 계속 실패한다 — 새 화면은 그대로 받으므로 AcquireNextFrame 은 성공한다 (DETECTVIEW_TEST_FAULTS=dxgi-map-fail · dxgi-map-fail-all).
             // 실제 매핑은 풀어 둔다(_mapped 와 어긋나지 않게)
             if (mapped.Success && TestFaults.DxgiMapFail(this))
             {
@@ -335,18 +348,21 @@ namespace DetectView
             }
         }
 
-        // 새 화면의 매핑(Map)이 실패했다 — 장치 제거면 곧바로 던지고, 그 밖의 실패(E_OUTOFMEMORY 등)는 첫 실패에서 FailureGraceMs 넘게 이어지면 던진다
-        // (호출 측이 캡처를 새로 만들고, 새로 만들기도 계속 실패하면 GDI 로 넘어간다). 기다리면 되는 실패도 매핑에선 봐주지 않는다 — 다시 복제로 풀리는 실패가 아니다.
+        // 새 화면의 매핑(Map)이 실패했다 — 장치 제거면 곧바로 던지고, 그 밖의 실패(E_OUTOFMEMORY 등)는 첫 실패에서 FailureGraceMs 넘게 이어지면 실패 코드를 담아
+        // (ScreenCaptureLostException.MapFailureCode) 던진다. 호출 측(HUD 루프)은 첫 번째엔 DXGI 캡처를 한 번 다시 만들고, 다시 만든 캡처가 화면을 주기 전에 또 이렇게 잃으면
+        // DXGI 를 또 만들지 않고 사유가 붙은 GDI 로 간다 — 생성자는 매핑하지 않아 다시 만들기는 늘 되므로, 그대로 두면 3초마다 DXGI 를 다시 만들 뿐
+        // GDI 로는 끝내 안 넘어갔다(2026-12-19 다섯째 리뷰 H1 — Test-ScreenHud 2d, 결함 dxgi-map-fail-all).
+        // 기다리면 되는 실패도 매핑에선 봐주지 않는다 — 다시 복제로 풀리는 실패가 아니다.
         // 복제의 유예 시계(_unknownSinceTicks)로 세지 않는 까닭: 매핑은 새 화면을 받은(AcquireNextFrame 성공) 뒤에야 하고 그 시계는 새 화면 · 시간 초과마다 지워져,
         // 매핑만 계속 실패하면 유예에 영영 닿지 않았다 — 다시 만들지도 GDI 로 넘어가지도 않고 화면이 바뀔 때마다 '캡처 오류 (재시도 중)'만 났다
-        // (2026-12-19 넷째 리뷰 36번 — Test-ScreenHud 2c, 결함 dxgi-map-fail)
+        // (2026-12-19 넷째 리뷰 36번 — Test-ScreenHud 2c, 결함 dxgi-map-fail). 이어지는 동안은 MapFailing 이 참이다
         private void OnMapFailure(int hr)
         {
             ThrowIfDeviceLost(hr, null);
             _lostReason = Describe(hr, "Map");
             if (_mapFailSinceTicks == 0) _mapFailSinceTicks = Stopwatch.GetTimestamp();
             else if (Stopwatch.GetElapsedTime(_mapFailSinceTicks).TotalMilliseconds > FailureGraceMs)
-                throw new ScreenCaptureLostException($"{_lostReason} — {FailureGraceMs / 1000}초 넘게 이어짐");
+                throw new ScreenCaptureLostException($"{_lostReason} — {FailureGraceMs / 1000}초 넘게 이어짐", mapFailureCode: hr);
         }
 
         private static string Describe(int hr, string where) => hr switch

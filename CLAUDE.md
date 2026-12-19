@@ -158,7 +158,8 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   그 고리를 걷어 내지 말 것(예전엔 버튼이 '일시정지'인 채 화면이 멈추고 재생을 눌러도 돌지 않았다 — `Test-FileDetectFault` 10)
 - 멈춘 채 시크의 한 장 보기(`_stepRequest`·`_stepping`)·SAHI 의 기다림(`WaitForStepFrameAsync` — 시크 대기 `SeekPending` · 재생 중 들고 있기 문을 지난 프레임의 `_stepping`)·슬라이더 드래그 깃발(썸의 `DragStarted`/`DragCompleted`)은 경쟁을 고친 자리다 — 순서·조건을 바꾸기 전에 문서를 본다
 - 메타데이터를 믿는(CFR 판정) 파일도 **위치는 프레임의 PTS** 다(앞 프레임보다 늘었을 때만 — 아니면 번호로 센 시각).
-  PTS 가 번호로 센 시각과 이어서 어긋나면(평균 fps 는 정상인 VFR) 그 자리에서 VFR 경로(`_vfr` · `_seekByGrab`)로 넘기고 길이를 다시 잰다(`OnVfrDetectedAsync` — 번호 시각으로 되돌리지 말 것)
+  PTS 가 번호로 센 시각과 이어서 어긋나면(평균 fps 는 정상인 VFR) 그 자리에서 VFR 경로(`_vfr` · `_seekByGrab`)로 넘기고 길이를 다시 잰다(`OnVfrDetectedAsync` — 번호 시각으로 되돌리지 말 것).
+  그게 시크 직후라 grab 으로 다시 시크할 때 **멈춰 있으면 한 장 보기도 다시 건다**(재생 신호로 본다 — 멈춘 채 옮긴 시크만 보면 읽는 사이 누른 일시정지 · [정밀 분석]이 옛 화면에 묶였다, 다섯째 리뷰 MH3)
 - 검출(`ProcessFrame`)이 **10번 이어서 실패하면** 재생을 멈추고 상태바에 위치·사유(`OnAnalysisStopped` — 파일은 실패가 시작된 곳으로 되돌린다). 한 번은 그 프레임만 건너뛴다.
   '이어서'는 이어 재생한 프레임끼리다 — 시크한 자리 · 파일 끝에서 새로 센다(`inferFails` — 안 그러면 끝에서 실패한 수가 옮긴 자리로 이어져 몇 번 만에 멈추고 끝으로 되돌아갔다).
   건너뛴 프레임은 따로 세어 **파일 끝에서 알린다** — `재생 완료 — 검출 실패로 3장 건너뜀 (처음 00:09.7)`(사유는 툴팁 · `skippedFrames` — 시크로는 비우지 않고 파일을 열 때 · 끝을 알린 뒤 새로,
@@ -181,8 +182,10 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
 - **하이브리드 GPU 함정**: DXGI `DuplicateOutput` 은 **그 모니터가 붙은 어댑터의 장치로만** 된다. 하이브리드 GPU 에서 DXGI 가 안 되는 건 대개 프로세스 GPU 모드(Windows 그래픽 설정 — exe 경로별) 탓이지 코드 버그가 아니다.
   안내 문구는 `ScreenCapture.DescribeDxgiFailure` → `HybridGpuAdvice` 한 곳, 저전력/고성능 판정은 `GpuAdapters`
 - 캡처 루프는 **전용 스레드에서 동기로**(GDI 의 `GetDC`/`ReleaseDC` 는 같은 스레드여야 한다). `TryCapture` 가 준 `Mat` 은 다음 호출 전까지만 유효하다. 실패는 `DxgiScreenCapture.OnFailure` 가
-  '기다리면 된다(잠금 화면 등 — 던지지 말 것)'·'다시 만들어야 한다(장치 제거·회전)'로 가른다. 새 화면의 매핑(`Map`) 실패는 따로 세어(`OnMapFailure` — 매핑이 될 때만 지운다) 3초 넘으면 다시 만든다
-  (복제의 유예 시계는 새 화면마다 지워져 매핑만 실패하면 영영 닿지 않았다 — 2026-12-19, docs/screen-hud.md '캡처 복구')
+  '기다리면 된다(잠금 화면 등 — 던지지 말 것)'·'다시 만들어야 한다(장치 제거·회전)'로 가른다. 새 화면의 매핑(`Map`) 실패는 따로 세어(`OnMapFailure` — 매핑이 될 때만 지운다) 3초 넘으면 다시 만들고
+  (복제의 유예 시계는 새 화면마다 지워져 매핑만 실패하면 영영 닿지 않았다), **다시 만든 DXGI 캡처도 화면을 주기 전에 매핑만 실패해 잃으면 사유가 붙은 GDI 로 간다**
+  (`MapFailureCode` · 루프의 `dxgiMapLosses` — DXGI 생성자는 매핑하지 않아 다시 만들기만 하면 GDI 로 끝내 안 넘어갔다). 매핑 실패가 이어지는 동안 시간 초과로 돌아온 캡처는
+  캡처 오류 시각을 지우지 않는다(`MapFailing` — 지우면 화면이 드물게 바뀔 때 '캡처 오류'가 안 떴다. 2026-12-19, docs/screen-hud.md '캡처 복구')
 - 정지 화면에서 GPU 가 쉬게 하는 장치: `BoxLayer.LooksSame`(보이는 결과가 같으면 다시 그리지 않음 — 결정적 추론에 기댄다), 상태바 영역을 캡처 무시 영역으로, 상태바 갱신은 초당 4회.
   **자주 바뀌는 표시는 `StatusBarPanel` 안에만** 둔다(그 밖에 두면 HUD 대상 모니터에서 추론을 깨운다)
 - 루프 → UI 는 latest-wins(`_uiUpdatePending` — UI 콜백은 맨 앞에서 깃발을 내린다). HUD FPS 의 역수 ≈ 박스 지연
@@ -279,6 +282,7 @@ SDK 기본 글롭이 `old/**` 의 소스와 생성 `.g.cs` 까지 끌어와 **72
   루프는 그 프레임들을 분석 단계에 '조용한 프레임'으로 넘기고(`AnalysisInput.Quiet`), 분석 단계는 그동안 쌓인 감지 상태를 비울 때 나오는 끝 행도 버린다. 끝난 뒤 이어 재생하면 그 상태를 조용히 비우고 새로 센다 — 그 자리에 계속 선 차는 한 번 더 기록된다.
   [다시 보기]의 것이 아닌 시크는 루프가 아직 안 꺼낸 구간을 걷는다(`SeekToMs` 의 `replay` — 참으로 부르는 건 `StartReplay` 뿐. 안 걷으면 구간이 새 시크에 실려 가 옮긴 자리에서 '다시 보기 끝'으로 멈춘다).
   루프가 이미 꺼낸 구간을 보이지 못하고 버리면(grab 시크를 따라가는 사이 옮김 · 옮긴 곳에 프레임이 없음) 루프가 알린다(`DropReplayArmAsync` → `OnReplayCancelled` — 구간을 버리는 자리를 더할 땐 여기로).
+  루프가 보내는 그만둔 알림은 모두 새 [다시 보기]가 구간을 실었으면(`_replayPending`) 두고 그것을 시작한다(다섯째 리뷰 MH2 — 안 보면 그 틈에 누른 새 다시 보기의 알림 · 판정 줄 대상을 지운다, `Test-FileDetectFault` 9d · 9e).
   구간 끝에서 멈추는 순간 온 새 시크(다른 후보의 [다시 보기] · 슬라이더)는 끝 알림이 이기지 않는다 — 루프는 시크가 기다리면 구간 끝으로 치지 않고, 그 사이에 온 것은 `OnReplayEnded` 가 보고 루프를 잇는다(넷째 리뷰 30번 · `Test-FileDetectFault` 9c)
 - **검수**(`MainWindow.Review.cs` · `ReviewLabels.cs`): 후보마다 정상 · 돌발(문제 차량 · 출동 차량) · 판단 보류를 고르고 멈춘 화면에서 놓친 사고 차를 찍는다 — **판정은 바꾸지 않고 기록만 한다**(`IncidentDetector` 는 검수를 모른다).
   영상 옆 `<영상>.label.json`(`PixelRule/track_tokens.py --label` 이 읽는 꼴 — 정상은 role `normal`, 기본 `"unmarked": "unknown"` 을 [검수 끝]이 뺀다 — 키가 없어도 표시 없이 `incident: true` 만 든 파일은 검수 끝으로 열지 않는다: `track_tokens` 도 나머지를 모름으로 읽는다)에 고를 때마다 저장하고 손으로 쓴 표시·모르는 키는 그대로 둔다. 꼴을 바꾸면 `track_tokens.py` 도 같이.
@@ -374,7 +378,8 @@ RF-DETR 는 넣지 않았고 YOLO26m 을 골랐다(사용자 결정). 수치·�
 - 버튼 상태 복원은 **`ApplyModeToUi()` 한 곳**으로 한다(멱등 — 재생 버튼 글자는 `_isPlaying` 을 따른다). `IsEnabled` 를 직접 켜면 await 중 모드가 바뀐 경우(예: SAHI 중 HUD 시작) 어긋난다.
   오래 걸리는 작업 중 막을 컨트롤은 상태 깃발을 두고 `ApplyModeToUi` 가 보게 한다(SAHI 의 `_sahiBusy`). await 뒤 결과를 쓰기 전엔 `_loadGeneration` 이 그대로인지 확인한다(모드 전환마다 증가)
 - 소스 전환(파일 열기·카메라 시작·HUD 시작·정지)은 **`_switchingMode` 로 하나씩만** 한다(정리를 await 하는 사이 다른 버튼을 누르면 두 핸들러가 `_cts`·`_playbackTask` 를 서로 덮어써 재생 루프가 둘 돈다).
-  창 닫기(`OnClosed`)는 `_switchingMode` 를 거치지 않으니 버튼은 `await TearDownSourceAsync()` 뒤 **`_closing` 을 보고 그만둔다**(창 정리와 같이 깨어나 닫히는 창에 새 소스를 세우지 않게 — 버튼을 더할 땐 여기도)
+  창 닫기(`OnClosed`)는 `_switchingMode` 를 거치지 않으니 버튼은 `await TearDownSourceAsync()` 뒤 **`_closing` 을 보고 그만둔다**(창 정리와 같이 깨어나 닫히는 창에 새 소스를 세우지 않게 — 버튼을 더할 땐 여기도).
+  await 뒤에 새 일을 시작하는 곳도 같다 — 장치 전환(`SwitchToAsync` 첫머리) · VLM 켜기(확인 뒤) · HUD 시작 실패의 오류 창(다섯째 리뷰 M4 — `OnClosed` 가 재생 루프를 기다리는 동안엔 `_inferenceClosed` · VLM 취소가 아직 서지 않는다)
 - 이전 소스 정리는 **`TearDownSourceAsync()` 한 곳**(재생 정지 + 캡처 해제 + HUD 오버레이 닫기). 열기에 실패하면 `ResetToIdle(문구)` 로 `_mode = None` 까지 되돌린다(옛 모드가 남으면 버튼이 열리지 않은 소스 기준으로 켜진다).
   HUD 도 같다: `StartHud` 가 모드·오버레이를 먼저 세우고 캡처는 루프 스레드에서 만든다(GDI DC 규약). 루프가 첫 캡처 생성 결과를 `TaskCompletionSource` 로 알리고, `Btn_Screen_Click` 은 `_switchingMode` 를 쥔 채
   루프 작업과 함께(`WhenAny`) 기다린다 — 루프가 알리지 않고 끝나거나 시작 전에 취소돼도 멈추지 않는다. 실패면 `TearDownSourceAsync` → `ResetToIdle("화면 캡처 시작 실패")` → 오류 창(메인 창이 주인).
@@ -429,8 +434,8 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-19 데스크탑, 10클래스 1280×736 · 넷째 리뷰의 권장 6건과 방어 묶음 셋을 고친 판 — Debug `Run-All` 532 모두 통과(다시 돌린 것 없음) ·
-  `TrackerCheck selftest` 모두 통과(213 — 12-19) · `TrackerCheck gpu` 모두 통과(12-19). 배포본 `ca8f08b`(12-19 — 이 판에 Release 빌드 고침을 더한 것) — `Run-All -ExeDir publish` 379 모두 통과
+- 마지막 전체 통과: 2026-12-19 데스크탑, 10클래스 1280×736 · 다섯째 리뷰의 권장 4건과 방어 묶음을 고친 판 — Debug `Run-All` 555 모두 통과(다시 돌린 것 없음) ·
+  `TrackerCheck selftest` 모두 통과(213 — 12-19) · `TrackerCheck gpu` 모두 통과(12-19). 배포본 `ca8f08b`(12-19 — 넷째 리뷰를 고친 판) — `Run-All -ExeDir publish` 379 모두 통과
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),
   `test6.mp4` 는 26분짜리 터널 입구 차량 화재 처리 현장(1620×1080 60fps — 약 24.6초마다 이음매, 1416초쯤 천천히 줌아웃). 테스트 영상이라 검출기 학습에 쓰지 않는다

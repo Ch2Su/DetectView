@@ -43,6 +43,10 @@
 #   9c) replay-end-late(앱을 새로 띄움, test4 + 차로 구역): 다시 보기가 구간 끝에서 멈추는 순간(루프가 끝 알림을 보내기 전) 같은 후보의 [다시 보기]를 다시 누른다 →
 #      새 다시 보기가 처음부터 재생되고 그 구간 끝에서 다시 멈춘다 (2026-12-19 넷째 리뷰 30번 — 예전엔 옛 끝 알림이 새 다시 보기를 '재생'으로 멈춰 세우고
 #      '다시 보기 끝'을 띄워, 새 시크를 꺼내지 않은 채 화면이 구간 끝에 멈춰 있었다. 평소엔 한 프레임 남짓한 틈)
+#   9d) replay-cancel-late(앱을 새로 띄움, test4 + 차로 구역): 다시 보는 중에 슬라이더를 8.5초로 옮기고, 루프가 그만둔 알림을 보내기 전에 [다시 보기]를 다시 누른다 →
+#      새 다시 보기의 알림이 남고 그 구간 끝에서 판정 줄이 그 후보를 묻는다 (2026-12-19 다섯째 리뷰 MH2 — 예전엔 옛 다시 보기를 그만둔 알림이 새 다시 보기의
+#      알림과 판정 줄 대상을 지워, 다시 보는 동안 상태바가 '파일: …'이고 끝나도 판정 줄이 뜨지 않았다. 평소엔 옮긴 프레임을 처리하는 수십 ms 틈)
+#   9e) 같은 앱: 다시 보는 중에 끝으로 옮겨(파일 끝 — 프레임 없음) 루프가 그만둔 알림을 보내기 전에 [다시 보기]를 다시 누른다 → 9d 와 같다
 #   11) box-tiny-hidpi(앱을 새로 띄움): 박스를 배율 450% 인 것처럼 · 가장 작은 상자(4 장치 픽셀)로 그린다 → 앱이 꺼지지 않고 재생이 이어진다
 #      (2026-12-19 셋째 리뷰 High 3 — 예전엔 테두리(5 장치 픽셀)를 뺀 폭이 음수라 사각형을 만들다 예외가 났고, 받는 곳이 없어 앱이 꺼졌다)
 #   12) sahi-analysis-stop(앱을 새로 띄움): [정밀 분석]이 검출 한 번을 마친 뒤 재생 루프가 '분석 중단'(1초 자리로 되돌림)을 알린 것처럼 → 옛 프레임의 분석 결과가
@@ -416,6 +420,47 @@ try {
             "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 끝 $endMs ms 에서 멈춤 $atEnd (그때 버튼 일시정지 $stillOn) · 처음으로 $back · 1.5초 뒤 $([int]$v) ms · 버튼 $(NameOf $play) · 상태='$st'"
         $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
         Check '9c) 새 다시 보기도 구간 끝에서 멈춤 (다시 보기 끝 · 버튼 재생)' ($ended -and (NameOf $play) -eq '재생') "상태='$(NameOf $status)' · 버튼 $(NameOf $play)"
+
+        # 9d · 9e) 다시 보는 중에 다른 곳으로 옮긴 뒤, 루프가 그만둔 알림을 UI 로 보내기 전에 [다시 보기]를 다시 누름
+        #   (replay-cancel-late 가 그 틈을 새 [다시 보기]가 올 때까지 1.5초로 늘린다 — 평소엔 옮긴 프레임을 처리하는 수십 ms)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'replay-cancel-late'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        foreach ($case in @(@{ Tag = '9d'; Label = '8.5초로'; To = 'mid' }, @{ Tag = '9e'; Label = '끝으로'; To = 'end' })) {
+            $t = $case.Tag
+            if ($replayBtn) { Click $replayBtn }
+            # 다시 보기 A 가 구간 처음부터 재생 중일 때 옮긴다
+            $started = WaitFor { (NameOf $status) -like '다시 보기 — *' -and $range.Current.Value -lt 3000 } 3000 20
+            $playingA = $started -and (WaitFor { $range.Current.Value -gt 800 -and $range.Current.Value -lt 3000 } 5000 20)
+            # 루프가 그 시크를 꺼내 옮긴 프레임을 보이거나(8.5초) 끝을 읽을 틈을 둔다 — 그 뒤 루프는 다시 보기를 그만둔 알림을 보내기 전에 새 [다시 보기]를 1.5초까지 기다린다.
+            # 슬라이더로는 못 본다: 옮기는 순간 슬라이더가 먼저 그 값이 된다(처음 짠 9d 는 그걸 보고 곧바로 눌러, 루프가 시크를 꺼내기 전에 새 다시 보기가 그 시크를 덮어 고치기 전 빌드에서도 통과했다)
+            $target = if ($case.To -eq 'mid') { 8500 } else { $range.Current.Maximum }
+            $range.SetValue($target)
+            Start-Sleep -Milliseconds 400
+            $moved = $range.Current.Value -ge $target - 100
+            if ($moved -and $replayBtn) { Click $replayBtn }
+            # 새 다시 보기 B 의 시크를 루프가 꺼내 처음부터 재생한다
+            $restarted = WaitFor { $range.Current.Value -lt 3000 } 4000 20
+            Start-Sleep -Milliseconds 500
+            $stB = NameOf $status
+            Check "$t) 다시 보는 중에 $($case.Label) 옮긴 뒤 그만둔 알림 전에 [다시 보기] → 새 다시 보기의 알림이 남음 (옛 알림이 지우지 않음)" `
+                ($declared -and $null -ne $replayBtn -and $started -and $playingA -and $moved -and $restarted -and $stB -like '다시 보기 — *' -and (NameOf $play) -eq '일시정지') `
+                "후보 $declared · 버튼 $($null -ne $replayBtn) · A 시작 $started · A 재생 $playingA · 옮김 $moved · B 처음부터 $restarted · 상태='$stB' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+            $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+            $q = ById $root 'Txt_ReviewQuestion'
+            Check "$t) 새 다시 보기가 구간 끝에서 멈추면 판정 줄이 그 후보를 묻는다" ($ended -and (NameOf $play) -eq '재생' -and $null -ne $q -and (NameOf $q) -match ' — 이 후보는\?$') `
+                "상태='$(NameOf $status)' · 버튼 $(NameOf $play) · 판정 줄='$(if ($q) { NameOf $q })'"
+        }
     }
 
     # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다
