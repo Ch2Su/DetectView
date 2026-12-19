@@ -5,7 +5,8 @@ using DetectView;
 // ⑯ 검수 기록 · 기록 파일 지키기 (ReviewLabels.cs · Roi.cs RecordFile — 2026-12-18 전체 코드 리뷰 1·3·4·8·9번).
 // 검수는 화면(MainWindow.Review.cs)에서만 닿아 예전엔 UI 테스트(Test-Incident)로만 봤다 — 파일 꼴과 '같은 후보 알아보기'는 화면 없이 볼 수 있어 여기서 본다:
 //   돌발 여부(incident)가 다시 열어도 그대로인가 · 나란히 선 두 차가 검수 하나를 나눠 쓰지 않는가 · 읽지 못한 파일을 덮어쓰지 않는가 ·
-//   저장된 사용자 표시를 어느 프레임에서 되살리는가 · 그려 둔 박스(Det.Held)가 '같게 보인다'에서 갈리는가.
+//   저장된 사용자 표시를 어느 프레임에서 되살리는가 · 그려 둔 박스(Det.Held)가 '같게 보인다'에서 갈리는가 ·
+//   다른 화면(뷰)의 같은 자리를 같은 후보로 보지 않는가 · 읽지 못했던 파일을 다시 읽어 이을 때도 그 프레임의 다른 차를 보는가 (2026-12-19 넷째 리뷰 27 · 28번).
 // 보지 않는 것: 화면 쪽 배선(선언돼 있는 후보의 번호 → 검수 사전 · 이 프레임의 다른 차 박스를 넘기는 것 · 고르기 직전 다시 읽기) — Test-Incident 가 본다
 static class ReviewCheck
 {
@@ -37,6 +38,8 @@ static class ReviewCheck
             UnreadFile(check, dir);
             MarksDue(check, dir);
             HeldBox(check);
+            ViewOfCandidate(check, dir);
+            RematchAfterReread(check);
         }
         finally { try { Directory.Delete(dir, recursive: true); } catch { } }
     }
@@ -273,5 +276,63 @@ static class ReviewCheck
         bool moved = d.LooksSameAs(d with { X = 100.8 }, 1, 1), conf = d.LooksSameAs(d with { Conf = 0.91 }, 1, 1), id = d.LooksSameAs(d with { TrackId = 7 }, 1, 1);
         check(!held && same && !moved && !conf && !id,
             $"15) 같게 보이는가: 그려 둔 박스(Held)로 바뀌면 다르다({!held}) · 0.5px 미만 · 표시 자릿수 밖의 신뢰도 차이는 같다({same}) · 옮겨짐 · 신뢰도 0.01 · 번호가 다르면 다르다({!moved}/{!conf}/{!id})");
+    }
+
+    // 16) 다른 화면(뷰)의 같은 자리 — 화면 번호를 둘 다 알고 다르면 같은 후보가 아니다 (넷째 리뷰 27번 — 예전엔 자리 · 구간만 봐서, 화면이 바뀐 직후
+    //     다른 화면의 같은 자리에 선 차가 앞 화면 후보의 검수를 이었다). 화면 번호가 없는 옛 표시(0)는 예전처럼 자리 · 구간으로 본다.
+    // 16b) 화면 번호는 파일에 view 로 남고 다시 읽힌다(모르는 키로 두지 않는다 · 0 이면 쓰지 않는다) · 유고 규칙이 낸 후보 이벤트는 멈추기 시작한 구역의 화면 번호를 단다
+    private static void ViewOfCandidate(Action<bool, string> check, string dir)
+    {
+        NormBox box = B(0.30, 0.40);
+        var mark = new ReviewMark { Src = ReviewMark.SrcCandidate, Ms = 5200, FromMs = 200, Box = box, Track = 6, Label = "truck", Role = "normal", View = 1 };
+        var other = Declared(B(0.302, 0.401), 6800, 9) with { View = 2 };
+        var same = Declared(B(0.302, 0.401), 6800, 9) with { View = 1 };
+        var oldMark = Cand(box, 5200, "normal");   // View 0 — 화면 번호를 적기 전 파일
+        bool otherView = ReviewStore.SameCandidate(mark, other), sameView = ReviewStore.SameCandidate(mark, same), oldOk = ReviewStore.SameCandidate(oldMark, other);
+        var picked = ReviewStore.PickFor(other, [mark]);
+        check(!otherView && sameView && oldOk && picked == null,
+            $"16) 다른 화면의 같은 자리 · 겹치는 구간은 같은 후보가 아니다 — V1 검수 ↔ V2 후보 {otherView} · 같은 V1 {sameView} · 화면 번호 없는 옛 검수 ↔ V2 {oldOk} · 이을 검수 {(picked == null ? "없음(새 검수)" : "V1 의 검수")}");
+
+        string p = Path.Combine(dir, "view.label.json");
+        var s = ReviewStore.Empty(p);
+        s.Add(new ReviewMark { Src = ReviewMark.SrcCandidate, Ms = 5200, FromMs = 200, Box = box, Track = 6, Label = "truck", Role = "subject", View = 2 });
+        s.Add(Cand(B(0.60, 0.40), 9200, "normal", track: 8));
+        s.Save();
+        var saved = Doc(p)["marks"] as JsonArray;
+        int savedView = saved?[0] is JsonObject m0 && m0["view"] is JsonValue vv && vv.TryGetValue(out int vi) ? vi : 0;
+        bool zeroOmitted = saved?[1] is JsonObject m1 && !m1.ContainsKey("view");
+        var back = ReviewStore.Load(p).Marks;
+        int readView = back.Count > 0 ? back[0].View : -1;
+        bool noExtra = back.Count > 0 && back[0].Extra == null;
+
+        var det = new IncidentDetector();
+        var zone = new ZoneShape(1, RoiKind.Lane, [new(0, 0), new(1, 0), new(1, 1), new(0, 1)], ViewId: 3);
+        ZoneEvent? declared = null;
+        for (double ms = 0; ms <= 7000 && declared == null; ms += 100)
+            declared = det.Update([new Det(300, 200, 80, 40, "truck", 0.90) { TrackId = 6, Stationary = true }], [zone], ms, 640, 360).FirstOrDefault(e => e.Kind == ZoneEventKind.Incident);
+        int eventView = declared?.View ?? -1;
+        check(savedView == 2 && zeroOmitted && readView == 2 && noExtra && eventView == 3,
+            $"16b) 화면 번호는 파일의 view 로 남고 다시 읽힌다 — 쓴 값 {savedView} · 0 이면 안 씀 {zeroOmitted} · 읽은 값 {readView} · 모르는 키로 안 둠 {noExtra} · 구역 화면 V3 에서 선언된 후보의 화면 번호 {eventView}");
+    }
+
+    // 17) 읽지 못했던 검수 파일을 다시 읽어 화면의 후보 행에 이을 때도 선언한 프레임의 다른 차를 본다 (넷째 리뷰 28번 — 예전엔 다시 읽을 때만 다른 차 박스 없이 골라,
+    //     B 만 고른 파일을 나란히 선 A 가 먼저 선언돼 가져갔다: A 를 고르면 B 의 '돌발'이 덮였다). 같은 새 검수를 나눠 쓰던 두 행(시크 뒤 다시 선언된 같은 차)은 같은 것을 받는다
+    private static void RematchAfterReread(Action<bool, string> check)
+    {
+        NormBox boxA = B(0.30, 0.40), boxB = B(0.36, 0.40);
+        var markB = Cand(boxB, 5400, "subject", track: 7);
+        var evA = Declared(boxA, 5200, 6);
+        var evB = Declared(boxB, 5400, 7);
+        var freshA = Cand(boxA, 5200, null, track: 6);
+        var freshB = Cand(boxB, 5400, null, track: 7);
+        var swap = ReviewStore.Rematch([(evA, freshA, new[] { boxB }), (evB, freshB, new[] { boxA })], [markB]);
+        var a = swap.GetValueOrDefault(freshA);
+        var b = swap.GetValueOrDefault(freshB);
+        var evB2 = Declared(B(0.361, 0.401), 5600, 15);
+        var swap2 = ReviewStore.Rematch([(evB, freshB, new[] { boxA }), (evB2, freshB, new[] { boxA })], [markB]);
+        var b2 = swap2.GetValueOrDefault(freshB);
+        check(a == null && ReferenceEquals(b, markB) && ReferenceEquals(b2, markB),
+            $"17) 다시 읽은 B 의 검수는 먼저 선언된 옆 차 A 가 가져가지 않는다 — A→{Of(a)} · B→{Of(b)} · B 를 나눠 쓰던 두 행→{Of(b2)}");
+        string Of(ReviewMark? m) => m == null ? "없음" : ReferenceEquals(m, markB) ? "B 의 검수" : "?";
     }
 }

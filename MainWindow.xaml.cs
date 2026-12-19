@@ -229,7 +229,7 @@ namespace DetectView
                 if (SeekPending) RequestStepFrame();
                 Btn_PlayPause.Content = "재생";
                 _overlay?.ClearBoxes();   // 멈춘 박스가 화면에 남지 않도록
-                if (_mode == SourceMode.File && !_isUserDraggingSlider) UpdateTimeText(VideoSlider.Value);   // 멈췄다 — 0.1초까지 (UpdateTimeText)
+                if (_mode == SourceMode.File && !_isUserDraggingSlider) UpdateTimeText(PausedTimeMs());   // 멈췄다 — 0.1초까지 (UpdateTimeText · 길이를 모르는 동안은 보이는 프레임의 시각)
             }
             else
             {

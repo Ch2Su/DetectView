@@ -91,8 +91,17 @@ namespace DetectView
         // [UI] 재생 루프가 다시 보기 구간 끝(선언 2초 뒤)에 닿아 재생을 멈췄다 (_playSignal 은 루프가 내렸다)
         private void OnReplayEnded(double atMs)
         {
+            if (_mode != SourceMode.File) { _replayActive = false; return; }
+            // 루프가 구간 끝을 본 뒤 이 알림 전에 새 시크가 왔다(구간 끝에서 다른 후보의 [다시 보기] · 슬라이더) — 끝을 알리지 않고 루프가 그 시크를 꺼내게 한다.
+            // 새 시크가 다시 보기가 아니면 이 다시 보기는 그만둔 것이다. 예전엔 이 끝 알림이 새 다시 보기를 '재생'으로 멈춰 세우고 '다시 보기 끝'과 새 후보의 판정 줄을 띄워,
+            // 시크를 꺼내지 않은 화면이 구간 끝에 멈춰 있었다 (2026-12-19 넷째 리뷰 30번)
+            if (SeekPending)
+            {
+                if (Volatile.Read(ref _replayPending) == null) OnReplayCancelled();
+                if (_isPlaying) _playSignal.Set();   // 루프가 내린 신호 — 재생 중이던 채로 잇는다
+                return;
+            }
             _replayActive = false;
-            if (_mode != SourceMode.File) return;
             _playSignal.Reset();   // 루프가 내린 뒤 이 알림 전에 재생을 눌렀어도 버튼('재생')과 맞춘다 (OnPlaybackFault 와 같다)
             _isPlaying = false;
             Btn_PlayPause.Content = "재생";

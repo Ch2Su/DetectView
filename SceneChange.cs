@@ -28,7 +28,10 @@ namespace DetectView
     /// <param name="HotFrames">Settled 일 때 그 구간에서 MoveDiff 이상이었던 프레임 수</param>
     /// <param name="EpisodeStartMs">Settled 일 때 움직임 구간이 시작된 시각</param>
     /// <param name="Blanked">움직임 구간에 빈(검은) 프레임이 있었다 — 카메라가 돈 게 아니라 스트림이 끊긴 것 (화면에 다르게 알린다)</param>
-    internal readonly record struct SceneStep(bool Unsettled, bool ViewChanged, bool Settled, double AnchorDistance, int HotFrames, double EpisodeStartMs, bool Blanked = false);
+    /// <param name="BlankFrame">이 프레임 자체가 빈(검은) 그림이다 — 검은 화면이 이어져 포기한 전환(<see cref="ViewChanged"/>)에서만 참.
+    /// 전환 처리(추적기 비우기 등)는 하되 이 그림은 추적기에도 화면 식별에도 넣지 않는다 — 식별은 다음에 자리 잡은 검지 않은 화면에서 (2026-12-19 넷째 리뷰 34번)</param>
+    internal readonly record struct SceneStep(bool Unsettled, bool ViewChanged, bool Settled, double AnchorDistance, int HotFrames, double EpisodeStartMs, bool Blanked = false,
+        bool BlankFrame = false);
 
     /// <summary>
     /// 화면 전환 감지 (유고 감지 2단계의 하나, 2026-11-03) — 순수 알고리즘(OpenCV·WPF 없음). 프레임을 줄인 흑백 그림(SceneThumbnail, 64×36)을 한 장씩 받아
@@ -97,7 +100,7 @@ namespace DetectView
                     _hotFrames = 0;
                     _anchor = null;
                     _blankGaveUp = true;
-                    return new SceneStep(false, true, true, 0, hotFrames, start, true);
+                    return new SceneStep(false, true, true, 0, hotFrames, start, true, BlankFrame: true);
                 }
                 return Pending(true);
             }

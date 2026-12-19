@@ -149,6 +149,10 @@ namespace DetectView
 
             // 이 경로의 파일은 열 때부터 grab 으로 시크하고 위치는 PosMsec 이라(VideoFileReader) 여기서 구한 것은 슬라이더 길이에만 쓰인다 —
             // 탐침이 우연히 통과한 fps=1000 녹화도 frameCount/fps 가 컨테이너 길이라 맞다
+#if DEBUG
+            await TestFaults.ScanLateAsync(() => _isPlaying);   // 시험용: 길이 분석이 재생을 멈춘 뒤에 끝나는 긴 녹화처럼 (DETECTVIEW_TEST_FAULTS=scan-late)
+            if (gen != _loadGeneration || _mode != SourceMode.File) return;
+#endif
             _durationMs = durationMs;
 
             SetSliderMaximum(_durationMs);
@@ -183,12 +187,16 @@ namespace DetectView
         // [UI] 길이 분석이 잰 길이로 슬라이더 최댓값을 바꾼다. 최댓값이 줄어 값이 넘치면 WPF 가 값도 따라 줄여 ValueChanged 를 낸다 — 사용자가 옮긴 것이 아니라
         // 코드가 바꾼 값이라 _isPlaybackUpdatingSlider 로 감싼다(CLAUDE.md '파일 재생 · 시크'). 예전엔 VFR 로 드러난 긴 파일을 다시 재는 사이 끝에 닿으면
         // 그 바뀜을 시크로 받아 '재생 완료'가 풀리고, 재생하면 처음부터가 아니라 그 끝을 다시 읽었다(2026-12-19 셋째 리뷰 — Test-VfrPlayback 결함 vfr-scan-late)
+        // 멈춰 있으면 엄지를 보이는 프레임 자리(끝이면 끝)로 옮기고 시각 표시도 고친다(재생 중이면 루프가 다음 프레임에) — 길이를 모르는 동안 슬라이더는 0~1 이라 값이 0·1 에 붙어 있어,
+        // 예전엔 멈춘 채 길이 분석이 끝나면 시각이 00:00.0 으로 바뀌고 엄지는 처음에 남았다([정밀 분석] · 다시 보기 끝 · 분석 중단으로 멈춘 화면도 — 2026-12-19 넷째 리뷰 33번)
         private void SetSliderMaximum(double max)
         {
+            bool paused = !_isPlaying && !_isUserDraggingSlider && !SeekPending;
             _isPlaybackUpdatingSlider = true;
             VideoSlider.Maximum = max;
+            if (paused && (_atEof || !double.IsNaN(_shownFrameMs))) VideoSlider.Value = _atEof ? max : Math.Min(_shownFrameMs, max);
             _isPlaybackUpdatingSlider = false;
-            if (!_isPlaying && !_isUserDraggingSlider && !SeekPending) UpdateTimeText(VideoSlider.Value);   // 멈춰 있으면 시각 표시의 길이도 (재생 중이면 루프가 다음 프레임에)
+            if (paused) UpdateTimeText(PausedTimeMs());
         }
 
         private static string AnalyzingStatus(string shortName) => $"분석 중(재생 가능): {shortName}";

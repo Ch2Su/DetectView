@@ -21,6 +21,9 @@
 #       hud-detect-fail  → FPS 칸에 '검출 오류 …'(툴팁에 사유) → 풀리면 FPS/대기로 돌아옴 (이슈 #1)
 #       dxgi-redup-fail  → 2초 뒤 복제를 버리고(접근 상실처럼) 이어지는 다시 복제의 스테이징 만들기가 한 번 실패 → 캡처를 새로 만들지 않고(재연결 0) 다시 복제해 화면을 받음
 #                          (2026-12-19 셋째 리뷰 High 2 — 예전엔 만든 복제가 새고, 해제한 스테이징이 남아 다음 다시 복제가 그것을 다시 썼다)
+#       dxgi-map-fail    → 첫 매핑 2초 뒤부터 매핑(Map)만 늘 실패(새 화면은 받는다) → 첫 실패에서 3초 넘게 지난 실패에서 캡처를 새로 만들어(재연결 1) DXGI 로 이어 가고,
+#                          다시 만든 캡처가 새 화면을 줌 (2026-12-19 넷째 리뷰 36번 — 예전엔 새 화면을 받을 때마다 유예 시계가 지워져 3초에 닿지 않았다:
+#                          다시 만들지도 GDI 로 넘어가지도 않고 화면을 받을 때마다 캡처 오류만 났다)
 #       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
 #   - 결함은 Start-DetectView -Faults 로 건다(Common.ps1 — 환경 변수 DETECTVIEW_TEST_FAULTS 를 띄우는 순간만 바꾸고 되돌리며, 결함 없는 실행은 지운 채 띄운다.
 #     앱은 시작할 때만 읽는다. Run-All 은 테스트 파일들을 한 프로세스에서 돌리고, 셸에 남은 값이 결함 없는 실행에 섞이면 안 된다)
@@ -32,7 +35,7 @@
 #     첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 #   - 항목 수 (PASS/FAIL 줄): 결함 없는 실행 DXGI 25 · GDI(그래픽 설정 안내) 24 · GDI(그 밖) 22, 일시정지 전 박스가 있으면 각각 +6
 #     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다 — 생성 실패 4 · 복제 상실 6(첫 캡처가 GDI 면 1) ·
-#     다시 복제 실패 1(첫 캡처가 GDI 면 0) · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 44
+#     다시 복제 실패 1(첫 캡처가 GDI 면 0) · 매핑 실패 3(첫 캡처가 GDI 면 0) · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 47
 #
 #   pwsh tests\ui\Test-ScreenHud.ps1
 #   pwsh tests\ui\Test-ScreenHud.ps1 -ExeDir publish
@@ -388,6 +391,52 @@ else {
         }
     }
     catch { Check '결함: 다시 복제 실패 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp }
+
+    # (2c) 매핑(Map)만 계속 실패 → 첫 실패에서 3초(FailureGraceMs) 넘게 이어지면 캡처를 새로 만들어 이어 감 (2026-12-19 넷째 리뷰 36번).
+    #      예전엔 새 화면을 받을 때마다(AcquireNextFrame 성공) 유예 시계가 지워져 3초에 영영 닿지 않았다 — 다시 만들지도 GDI 로 넘어가지도 않고
+    #      화면이 바뀔 때마다 캡처 오류만 났다(화면이 계속 바뀌면 FPS 칸 '캡처 오류 (재시도 중)'에 머문다)
+    $fp = $null
+    try {
+        $fp = Start-WithFault 'dxgi-map-fail'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fplay = ById $froot 'Btn_PlayPause'
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 매핑 실패 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 매핑 실패' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            # 첫 매핑 2초 뒤부터 매핑이 늘 실패한다. 매핑은 새 화면이 와야 하므로 일시정지·재개로 메인 창의 버튼 글자를 바꿔 새 화면을 거듭 만든다 —
+            # 첫 실패에서 3초 넘게 지난 실패에서 캡처를 새로 만들어야 한다(한 바퀴 1.5초쯤: 고친 빌드는 보통 6초 안팎). 지나간 FPS 칸 글자는 상세에 남긴다
+            $fpsSeen = [System.Collections.Generic.List[string]]::new()
+            $recreated = $false
+            $mapWatch = [Diagnostics.Stopwatch]::StartNew()
+            while (-not $recreated -and $mapWatch.ElapsedMilliseconds -lt 15000) {
+                Invoke-PauseResume $fplay
+                $recreated = WaitFor { ($d = Get-HudDiag $fcount) -and $d.Recreate -ge 1 } 1200
+                $fpsSeen.Add((NameOf $ffps))
+            }
+            Check '결함: 매핑 실패가 3초 넘게 이어짐 → 캡처 다시 만듦' $recreated `
+                "$([int]($mapWatch.ElapsedMilliseconds / 1000))초 · 진단='$($fcount.Current.HelpText)' 상태='$(NameOf $fstatus)' FPS 칸=[$(($fpsSeen | Select-Object -Unique) -join ' / ')]"
+            Start-Sleep -Milliseconds 1500   # 다시 만든 뒤 자리를 잡는지 (또 다시 만들지 않는지 — 새 캡처는 결함 대상이 아니다)
+            $d = Get-HudDiag $fcount
+            Check '결함: 매핑 실패 → DXGI 로 이어 감 (다시 만들기 한 번)' ((NameOf $fstatus) -like '*캡처 DXGI*' -and $null -ne $d -and $d.Recreate -eq 1) `
+                "상태='$(NameOf $fstatus)' 진단='$($fcount.Current.HelpText)'"
+            # 다시 만든 캡처가 실제로 화면을 주는지 — 갓 만든 복제는 화면이 바뀌어야 첫 화면을 주므로 버튼 글자를 바꾸고 받은 화면(F)이 느는지 본다
+            $f0 = Get-HudDiag $fcount
+            Invoke-PauseResume $fplay
+            # FPS 칸은 받은 화면을 검출한 뒤 따로 바뀐다(받은 화면 수가 먼저 는다) — 둘 다 기다린다
+            $ok = WaitFor { ($d = Get-HudDiag $fcount) -and $f0 -and $d.Frames -gt $f0.Frames -and (NameOf $ffps) -match 'FPS|대기' } 3000
+            Check '결함: 매핑 실패 → 다시 만든 캡처가 화면을 줌 · FPS 표시로 돌아옴' ($ok -and -not $fp.HasExited) `
+                "전='$($f0.Text)' 후='$($fcount.Current.HelpText)' FPS='$(NameOf $ffps)'"
+        }
+    }
+    catch { Check '결함: 매핑 실패 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp }
 
     # (3) 검출 예외가 이어짐 → FPS 칸에 사유 → 풀리면 FPS/대기로 (이슈 #1 — 예전엔 Debug 출력뿐이라 박스·FPS 가 마지막 값에 멈췄다)

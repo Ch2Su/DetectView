@@ -61,6 +61,7 @@ namespace DetectView
             public bool Declared;
             public int ZoneId;
             public RoiKind ZoneKind = RoiKind.Lane;   // 멈추기 시작한 구역의 유형 — 차로(높음)·갓길(낮음)
+            public int ZoneView;                      // 그 구역을 그린 화면(뷰) — 후보 이벤트에 단다(검수가 다른 화면의 같은 자리와 가르는 데만 — ZoneEvent.View)
         }
 
         /// <summary>멈춘 채 발만 구역을 벗어나 끝난 후보의 사유 — 끝 행 '관찰 끊김 (구역 벗어남) — 확인 필요' · CSV note</summary>
@@ -185,14 +186,14 @@ namespace DetectView
                 if (holds)
                 {
                     s ??= _tracks[d.TrackId] = new State { Label = d.Label, LastSeenMs = ms };
-                    if (s.Since < 0) { s.Since = ms; s.ZoneId = road!.Id; s.ZoneKind = road.Kind; }
+                    if (s.Since < 0) { s.Since = ms; s.ZoneId = road!.Id; s.ZoneKind = road.Kind; s.ZoneView = road.ViewId; }
                     s.LastTrueMs = ms;
                     s.FalseSinceMs = -1;
                     if (!s.Declared && ms - s.Since >= _o.HoldMs)
                     {
                         s.Declared = true;
                         // 박스는 판정에 안 쓰고 검수 기록(label.json — 사용자가 이 차를 정상·돌발로 고른 것)이 차를 가리키는 데만 쓴다
-                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, s.ZoneKind, DwellMs: ms - s.Since) { Box = NormBox.Of(d, frameW, frameH) });
+                        events.Add(new ZoneEvent(ZoneEventKind.Incident, ms, d.TrackId, s.Label, s.ZoneId, s.ZoneKind, DwellMs: ms - s.Since) { Box = NormBox.Of(d, frameW, frameH), View = s.ZoneView });
                     }
                 }
                 else if (s != null && s.Since >= 0)

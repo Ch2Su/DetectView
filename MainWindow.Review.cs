@@ -96,6 +96,7 @@ namespace DetectView
             NormBox[] others = fw >= 1 && fh >= 1
                 ? FrameBoxes.Dets.Where(d => d.TrackId > 0 && d.TrackId != e.TrackId && DuplicateBoxes.GroupOf(d.Label) == "vehicle").Select(d => NormBox.Of(d, fw, fh)).ToArray()
                 : [];
+            item.OtherBoxes = others;   // 열 때 읽지 못한 파일을 다시 읽어 이을 때도 같은 것으로 고른다 (RetryUnreadReview)
             var m = ReviewStore.PickFor(e, _reviewRows.Select(r => r.Review).Concat(_review?.Marks ?? []),
                                         busy: r => _openCandidates.Any(kv => kv.Key != e.TrackId && ReferenceEquals(kv.Value, r)), others)
                  ?? new ReviewMark
@@ -106,6 +107,7 @@ namespace DetectView
                      Box = e.Box,
                      Track = e.TrackId,
                      Label = e.Label,
+                     View = e.View,
                  };
             item.AttachReview(m);
             _openCandidates[e.TrackId] = m;
@@ -135,15 +137,12 @@ namespace DetectView
                 return;
             }
             _review = again;
-            // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로 (같은 새 검수를 나눠 쓰던 행은 같은 것을 받고, 읽은 표시 하나는 한 차에만)
-            var swap = new Dictionary<ReviewMark, ReviewMark?>();
+            // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로 (같은 새 검수를 나눠 쓰던 행은 같은 것을 받고, 읽은 표시 하나는 한 차에만).
+            // 선언할 때처럼 그 프레임의 다른 차 박스도 본다 — 예전엔 여기서만 빼고 골라, 옆 차 B 만 고른 파일을 먼저 선언된 A 가 가져갔다(A 를 고르면 B 의 기록이 덮였다 — 넷째 리뷰 28번)
+            var swap = ReviewStore.Rematch(_reviewRows.Where(r => r.Event.Kind == ZoneEventKind.Incident && r.Review is { Role: null })
+                                                      .Select(r => (r.Event, r.Review!, r.OtherBoxes)).ToList(), again.Marks);
             foreach (var r in _reviewRows)
-            {
-                if (r.Event.Kind != ZoneEventKind.Incident || r.Review is not { Role: null } fresh) continue;
-                if (!swap.TryGetValue(fresh, out var kept))
-                    swap[fresh] = kept = ReviewStore.PickFor(r.Event, again.Marks, busy: m => swap.ContainsValue(m));
-                if (kept != null) r.AttachReview(kept);
-            }
+                if (r.Review is { } fresh && swap.TryGetValue(fresh, out var kept) && kept != null) r.AttachReview(kept);
             foreach (int track in _openCandidates.Keys.ToList())
                 if (swap.TryGetValue(_openCandidates[track], out var kept) && kept != null) _openCandidates[track] = kept;
             UpdateReviewUi();
@@ -448,8 +447,11 @@ namespace DetectView
         private void ToggleReviewDone()
         {
             if (_review == null) return;
+            // 누른 뜻은 메뉴에 보이던 것의 반대다 — 다시 읽기 전에 정한다. 읽지 못한 채 '검수 전'으로 보이던 파일이 다시 읽어 보니 검수 끝이면 그대로 검수 끝
+            // (예전엔 다시 읽은 값을 뒤집어 검수 끝을 거두고, 표시 없는 파일은 빈 기록이 되어 지워졌다 — 2026-12-19 넷째 리뷰 29번)
+            bool done = !_review.Done;
             RetryUnreadReview();
-            _review.Done = !_review.Done;
+            _review.Done = done;
             SaveReview(_review.Done ? "검수 끝 — 표시 안 한 차는 '아님'으로 기록" : "검수 끝을 거뒀습니다 — 표시 안 한 차는 '모름'");
         }
 

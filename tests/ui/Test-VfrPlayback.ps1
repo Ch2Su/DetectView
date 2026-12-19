@@ -10,6 +10,8 @@
 #     (2026-12-12 GPT-6.3 Astra 리뷰 P2 — 예전엔 앞 영상의 마지막 화면이 새 영상인 것처럼 남고 '재생 완료'였다)
 #   - (Debug 만) VFR 로 드러난 파일의 길이를 다시 재는 사이 끝에 닿으면(결함 vfr-scan-late) 줄어든 길이로 바뀌어도 '재생 완료'가 풀리지 않고 재생하면 처음부터
 #     (2026-12-19 셋째 리뷰 — 예전엔 줄어든 최댓값에 따라 준 슬라이더 값을 사용자가 옮긴 것으로 받아 끝 자리로 시크했다)
+#   - (Debug 만) 길이를 모르는 동안 멈추면 시각 칸이 멈춘 프레임 시각이고, 길이 분석이 멈춘 뒤에 끝나도(결함 scan-late) 시각 칸 · 슬라이더가 그 자리다
+#     (2026-12-19 넷째 리뷰 33번 — 예전엔 둘 다 00:00.0 이었다: 길이를 모르는 동안 슬라이더는 0~1 이라 그 값을 읽었다)
 #
 # media\vfr60_nodur.webm: OpenCV 로 만든 60fps VP8 webm(20초, 1200프레임)의 Segment Info Duration(0x4489)
 #   요소를 같은 길이의 Void(0xEC)로 덮은 것. FRAME_COUNT 가 쓰레기값(-5.5e17)이 되어 metaReliable=false 로 간다.
@@ -280,6 +282,34 @@ try {
         Click $play
         $ok = WaitFor { $range.Current.Value -lt 3000 -and (NameOf $play) -eq '일시정지' } 5000
         Check 'VFR 길이를 다시 재는 사이 끝에 닿음 → 그 뒤 재생하면 처음부터' $ok ('위치 {0:N0} ms · 버튼 {1} · 상태={2}' -f $range.Current.Value, (NameOf $play), (NameOf $status))
+
+        # ---- 길이를 모르는 동안 멈춤 · 길이 분석이 멈춘 뒤에 끝남 (Debug 만 — 결함 scan-late 가 길이 분석의 끝을 재생을 멈춘 뒤로 미룬다: 분석이 수 초 걸리는 긴 녹화처럼) ----
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'scan-late'
+        $root = $proc.Root
+        $status = ById $root 'Txt_Status'
+        $play = ById $root 'Btn_PlayPause'
+        $time = ById $root 'Txt_Time'
+        $range = (ById $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $video6 = New-TestVideo (Join-Path $PSScriptRoot 'media\vfr60_nodur.webm')
+        Open-VideoFile $root $video6
+        $at3 = WaitFor { (NameOf $time) -like '00:03 / --:--' } 15000 20
+        Click $play
+        $paused = WaitFor { (NameOf $play) -eq '재생' } 3000
+        Start-Sleep -Milliseconds 300
+        $t1 = NameOf $time
+        $t1ms = if ($t1 -match '^00:(\d\d)\.(\d) ') { [int]$Matches[1] * 1000 + [int]$Matches[2] * 100 } else { -1 }
+        Check '길이를 모르는 동안 멈춤 → 시각 칸은 멈춘 프레임의 시각 (00:03.x / --:--)' ($at3 -and $paused -and $t1 -match '^00:0[34]\.\d / --:--$') `
+            "3초 지남 $at3 · 멈춤 $paused · 시각='$t1' · 상태='$(NameOf $status)'"
+        $scanned = WaitFor { [Math]::Abs($range.Current.Maximum - 20000) -lt 300 } 15000
+        Start-Sleep -Milliseconds 300
+        $t2 = NameOf $time
+        $v = $range.Current.Value
+        # 잰 길이는 마지막 프레임까지라 20초보다 조금 짧다(19,983 ms → 00:19.9)
+        Check '길이 분석이 멈춘 뒤 끝남 → 시각 칸 · 슬라이더가 멈춘 프레임 자리 (00:03.x / 00:19.9)' `
+            ($scanned -and $t1ms -gt 0 -and $t2 -match '^00:0[34]\.\d / 00:(19\.9|20\.0)$' -and $t2.Substring(0, 7) -eq $t1.Substring(0, 7) -and [Math]::Abs($v - $t1ms) -lt 150 -and (NameOf $play) -eq '재생') `
+            ('길이 {0} ({1:N0} ms) · 시각=''{2}'' (멈췄을 때 ''{3}'') · 슬라이더 {4:N0} ms · 버튼 {5}' -f $scanned, $range.Current.Maximum, $t2, $t1, $v, (NameOf $play))
     }
 }
 catch { Check '예외' $false (Format-Error $_) }

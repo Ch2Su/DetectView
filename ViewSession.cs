@@ -136,7 +136,9 @@ namespace DetectView
                 _leftView = 0;
                 _quietCheckAtMs = double.NaN;
                 SaveLevel();
-                note = Guard(() => OnCut(frame, ms), "빠른 전환 처리") ?? note;
+                // 검은 끊김을 포기한 전환이면 이 프레임은 검은 그림이다 — 앞 화면과 맞춰 볼 것이 없다(빼 두기만 끝낸다 — OnCut 의 첫 줄)
+                if (sc.BlankFrame) _notView = 0;
+                else note = Guard(() => OnCut(frame, ms), "빠른 전환 처리") ?? note;
                 if (interrupted > 0) note = Guard(() => OnSettleInterrupted(interrupted, interruptedMasked, cut: true), "움직인 뒤 처리") ?? note;
                 DropMoveFrames();
                 _pose.Stop();
@@ -188,7 +190,10 @@ namespace DetectView
             }
             if (quiet || changed) BeginChange();
 
-            if (_needIdentify && ms >= _nextIdentifyMs)
+            // 검은 끊김을 포기한 프레임은 식별하지 않는다 — 검은 그림은 늘 알 수 없음이라 다음 식별이 1초 뒤로 밀려(_unknownStreak 가 1부터),
+            // 화면이 돌아와 자리 잡은 뒤에도 0.4~0.6초 동안 뷰를 몰랐다(그동안 구역 이벤트 · 유고 감지가 멈춘다). 자리 잡은 첫 검지 않은 화면에서 알아본다
+            // (2026-12-19 넷째 리뷰 34번 — 셀프 테스트 ⑭ 10. BeginChange 가 이미 곧바로 볼 차례로 두었다)
+            if (_needIdentify && ms >= _nextIdentifyMs && !sc.BlankFrame)
             {
                 if (_notView != 0 && ms > _notViewUntilMs) _notView = 0;
                 var vid = Identify(frame, _notView, ms, ref note, ref purged);

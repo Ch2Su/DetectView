@@ -67,6 +67,8 @@ namespace DetectView
     /// 편집은 파일을 멈춘 채일 때만 (<see cref="Editable"/> — 재생 중엔 보이기만 하고 마우스를 통과시킨다):
     /// 새 구역 = 점 클릭(첫 점·Enter 로 닫기, 오른쪽 클릭으로 마지막 점 되돌리기, Esc 취소), 점 끌기로 옮기기,
     /// 선택한 구역의 변 가운데 ○ 끌기로 점 넣기, 점 선택 뒤 Delete 로 점 지우기(3개까지 — 끄는 중에 누르면 끌기를 끝내고 그 점을 지운다). 바뀌면 <see cref="ZonesChanged"/> — 저장은 MainWindow.Roi.cs.
+    /// 넓이가 없어지는(점이 한 줄로 놓이는) 편집은 새 구역을 닫을 때와 같은 문턱(<c>MinArea</c>)으로 알림 없이 거절한다 — 지우기는 지우지 않고, 끌기는 놓을 때 누르기 전 모양으로 되돌린다
+    /// (끄는 동안은 막지 않는다. 파일 읽기 Roi.cs 는 막지 않는다 — 막으면 파일 전체가 .bad 로 간다)
     /// 한 번 그린 뒤 다시 그리지 않는 정적 그림이라 BoxLayer 처럼 새 화면 고리를 만들 일이 없다 (HUD 에는 아직 연결하지 않았다)
     /// </summary>
     internal sealed class RoiLayer : FrameworkElement
@@ -88,6 +90,8 @@ namespace DetectView
         private Point _mouse;
         private int _dragVertex = -1;
         private bool _dragChanged;
+        private RoiZone? _dragZone;                 // 끄는 구역과 누르기 전(○ 로 점을 넣기 전) 점들 — 놓을 때 넓이가 없어졌으면 되돌린다
+        private List<RoiPoint>? _dragOriginal;
 
         public RoiLayer()
         {
@@ -280,6 +284,11 @@ namespace DetectView
             int vertex = _selVertex;
             EndDrag();   // 끄는 중이 아니면 아무 일도 없다. 저장(ZonesChanged)이 고른 구역·점을 바꿨으면 지우지 않는다
             if (!ReferenceEquals(SelectedZone, z) || _selVertex != vertex || vertex >= z.Points.Count || z.Points.Count <= RoiSet.MinPoints || !_editable) return false;
+            // 남을 점들이 한 줄이면(넓이 없음) 지우지 않는다 — 새 구역을 닫을 때와 같은 문턱, 알림 없이 (2026-12-19 넷째 리뷰 35번 · 사용자 결정 — Test-Roi 3c).
+            // 예전엔 새 구역만 넓이를 봐서 일직선 구역이 저장됐다 — 선만 보이고 아무것도 잡지 않는다(RoiGeometry.Contains 가 늘 거짓)
+            var rest = new List<RoiPoint>(z.Points);
+            rest.RemoveAt(vertex);
+            if (RoiGeometry.Area(rest) < MinArea) return false;
             z.Points.RemoveAt(vertex);
             _selVertex = -1;
             InvalidateVisual();
@@ -366,6 +375,7 @@ namespace DetectView
             if (sel != null)
             {
                 var pts = DipPoints(sel, f);
+                var before = new List<RoiPoint>(sel.Points);   // ○ 로 점을 넣기 전 — 놓을 때 넓이가 없어졌으면 이 모양으로 되돌린다(EndDrag)
                 int v = RoiGeometry.NearestVertex(pts, p.X, p.Y, VertexHit);
                 if (v < 0)
                 {
@@ -384,6 +394,8 @@ namespace DetectView
                 {
                     _selVertex = v;
                     _dragVertex = v;
+                    _dragZone = sel;
+                    _dragOriginal = before;
                     CaptureMouse();
                     InvalidateVisual();
                     return;
@@ -461,6 +473,19 @@ namespace DetectView
             bool changed = _dragChanged;
             _dragVertex = -1;       // 아래 ReleaseMouseCapture 가 OnLostMouseCapture 로 다시 들어와도 여기서 끝난다
             _dragChanged = false;
+            var zone = _dragZone;
+            var original = _dragOriginal;
+            _dragZone = null;
+            _dragOriginal = null;
+            // 놓은 모양에 넓이가 없으면(점이 한 줄) 누르기 전 모양으로 되돌리고 저장하지 않는다 — 새 구역을 닫을 때와 같은 문턱, 알림 없이.
+            // 끄는 동안은 막지 않는다(한 줄을 지나 반대편으로 끌 수 있게) (2026-12-19 넷째 리뷰 35번 · 사용자 결정 — Test-Roi 3c)
+            if (changed && zone != null && original != null && RoiGeometry.Area(zone.Points) < MinArea)
+            {
+                if (zone.Points.Count != original.Count && ReferenceEquals(SelectedZone, zone)) _selVertex = -1;   // ○ 로 넣은 점이 없어졌다
+                zone.Points.Clear();
+                zone.Points.AddRange(original);
+                changed = false;
+            }
             if (IsMouseCaptured) ReleaseMouseCapture();
             InvalidateVisual();
             if (changed) ZonesChanged?.Invoke();

@@ -232,5 +232,54 @@ static class PipelineCheck
             var qerr = q.Step(new AnalysisInput(gray, Car(), Ms(240), Ms(240), broken, Quiet: true));
             check(qerr.Events == null && qerr.LaneIncidents == 0, $"   다시 보는 동안의 예외: 그 프레임 {Ev(qerr.Events)} · 후보 {qerr.LaneIncidents}");
         }
+
+        // 10) 오래 이어진 검은 끊김을 포기한 프레임 (2026-12-19 넷째 리뷰 34번): 화면 전환 감지는 검은 화면이 5초 넘으면 한 번 포기하고 전환으로 친다 — 그 프레임 자체는 검은 그림이다.
+        //     예전엔 분석 단계·화면 식별이 '움직이는 중'만 걸러 그 검은 프레임을 추적기에 넣고(번호가 붙는다) 화면 식별도 했다 — 검은 그림은 알 수 없음이라
+        //     다음 식별이 1초 뒤로 밀려, 화면이 돌아와 자리 잡은 뒤에도 0.4~0.6초 동안 뷰를 몰랐다(그동안 구역 이벤트 · 유고 감지가 멈춰 있다).
+        //     화면이 바뀐 처리(추적기 비우기 · 구역 이벤트 멈춤 · 후보 끝내기)와 로그의 '화면 전환' 행은 그 프레임 그대로 둔다(사용자 결정)
+        {
+            using var reg = new ViewRegistry();
+            using var scene = ViewsCheck.Scene(0, 0);   // 특징이 많은 무늬 화면 — 처음에 V1 로 등록된다
+            ZoneShape[] vz = [new(1, RoiKind.Lane, [new(0.30, 0.40), new(0.70, 0.40), new(0.70, 0.90), new(0.30, 0.90)], 1)];
+            using var p = new AnalysisPipeline(file: true, views: reg);
+            AnalysisStep giveUp = default, back = default;
+            double giveUpMs = double.NaN, backMs = double.NaN;
+            var blankRows = new List<ZoneEvent>();   // 검은 동안(2.0~7.4초) 나온 행
+            List<ZoneEvent>? backEvents = null;
+            for (int i = 0; i < 300; i++)
+            {
+                double t = Ms(i);
+                var frame = t < 2000 || t >= 7400 ? scene : black;   // 7.0초에 포기 · 7.4초에 화면이 돌아온다
+                var st = p.Step(new AnalysisInput(frame, Car(), t, t, vz));
+                if (t >= 2000 && t < 7400 && st.Events != null) blankRows.AddRange(st.Events);
+                if (st.ViewChanged && t >= 2000 && t < 7400 && double.IsNaN(giveUpMs)) { giveUp = st; giveUpMs = t; }
+                if (t >= 7400 && st.Fed && double.IsNaN(backMs)) { back = st; backMs = t; backEvents = st.Events; }
+            }
+            check(giveUpMs == 7000 && !giveUp.Fed && giveUp.Badge == SceneBadgeKind.Blank && giveUp.Dets.Count == 1 && giveUp.Dets[0].TrackId == 0,
+                  $"10) 검은 끊김 5초를 포기한 프레임({giveUpMs:0}ms — 7000 이어야): 추적기에 안 넣음(넣음 {giveUp.Fed} · 번호 #{(giveUp.Dets.Count > 0 ? giveUp.Dets[0].TrackId : -1)}) · 배지 {giveUp.Badge} (검은 화면)");
+            var rows = blankRows.Where(e => e.Kind == ZoneEventKind.ViewChanged).ToList();
+            check(rows.Count == 1 && rows[0].Ms == 7000 && rows[0].Note == "" && Is(giveUp.Events?.Where(e => e.Kind == ZoneEventKind.ViewChanged).ToList(), ZoneEventKind.ViewChanged),
+                  $"   그 프레임에 로그의 '화면 전환' 행 하나 (검은 동안 나온 행: {Ev(blankRows)})");
+            check(backMs is > 7590 and < 7610 && back.ViewNow == 1 && back.Badge == SceneBadgeKind.Changed && back.BadgeText == "뷰 V1 · 아는 화면"
+                  && backEvents != null && backEvents.Any(e => e.Kind == ZoneEventKind.ViewChanged && e.Note == "뷰 V1 · 구역 1개"),
+                  $"   화면이 돌아와(7.4초) 처음 자리 잡은 프레임({backMs:0}ms — 7600 이어야)에서 곧바로 V1 로 알아봄: 뷰 V{back.ViewNow} · 배지 {back.Badge} '{back.BadgeText}' · {Ev(backEvents)}");
+
+            // 돌아온 화면을 알아보지 못하는 경우(무늬 없는 회색) — 알 수 없음이 이어지면 1초 → 2초 → 4초마다 다시 보는데, 검은 프레임의 식별이 그 첫 번을 써 버리지 않는다:
+            // 자리 잡은 첫 프레임(7.6초)에 보고 1초 뒤(8.6초)에 다시 본다. 예전엔 검은 프레임(7.0초)에서 첫 번을 써 8.0초 · 10.0초에 봤다
+            using var reg2 = new ViewRegistry();
+            using var thumb = new SceneThumbnail();
+            using var vs = new ViewSession(reg2);
+            var scd = new SceneChangeDetector();
+            var tries = new List<double>();
+            for (int i = 0; i < 360; i++)
+            {
+                double t = Ms(i);
+                var frame = t < 2000 ? scene : t < 7400 ? black : gray;
+                var v = vs.Update(frame, t, scd.Update(thumb.Compute(frame), t));
+                if (t >= 2000 && v.Identified != null) tries.Add(t);
+            }
+            check(tries.Count >= 2 && Math.Abs(tries[0] - 7600) < 10 && Math.Abs(tries[1] - tries[0] - 1000) < 40,
+                  $"   돌아온 화면을 모르면: 검은 끊김 뒤 식별 시각 {string.Join(" · ", tries.Select(x => $"{x:0}"))}ms — 7600 · 8600 이어야 (검은 프레임은 식별하지 않음)");
+        }
     }
 }

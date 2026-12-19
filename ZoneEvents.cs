@@ -49,6 +49,9 @@ namespace DetectView
         /// <summary>그 순간 그 차의 박스 (프레임 0~1) — 유고 후보 선언(그 프레임의 박스)과 사용자 표시에만. 검수 기록이 차를 가리키는 데 쓴다(판정엔 안 쓴다)</summary>
         public NormBox? Box { get; init; }
 
+        /// <summary>그 구역을 그린 화면(뷰)의 번호 — 유고 후보에만(멈추기 시작한 구역의 <see cref="ZoneShape.ViewId"/>). 0 = 모름. 검수가 다른 화면의 같은 자리를 같은 후보로 보지 않게 한다(판정엔 안 쓴다)</summary>
+        public int View { get; init; }
+
         public string ZoneName => ZoneId == 0 ? "" : $"Z{ZoneId} {RoiKinds.Name(ZoneKind)}";
 
         /// <summary>갓길 정차 — 유고 후보 가운데 등급이 낮은 것 (멈추기 시작한 구역이 갓길. 2026-12-12 시안 '갓길 정차 알림' 안 2 — 호박색으로 따로 보인다)</summary>

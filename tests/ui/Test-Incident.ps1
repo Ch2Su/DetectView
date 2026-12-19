@@ -27,6 +27,8 @@
 #      그 프레임의 뷰로 구역 표시를 바꿔, 떠나온 화면의 구역으로 찾아 행에 구역이 비었다). 7 에서 지운 구역 파일을 9a 앞에서 다시 써 둔다
 #   10) 잠긴 검수 파일(2026-12-18 리뷰 1번): 다른 프로그램이 label.json 을 혼자 쥔 채 영상을 열면 사유를 알리고 파일은 그대로 둔다 → 가) 잠긴 채 [검수 끝]은 저장 실패(원본 그대로 · .bad 없음)
 #      나) 잠금이 풀린 뒤 [다시 저장]은 원본을 .bad 로 남긴 뒤에 쓴다 다) 잠근 채 다시 열고 잠금을 푼 뒤 고르면 파일을 다시 읽어 지난 표시가 남는다
+#      라) 검수 끝이던 파일(돌발 아님 · 표시 없음)을 잠근 채 열고 잠금을 푼 뒤 [검수 끝]을 누르면 검수 끝 그대로 · 파일이 남는다 (2026-12-19 넷째 리뷰 29번 —
+#          예전엔 누르기 직전에 다시 읽은 '검수 끝'을 뒤집어 빈 기록이 되고 파일이 지워졌다. 메뉴는 읽지 못한 채의 '검수 전'이라 누른 뜻은 '검수 끝')
 #   11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도(truck,heavy) CSV 의 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않았다)
 #   12) 다시 보는 구간이 파일 끝에 닿아 끝남(Debug 만 — 결함 replay-to-end 가 구간 끝을 영상 길이로): 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 끝에 닿는다 →
 #      보통 다시 보기 끝처럼 판정 줄이 그 후보를 묻고, 상태바 '다시 보기 끝 — 영상 끝 00:30.x 에서 멈춤 (재생하면 처음부터)', 다시 재생하면 처음부터
@@ -551,6 +553,26 @@ try {
     Check '잠금이 풀린 뒤 고르면 파일을 다시 읽어 지난 표시가 남음 (표시 수 그대로 · 검수 끝만 더해짐 · .bad 없음)' `
         ($warned -and $menuOk -and $ok -and $null -ne $doc -and @($doc.marks).Count -eq $origMarks -and $origMarks -ge 2 -and $null -eq $doc.unmarked -and -not (Test-Path "$labelFile.bad")) `
         "잠긴 채 열림 $warned · 메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 표시 $(if ($doc) { @($doc.marks).Count }) (원래 $origMarks) · unmarked='$(if ($doc) { $doc.unmarked })' · .bad $(Test-Path "$labelFile.bad") · 상태='$(NameOf $status)'"
+    # 라) 검수 끝이던 파일(돌발 아님 · 표시 없음)을 잠근 채 열고, 잠금을 푼 뒤 [검수 끝] — 메뉴는 읽지 못한 채의 '검수 전'이라 누른 뜻은 '검수 끝'이다
+    $v10 = New-TestVideo $Video
+    $lf10 = "$v10.label.json"
+    '{ "incident": false, "marks": [] }' | Set-Content -Encoding utf8 $lf10
+    $lock = [IO.File]::Open($lf10, 'Open', 'ReadWrite', 'None')
+    try {
+        Open-VideoFile $root $v10
+        $warned = WaitFor { (NameOf $status) -like '*검수 파일을 읽지 못했습니다*그대로 두고*' } 10000
+        $wasSt = $reviewBtn.Current.ItemStatus
+    }
+    finally { $lock.Dispose() }
+    Click $reviewBtn
+    $menuOk = Invoke-MenuItem 'Mnu_ReviewDone'
+    $ok = WaitFor { $reviewBtn.Current.ItemStatus -eq '검수 끝' } 5000
+    Start-Sleep -Milliseconds 300
+    $kept = Test-Path -LiteralPath $lf10
+    $doc10 = if ($kept) { Get-Content -Raw -Encoding utf8 $lf10 | ConvertFrom-Json } else { $null }
+    Check '잠긴 채 연 검수 끝 파일: 잠금이 풀린 뒤 [검수 끝] → 검수 끝 그대로 · 파일이 남음 (돌발 아님 · unmarked 없음)' `
+        ($warned -and $menuOk -and $ok -and $kept -and $null -ne $doc10 -and $doc10.incident -eq $false -and $null -eq $doc10.unmarked) `
+        "잠긴 채 열림 $warned (그때 버튼 상태='$wasSt') · 메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 파일 남음 $kept · incident=$(if ($doc10) { $doc10.incident }) · unmarked='$(if ($doc10) { $doc10.unmarked })' · 상태='$(NameOf $status)'"
 
     # 11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도 CSV 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않아
     #     'truck,heavy' 가 label 'truck' · zone 'heavy' 로 읽혔다). 새 하드 링크(구역 없음) 옆에 표시 하나뿐인 검수 파일을 써 두고 1초를 지나 저장한다

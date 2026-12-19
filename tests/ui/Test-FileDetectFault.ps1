@@ -40,6 +40,9 @@
 #   9b) replay-seek-slow(앱을 새로 띄움, test4 + 차로 구역): [다시 보기]의 시크를 루프가 꺼낸 뒤 그 첫 읽기가 1.5초 붙들린 사이(grab 으로 시크하는 파일처럼) 8.5초로 옮긴다 →
 #      다시 보기 알림이 걷히고 그 자리부터 이어 재생한다 (2026-12-19 셋째 리뷰를 보다 찾음 — 예전엔 실려 온 구간만 버리고 알리지 않아 상태바에 '다시 보기 — … 로그에 쌓지 않음'이
 #      남은 채 평소대로 기록됐고, 재생 버튼으로도 걷히지 않았다)
+#   9c) replay-end-late(앱을 새로 띄움, test4 + 차로 구역): 다시 보기가 구간 끝에서 멈추는 순간(루프가 끝 알림을 보내기 전) 같은 후보의 [다시 보기]를 다시 누른다 →
+#      새 다시 보기가 처음부터 재생되고 그 구간 끝에서 다시 멈춘다 (2026-12-19 넷째 리뷰 30번 — 예전엔 옛 끝 알림이 새 다시 보기를 '재생'으로 멈춰 세우고
+#      '다시 보기 끝'을 띄워, 새 시크를 꺼내지 않은 채 화면이 구간 끝에 멈춰 있었다. 평소엔 한 프레임 남짓한 틈)
 #   11) box-tiny-hidpi(앱을 새로 띄움): 박스를 배율 450% 인 것처럼 · 가장 작은 상자(4 장치 픽셀)로 그린다 → 앱이 꺼지지 않고 재생이 이어진다
 #      (2026-12-19 셋째 리뷰 High 3 — 예전엔 테두리(5 장치 픽셀)를 뺀 폭이 음수라 사각형을 만들다 예외가 났고, 받는 곳이 없어 앱이 꺼졌다)
 #   12) sahi-analysis-stop(앱을 새로 띄움): [정밀 분석]이 검출 한 번을 마친 뒤 재생 루프가 '분석 중단'(1초 자리로 되돌림)을 알린 것처럼 → 옛 프레임의 분석 결과가
@@ -47,6 +50,8 @@
 #   13) file-seek-late + close-log(앱을 새로 띄움): 재생 루프가 내려가는 데 1초 걸리는 사이 [화면 HUD] 를 누르고 곧바로 창을 닫는다 → 정리가 끝까지 돌고 끝난다(종료 코드 77).
 #      새 소스를 세우지 않는다 (2026-12-19 셋째 리뷰 High 1 — 예전엔 내리기를 기다리던 버튼이 창 정리와 같이 깨어나 닫히는 창에 오버레이·HUD 루프를 세웠다.
 #      프로세스는 그래도 끝나 이 검사는 고치기 전에도 통과한다 — 고친 길이 닫기를 막지 않는지 본다)
+#   14) file-end-late(앱을 새로 띄움): 파일 끝을 읽은 순간(루프가 '재생 완료'를 알리기 전) 슬라이더를 2.5초로 옮긴다 → 끝으로 멈추지 않고 그 자리부터 이어 재생한다
+#      (2026-12-19 넷째 리뷰 31번 — 예전엔 끝 알림이 그 시크를 보지 않고 '재생 완료'로 끝에 멈춰, 재생하면 옮긴 자리가 아니라 처음부터였다. 평소엔 수 ms 틈)
 # Release(배포본)엔 결함 주입이 없어 건너뛴다 ([INFO])
 #
 #   pwsh tests\ui\Test-FileDetectFault.ps1
@@ -67,6 +72,21 @@ if (-not $Video) { $Video = Join-Path $RepoRoot 'publish\test1.mp4' }
 Confirm-TestVideos '검출 실패 처리' $Video $given   # 기본 영상이 없으면 [INFO] 로 건너뛰고 끝낸다 (Common.ps1)
 $Video = New-TestVideo $Video   # 임시 폴더의 하드 링크 — 원본 영상 옆의 파일을 읽거나 건드리지 않는다 (Common.ps1)
 $name = Split-Path $Video -Leaf
+
+# 슬라이더가 $from 을 넘은 뒤 $stillMs 동안 그대로면 참 — 재생 루프가 프레임을 내보내다 멈춘 순간(파일 끝 · 다시 보기 구간 끝)을 잡는다
+function Wait-SliderStill($range, [double]$from, [int]$timeoutMs = 15000, [int]$stillMs = 120) {
+    if (-not (WaitFor { $range.Current.Value -ge $from } $timeoutMs 20)) { return $false }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $last = $range.Current.Value
+    $since = 0
+    while ($sw.ElapsedMilliseconds -lt 3000) {
+        Start-Sleep -Milliseconds 20
+        $v = $range.Current.Value
+        if ($v -ne $last) { $last = $v; $since = $sw.ElapsedMilliseconds }
+        elseif ($sw.ElapsedMilliseconds - $since -ge $stillMs) { return $true }
+    }
+    $false
+}
 
 $proc = $null
 try {
@@ -365,6 +385,37 @@ try {
         Check '9b) [다시 보기]의 시크를 읽는 사이 다른 곳(8.5초)으로 옮김 → 다시 보기 알림이 걷히고 그 자리부터 이어 재생' `
             ($declared -and $null -ne $replayBtn -and $armed -and $moved -and $st -eq "파일: $incName" -and (NameOf $play) -eq '일시정지') `
             "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 표시 $armed · 상태='$st' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+
+        # 9c) 다시 보기가 구간 끝에서 멈추는 순간 [다시 보기]를 다시 누름 (replay-end-late 가 끝 알림을 UI 로 보내기 전 틈을 1.5초로 늘린다 — 평소엔 한 프레임 남짓)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'replay-end-late'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        $armed = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
+        $endMs = if ((NameOf $status) -match '~ (\d+):(\d+)\.(\d)') { [int]$Matches[1] * 60000 + [int]$Matches[2] * 1000 + [int]$Matches[3] * 100 } else { -1 }
+        # 구간 끝 프레임이 나와 슬라이더가 멈추면 루프는 다시 보기를 끝내고 그 알림을 보내기 전이다 — 버튼은 아직 '일시정지'
+        $atEnd = $endMs -gt 0 -and (Wait-SliderStill $range $endMs)
+        $stillOn = (NameOf $play) -eq '일시정지'
+        if ($atEnd -and $replayBtn) { Click $replayBtn }
+        $back = WaitFor { $range.Current.Value -lt 3000 } 3000 20
+        Start-Sleep -Milliseconds 1500
+        $v = $range.Current.Value
+        $st = NameOf $status
+        Check '9c) 다시 보기가 구간 끝에서 멈추는 순간 [다시 보기]를 다시 누름 → 새 다시 보기가 처음부터 재생 (옛 끝 알림이 멈춰 세우지 않음)' `
+            ($declared -and $null -ne $replayBtn -and $armed -and $atEnd -and $stillOn -and $back -and $v -gt 700 -and $v -lt 4000 -and (NameOf $play) -eq '일시정지' -and $st -like '다시 보기 — *') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · 구간 끝 $endMs ms 에서 멈춤 $atEnd (그때 버튼 일시정지 $stillOn) · 처음으로 $back · 1.5초 뒤 $([int]$v) ms · 버튼 $(NameOf $play) · 상태='$st'"
+        $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+        Check '9c) 새 다시 보기도 구간 끝에서 멈춤 (다시 보기 끝 · 버튼 재생)' ($ended -and (NameOf $play) -eq '재생') "상태='$(NameOf $status)' · 버튼 $(NameOf $play)"
     }
 
     # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다
@@ -473,6 +524,29 @@ try {
     Check '13) 소스를 바꾸는 사이 창을 닫아도 정리가 끝까지 돌고 끝남 (종료 코드 77)' ($playing -and $exited -and $code -eq 77) `
         "재생 중 $playing · 종료 코드 $code · $([int]$sw.ElapsedMilliseconds) ms"
     if ($exited) { $proc = $null }
+
+    # 14) 파일 끝을 읽은 순간 다른 곳으로 옮김 (file-end-late 가 '재생 완료' 알림을 UI 로 보내기 전 틈을 1.5초로 늘린다 — 평소엔 수 ms)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-end-late'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $playing = WaitFor { (NameOf $status) -eq "파일: $name" -and $range.Current.Value -gt 1000 } 10000
+    $max = $range.Current.Maximum
+    $range.SetValue($max - 1500)
+    # 마지막 프레임이 나와 슬라이더가 멈추면 루프는 파일 끝을 읽고 그 알림을 보내기 전이다
+    $atEnd = Wait-SliderStill $range ($max - 200) 8000
+    $before = NameOf $status
+    if ($atEnd) { $range.SetValue(2500) }
+    $resumed = WaitFor { $range.Current.Value -gt 3300 -and $range.Current.Value -lt 6000 } 4000
+    $v = $range.Current.Value
+    $st = NameOf $status
+    Check '14) 파일 끝을 읽은 순간 2.5초로 옮김 → 재생 완료로 멈추지 않고 그 자리부터 이어 재생' `
+        ($playing -and $atEnd -and $before -notlike '재생 완료*' -and $resumed -and (NameOf $play) -eq '일시정지' -and $st -eq "파일: $name") `
+        "재생 중 $playing · 끝에서 멈춤 $atEnd (그때 상태='$before') · 이어 감 $resumed ($([int]$v) / $([int]$max) ms) · 버튼 $(NameOf $play) · 상태='$st'"
 }
 catch { Check '예외' $false (Format-Error $_) }
 finally { Stop-DetectView $proc; Remove-TestVideos }

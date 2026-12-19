@@ -8,6 +8,9 @@
 #   2) 일시정지 → 추가 → 점 4개 → 첫 점을 눌러 닫기: 목록 'Z1 차로'·개수·파일(점 4개)
 #   3) 점 끌기 / 변 가운데 ○ 끌기(점이 5개) / Delete(점이 4개로) — 매번 파일의 좌표로 확인
 #   3b) 점을 누른 채(끄는 중) Delete → 움직이고 놓기: 그 점만 지워지고 이웃 점은 제자리 (2026-12-19 — 예전엔 번호가 당겨진 이웃 점이 끌려가 저장됐다)
+#   3c) 넓이가 없어지는 편집은 알림 없이 거절 (2026-12-19 넷째 리뷰 35번 — 예전엔 새 구역만 넓이를 봐서 끌기·지우기로 일직선 구역이 저장됐다):
+#       점 셋을 차례로 프레임 아래 밖으로 끌면(0~1 로 잘려 아래 끝 한 줄) 마지막 끌기만 놓을 때 되돌려지고 저장 안 됨 ·
+#       넷 중 셋이 아래 끝에 놓인 구역에서 나머지 한 점을 Delete 하면 지우지 않음
 #   4) 유형 바꾸기 → 파일·목록 이름이 바뀜
 #   5) 그리다가 Esc · 재생하면 그리던 것을 버림
 #   6) 구역 지우기 → 목록·파일이 비고 파일이 지워짐
@@ -98,6 +101,17 @@ function Get-FrameMap($Layer) {
 }
 function To-Screen($Map, [double]$Nx, [double]$Ny) { , @(($Map.Ox + $Nx * $Map.W), ($Map.Oy + $Ny * $Map.H)) }
 function Near($P, [double]$Nx, [double]$Ny, [double]$Tol = 0.012) { [Math]::Abs($P[0] - $Nx) -le $Tol -and [Math]::Abs($P[1] - $Ny) -le $Tol }
+# 구역 파일의 점들(0~1)로 넓이 — RoiGeometry.Area 와 같은 신발끈 공식. 앱이 새 구역을 닫는 문턱은 1e-4(RoiLayer.MinArea)
+function Get-PolyArea($Pts) {
+    $a = 0.0
+    for ($i = 0; $i -lt $Pts.Count; $i++) {
+        $p = $Pts[$i]; $q = $Pts[($i + 1) % $Pts.Count]
+        $a += [double]$p[0] * [double]$q[1] - [double]$q[0] * [double]$p[1]
+    }
+    [Math]::Abs($a) / 2
+}
+function Format-Points($Pts) { ($Pts | ForEach-Object { $_ -join ',' }) -join ' / ' }
+function At-Bottom($P) { [Math]::Abs([double]$P[1] - 1.0) -le 0.001 }   # 프레임 밖으로 끌어 아래 끝(y=1)으로 잘린 점
 
 $proc = $null
 try {
@@ -190,6 +204,64 @@ try {
     $pts = @((Read-RoiFile).zones[0].points)
     $okPts = $pts.Count -eq 3 -and (Near $pts[0] 0.25 0.85) -and (Near $pts[1] 0.60 0.80) -and (Near $pts[2] 0.35 0.40)
     Check '점을 끄는 중 Delete: 그 점만 지워지고(3개) 이웃 점은 끌려가지 않음 — 나머지 셋이 제자리' $okPts "점=[$(($pts | ForEach-Object { $_ -join ',' }) -join ' / ')]"
+
+    # 3c) 넓이가 없어지는 편집은 알림 없이 거절한다 (2026-12-19 넷째 리뷰 35번 · 사용자 결정 — 새 구역을 닫을 때와 같은 문턱 1e-4, 새 문구·화면 변화 없음).
+    #     예전엔 새 구역만 넓이를 봐서 점 끌기·점 지우기로 일직선(넓이 0) 구역이 저장됐다 — 선만 보이고 아무것도 잡지 않는다(RoiGeometry.Contains 가 늘 거짓).
+    #     점은 3b 가 남긴 파일에서 읽는다(지금 (0.25,0.85) (0.60,0.80) (0.35,0.40)). 프레임 아래 밖(y 1.1)으로 끈 점은 0~1 로 잘려 아래 끝(y=1)에 놓인다.
+    #     아래 끝의 점·○ 를 누를 땐 4px 위(영상 안쪽)를 누른다 — 아래 끝은 영상 칸 마지막 줄 바로 밖일 수 있고, 4px 는 집는 반경(점 9 · ○ 8 DIP) 안이다
+    $edgeIn = 1.0 - 4 / $map.H
+    $zcount3c = NameOf $zcount
+    $pts0 = @((Read-RoiFile).zones[0].points)
+    # (가) 끌기: 앞 두 점은 아래 끝으로 저장되고(아직 넓이가 있다), 셋째 점까지 끌면 세 점이 한 줄 — 놓을 때 누르기 전 자리로 되돌리고 저장하지 않는다
+    $dragOk = $false; $dragNote = ''
+    if ($pts0.Count -ne 3) { $dragNote = "3b 뒤 점이 3개가 아님: [$(Format-Points $pts0)]" }
+    else {
+        $firstTwo = $true
+        foreach ($k in 0, 1) {
+            $a = To-Screen $map $pts0[$k][0] $pts0[$k][1]; $b = To-Screen $map $pts0[$k][0] 1.1
+            Drag-Mouse $a[0] $a[1] $b[0] $b[1]
+            $firstTwo = $firstTwo -and (WaitFor { $j = Read-RoiFile; $null -ne $j -and @($j.zones[0].points).Count -eq 3 -and (At-Bottom (@($j.zones[0].points)[$k])) } 3000)
+        }
+        $a = To-Screen $map $pts0[2][0] $pts0[2][1]; $b = To-Screen $map $pts0[2][0] 1.1
+        Drag-Mouse $a[0] $a[1] $b[0] $b[1]
+        Start-Sleep -Milliseconds 600   # 놓을 때의 저장(있다면)까지 기다린다 — 고치기 전엔 일직선이 된 구역이 저장됐다
+        $pts1 = @((Read-RoiFile).zones[0].points)
+        $area1 = Get-PolyArea $pts1
+        $dragOk = $firstTwo -and $pts1.Count -eq 3 -and (At-Bottom $pts1[0]) -and (At-Bottom $pts1[1]) -and (Near $pts1[2] $pts0[2][0] $pts0[2][1]) -and $area1 -ge 1e-4
+        $dragNote = "앞 두 점 저장 $firstTwo · 점=[$(Format-Points $pts1)] 넓이 $($area1.ToString('0.######')) · 개수 칸 '$(NameOf $zcount)'(전 '$zcount3c')"
+    }
+    Check '점을 끌어 넓이가 없어지면(세 점이 아래 끝 한 줄): 놓을 때 되돌리고 저장 안 함 — 앞 두 끌기는 저장' $dragOk $dragNote
+
+    # (나) 지우기: 넷 중 셋이 아래 끝(한 줄)인 구역에서 나머지 한 점을 Delete 하면 남을 셋이 한 줄이라 지우지 않는다.
+    #      아래 끝의 두 점 사이 변(변 0)의 가운데 ○ 를 아래 밖으로 끌어 아래 끝에 점을 하나 넣고(넣은 점은 순번 1 — 위의 점은 넷째로 밀린다), 위의 점을 눌러 고른 뒤 Delete.
+    #      앞 끌기가 일직선으로 저장됐으면(고치기 전 빌드) 셋째 점을 먼저 원래 자리로 끌어 올린다 — 지우기를 끌기와 따로 보려고
+    $delOk = $false; $delNote = ''
+    $pts2 = @((Read-RoiFile).zones[0].points)
+    if ($pts0.Count -ne 3 -or $pts2.Count -ne 3) { $delNote = "점이 3개가 아님: [$(Format-Points $pts2)]" }
+    else {
+        if (At-Bottom $pts2[2]) {
+            $a = To-Screen $map $pts2[2][0] $edgeIn; $b = To-Screen $map $pts0[2][0] $pts0[2][1]
+            Drag-Mouse $a[0] $a[1] $b[0] $b[1]
+            $null = WaitFor { $j = Read-RoiFile; $null -ne $j -and -not (At-Bottom (@($j.zones[0].points)[2])) } 3000
+            $pts2 = @((Read-RoiFile).zones[0].points)
+        }
+        $mx = ([double]$pts2[0][0] + [double]$pts2[1][0]) / 2
+        $a = To-Screen $map $mx $edgeIn; $b = To-Screen $map $mx 1.1
+        Drag-Mouse $a[0] $a[1] $b[0] $b[1]
+        $four = WaitFor { $j = Read-RoiFile; $null -ne $j -and @($j.zones[0].points).Count -eq 4 } 3000
+        $pts3 = @((Read-RoiFile).zones[0].points)
+        $lineOk = $four -and $pts3.Count -eq 4 -and (At-Bottom $pts3[0]) -and (At-Bottom $pts3[1]) -and (At-Bottom $pts3[2]) -and -not (At-Bottom $pts3[3])
+        if ($pts3.Count -eq 4) {
+            $s = To-Screen $map $pts3[3][0] $pts3[3][1]
+            Click-At $s[0] $s[1]   # 위의 점을 고른다 (누르고 놓기)
+            Press-Key $VK_DELETE
+            Start-Sleep -Milliseconds 600   # 지웠다면 저장까지 기다린다 — 고치기 전엔 한 줄로 남은 세 점이 저장됐다
+        }
+        $pts4 = @((Read-RoiFile).zones[0].points)
+        $delOk = $lineOk -and $pts4.Count -eq 4 -and (Get-PolyArea $pts4) -ge 1e-4 -and (Get-ZoneNames $list) -contains 'Z1 차로'
+        $delNote = "넣은 뒤 점=[$(Format-Points $pts3)](셋이 아래 끝 $lineOk) → Delete 뒤 점=[$(Format-Points $pts4)] · 개수 칸 '$(NameOf $zcount)'"
+    }
+    Check '넷 중 셋이 아래 끝 한 줄인 구역에서 나머지 점 Delete: 남을 셋이 한 줄이라 지우지 않음 (점 4개 그대로)' $delOk $delNote
 
     # 4) 유형 바꾸기
     $ok = Select-ComboItem $kind '갓길'

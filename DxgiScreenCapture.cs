@@ -60,6 +60,7 @@ namespace DetectView
         private bool _mapped;                     // _staging 이 CPU 에 매핑돼 있음 = 마지막 화면 보유
         private long _lastRecreateTicks;
         private long _unknownSinceTicks;          // UNSUPPORTED·모르는 실패가 처음 난 시각 (0 = 없음). 복제가 다시 살아 있으면 지운다
+        private long _mapFailSinceTicks;          // 매핑(Map)이 처음 실패한 시각 (0 = 없음). 매핑이 되면만 지운다 — 새 화면 · 시간 초과로는 지우지 않는다(OnMapFailure)
         private string? _lostReason;              // 복제가 끊긴 이유 (Interruption 으로 내보낸다)
         private bool _disposed;
 
@@ -279,11 +280,22 @@ namespace DetectView
 
             // ReleaseFrame 뒤에 매핑 (Map 은 GPU 복사 완료까지 대기). CopyResource 는 반환값이 없어 장치 제거가 여기서야 드러난다
             var mapped = _context.Map(_staging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out _map);
+#if DEBUG
+            // 시험용: 매핑만 계속 실패한다 — 새 화면은 그대로 받으므로 AcquireNextFrame 은 성공한다 (DETECTVIEW_TEST_FAULTS=dxgi-map-fail).
+            // 실제 매핑은 풀어 둔다(_mapped 와 어긋나지 않게)
+            if (mapped.Success && TestFaults.DxgiMapFail(this))
+            {
+                const int E_OUTOFMEMORY = unchecked((int)0x8007000E);
+                _context.Unmap(_staging!, 0);
+                mapped = new SharpGen.Runtime.Result(E_OUTOFMEMORY);
+            }
+#endif
             if (mapped.Failure)
             {
-                OnFailure(mapped.Code, "Map");   // 장치 제거면 던진다
-                mapped.CheckError();             // 그 밖의 실패는 일반 예외로 (HUD 루프가 이어지면 FPS 칸에 띄운다)
+                OnMapFailure(mapped.Code);   // 장치 제거 · FailureGraceMs 넘게 이어지면 던진다
+                mapped.CheckError();         // 그 밖의 실패는 일반 예외로 (HUD 루프가 이어지면 FPS 칸에 띄운다)
             }
+            _mapFailSinceTicks = 0;
             _mapped = true;
             TestFaults.DxgiFrame(this);
             return Wrap();
@@ -296,13 +308,7 @@ namespace DetectView
         // - UNSUPPORTED·모르는 실패: 화면 모드·데스크톱 전환 중에도 잠깐 나므로 프레임 없이 FailureGraceMs 넘게 이어질 때만 던진다
         private void OnFailure(int hr, string where, Exception? ex = null)
         {
-            // 제거된 장치는 다시 쓸 수 없다(D3D 규약 — 새로 만들어야 함). 실패 코드가 ACCESS_LOST 여도 장치가 제거됐을 수 있어 직접 묻는다
-            int removed = _device.DeviceRemovedReason.Code;
-            if (removed < 0 || IsDeviceLost(hr))
-            {
-                _lostReason = $"캡처 GPU 장치가 제거됨 (0x{(removed < 0 ? removed : hr):X8} — GPU 드라이버 재시작·업데이트 등)";
-                throw new ScreenCaptureLostException(_lostReason, ex);
-            }
+            ThrowIfDeviceLost(hr, ex);
 
             if (ex is DisplayRotatedException)
             {
@@ -316,6 +322,31 @@ namespace DetectView
             if (_unknownSinceTicks == 0) _unknownSinceTicks = Stopwatch.GetTimestamp();
             else if (Stopwatch.GetElapsedTime(_unknownSinceTicks).TotalMilliseconds > FailureGraceMs)
                 throw new ScreenCaptureLostException($"{_lostReason} — {FailureGraceMs / 1000}초 넘게 이어짐", ex);
+        }
+
+        // 제거된 장치는 다시 쓸 수 없다(D3D 규약 — 새로 만들어야 함). 실패 코드가 ACCESS_LOST 여도 장치가 제거됐을 수 있어 직접 묻는다
+        private void ThrowIfDeviceLost(int hr, Exception? ex)
+        {
+            int removed = _device.DeviceRemovedReason.Code;
+            if (removed < 0 || IsDeviceLost(hr))
+            {
+                _lostReason = $"캡처 GPU 장치가 제거됨 (0x{(removed < 0 ? removed : hr):X8} — GPU 드라이버 재시작·업데이트 등)";
+                throw new ScreenCaptureLostException(_lostReason, ex);
+            }
+        }
+
+        // 새 화면의 매핑(Map)이 실패했다 — 장치 제거면 곧바로 던지고, 그 밖의 실패(E_OUTOFMEMORY 등)는 첫 실패에서 FailureGraceMs 넘게 이어지면 던진다
+        // (호출 측이 캡처를 새로 만들고, 새로 만들기도 계속 실패하면 GDI 로 넘어간다). 기다리면 되는 실패도 매핑에선 봐주지 않는다 — 다시 복제로 풀리는 실패가 아니다.
+        // 복제의 유예 시계(_unknownSinceTicks)로 세지 않는 까닭: 매핑은 새 화면을 받은(AcquireNextFrame 성공) 뒤에야 하고 그 시계는 새 화면 · 시간 초과마다 지워져,
+        // 매핑만 계속 실패하면 유예에 영영 닿지 않았다 — 다시 만들지도 GDI 로 넘어가지도 않고 화면이 바뀔 때마다 '캡처 오류 (재시도 중)'만 났다
+        // (2026-12-19 넷째 리뷰 36번 — Test-ScreenHud 2c, 결함 dxgi-map-fail)
+        private void OnMapFailure(int hr)
+        {
+            ThrowIfDeviceLost(hr, null);
+            _lostReason = Describe(hr, "Map");
+            if (_mapFailSinceTicks == 0) _mapFailSinceTicks = Stopwatch.GetTimestamp();
+            else if (Stopwatch.GetElapsedTime(_mapFailSinceTicks).TotalMilliseconds > FailureGraceMs)
+                throw new ScreenCaptureLostException($"{_lostReason} — {FailureGraceMs / 1000}초 넘게 이어짐");
         }
 
         private static string Describe(int hr, string where) => hr switch

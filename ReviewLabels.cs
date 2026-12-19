@@ -13,7 +13,7 @@ namespace DetectView
     /// <summary>
     /// 검수 한 건 — 사용자가 유고 후보(또는 직접 찍은 차)를 정상·돌발·판단 보류로 고른 것 (MainWindow.Review.cs, 2026-12-12 시안 '검수' 안 2 — 사용자 선택).
     /// 영상 옆 <c>&lt;영상&gt;.label.json</c> 의 marks 한 줄이 된다 — <c>experiments/PixelRule/track_tokens.py</c> 의 --label 이 그대로 읽는 꼴
-    /// (t 초 · box 또는 x·y 점(프레임 0~1) · role). src · track · label · from 은 앱이 붙이는 참고 칸이다(track_tokens 는 안 읽는다)
+    /// (t 초 · box 또는 x·y 점(프레임 0~1) · role). src · track · label · from · view 는 앱이 붙이는 참고 칸이다(track_tokens 는 안 읽는다)
     /// </summary>
     internal sealed class ReviewMark
     {
@@ -31,6 +31,8 @@ namespace DetectView
         public double Y { get; init; }
         /// <summary>앱의 추적 번호 (참고 — 0 = 없음). 시크하면 새 번호가 붙으므로 같은 차를 알아보는 데는 박스를 쓴다</summary>
         public int Track { get; init; }
+        /// <summary>후보를 선언한 화면(뷰)의 번호 — 파일의 view (0 = 모름: 화면 번호를 적기 전 파일 · 구역 파일의 뷰 번호가 없음). 둘 다 알고 다르면 같은 후보가 아니다(<see cref="ReviewStore.SameCandidate"/>)</summary>
+        public int View { get; init; }
         /// <summary>검출 라벨 (참고 — 다시 열었을 때 사용자 표시 행의 글자)</summary>
         public string Label { get; init; } = "";
         /// <summary>track_tokens 의 role — normal(정상) · subject(돌발 — 문제 차량) · responder(돌발 — 출동 차량) · unsure(판단 보류). null = 검수 전(파일에 안 쓴다)</summary>
@@ -58,7 +60,7 @@ namespace DetectView
     {
         private const string ByHandKey = "incident_by_hand";
         private static readonly string[] OwnKeys = ["incident", ByHandKey, "unmarked", "marks"];
-        private static readonly string[] MarkKeys = ["t", "box", "x", "y", "role", "src", "track", "label", "from"];
+        private static readonly string[] MarkKeys = ["t", "box", "x", "y", "role", "src", "track", "label", "from", "view"];
         private static readonly string[] IncidentRoles = ["subject", "responder", "both"];   // track_tokens 가 1(돌발)로 읽는 역할
         private static readonly JsonSerializerOptions Compact = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -174,6 +176,7 @@ namespace DetectView
                 X = box == null ? Num("x") : 0,
                 Y = box == null ? Num("y") : 0,
                 Track = o["track"] is JsonValue tv && tv.TryGetValue(out int t) ? t : 0,
+                View = o["view"] is JsonValue vw && vw.TryGetValue(out int view) && view > 0 ? view : 0,
                 Label = o["label"] is JsonValue lv && lv.TryGetValue(out string? l) ? l ?? "" : "",
                 // role 이 없으면 track_tokens 처럼 subject(문제 차량)
                 Role = o["role"] is JsonValue rv && rv.TryGetValue(out string? r) && !string.IsNullOrEmpty(r) ? r : "subject",
@@ -183,11 +186,14 @@ namespace DetectView
 
         /// <summary>
         /// 같은 유고 후보인가 — 같은 자리(박스 IoU ≥ 0.5)에서 멈춘 구간(멈추기 시작 ~ 선언)이 겹친다(2초 여유).
-        /// 추적 번호는 시크하면 새로 붙어(#6 → #15) 쓰지 않는다. 같은 자리에 한참 뒤 다시 선 차는 구간이 안 겹쳐 따로 고른다
+        /// 추적 번호는 시크하면 새로 붙어(#6 → #15) 쓰지 않는다. 같은 자리에 한참 뒤 다시 선 차는 구간이 안 겹쳐 따로 고른다.
+        /// 화면(뷰) 번호를 둘 다 알고 다르면 같은 후보가 아니다 — 화면이 바뀐 직후 다른 화면의 같은 자리에 선 차가 앞 화면 후보의 검수를 잇지 않게(2026-12-19 넷째 리뷰 27번).
+        /// 번호를 모르는 옛 표시(0)는 예전처럼 자리 · 구간으로 본다
         /// </summary>
         public static bool SameCandidate(ReviewMark m, ZoneEvent ev)
         {
             if (m.Src != ReviewMark.SrcCandidate || m.Box is not { } a || ev.Box is not { } b || a.IoU(b) < 0.5) return false;
+            if (m.View > 0 && ev.View > 0 && m.View != ev.View) return false;
             const double SlackMs = 2000;
             double mFrom = m.FromMs >= 0 ? m.FromMs : m.Ms - 5000;
             double eFrom = ev.Ms - ev.DwellMs;
@@ -220,6 +226,18 @@ namespace DetectView
                 bestIou = iou;
             }
             return best;
+        }
+
+        /// <summary>
+        /// 열 때 읽지 못한 검수 파일을 다시 읽었을 때, 화면의 후보 행들이 달고 있던 '검수 전' 새 검수(fresh)를 바꿀 읽은 표시 — 같은 새 검수를 나눠 쓰던 행은 같은 것을, 읽은 표시 하나는 한 차에만
+        /// (MainWindow.Review.cs RetryUnreadReview). rows 는 로그 순서(선언 순)의 (선언 이벤트, 달고 있던 새 검수, 선언한 프레임의 다른 차량 박스). 없으면 그 값이 null
+        /// </summary>
+        public static Dictionary<ReviewMark, ReviewMark?> Rematch(IEnumerable<(ZoneEvent Event, ReviewMark Fresh, IReadOnlyList<NormBox>? Others)> rows, IReadOnlyList<ReviewMark> marks)
+        {
+            var swap = new Dictionary<ReviewMark, ReviewMark?>();
+            foreach (var (ev, fresh, others) in rows)
+                if (!swap.ContainsKey(fresh)) swap[fresh] = PickFor(ev, marks, busy: m => swap.ContainsValue(m), others);
+            return swap;
         }
 
         /// <summary>
@@ -293,6 +311,7 @@ namespace DetectView
             o["role"] = m.Role;
             o["src"] = m.Src;
             if (m.Track > 0) o["track"] = m.Track;
+            if (m.View > 0) o["view"] = m.View;
             if (m.Label.Length > 0) o["label"] = m.Label;
             if (m.FromMs >= 0) o["from"] = R(m.FromMs / 1000, 3);
             if (m.Extra != null)

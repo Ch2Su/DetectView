@@ -413,14 +413,18 @@ namespace DetectView
                         // 이 파일에서 프레임을 한 장도 못 꺼낸 채 끝났으면 '재생 완료'가 아니다 (2026-12-12 GPT-6.3 Astra 리뷰 P2). 끝 뒤 다시 재생(처음으로 시크)해도 같은 알림 —
                         // 시크로 갈리게 하면 두 번째부터 '재생 완료'가 됐다. 열자마자 첫 프레임을 읽기 전에 끝으로 시크한 경우만 이 문구로 잘못 나오는데, 루프가 곧바로 첫 프레임을 읽어 닿기 어렵다
                         inferFails = 0;   // 끝에 닿았다 — 연속 실패는 여기서 끊긴다 (위 시크와 같다)
+                        bool endShown = true;
                         if (!anyFrame && !isCamera) await Dispatcher.InvokeAsync(OnNoFrames);
                         else
                         {
                             int skipped = skippedFrames;
                             double skipFrom = skippedFromMs;
                             string? skipWhy = skippedWhy;
-                            await Dispatcher.InvokeAsync(() => OnVideoEnded(skipped, skipFrom, skipWhy, replayAtEnd));
+                            TestFaults.FileEndLate(() => SeekPending);   // 시험용: 끝 알림을 보내기 전 틈을 늘린다 (DETECTVIEW_TEST_FAULTS=file-end-late)
+                            endShown = await Dispatcher.InvokeAsync(() => OnVideoEnded(skipped, skipFrom, skipWhy, replayAtEnd));
                         }
+                        // 끝을 읽은 사이 사용자가 옮겼다 — 끝을 알리지 않았으니 그 시크를 꺼내 이어 재생한다(건너뛴 수도 이어 센다 — 끝을 알린 뒤에만 새로)
+                        if (!endShown) continue;
                         endReported = true;
                         continue;
                     }
@@ -647,10 +651,13 @@ namespace DetectView
 
                     // 다시 보기: 구간 끝(선언 2초 뒤)에 닿았으면 이 프레임에서 멈춘다. 감지 상태는 남긴다 — 멈춘 화면엔 다시 본 판정이 그대로 보이고,
                     // 이어 재생하거나 옮기면 그 프레임에서 조용히 비운다(위). 다른 곳으로 옮겨 그만뒀으면 UI 에 알린다
-                    if (replay != null && !isCamera && posMs >= replay.EndMs)
+                    // 새 시크가 기다리면(구간 끝에서 다른 후보의 [다시 보기] · 슬라이더) 끝으로 치지 않는다 — 다음 읽기가 그 시크를 꺼내 새 다시 보기로 잇거나 그만둔다(위).
+                    // 이 확인과 끝 알림 사이에 온 시크는 OnReplayEnded 가 본다 (2026-12-19 넷째 리뷰 30번)
+                    if (replay != null && !isCamera && posMs >= replay.EndMs && !SeekPending)
                     {
                         replay = null;
                         _playSignal.Reset();
+                        TestFaults.ReplayEndLate(() => SeekPending);   // 시험용: 끝 알림을 보내기 전 틈을 늘린다 (DETECTVIEW_TEST_FAULTS=replay-end-late)
                         double endAt = posMs;
                         await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested) OnReplayEnded(endAt); });
                     }
@@ -709,17 +716,29 @@ namespace DetectView
             VideoSlider.Value = VideoSlider.Maximum;
             _isPlaybackUpdatingSlider = false;
             Txt_Status.Text = "재생 완료";
-            UpdateTimeText(VideoSlider.Value);   // 멈췄다 — 0.1초까지
+            UpdateTimeText(PausedTimeMs());   // 멈췄다 — 0.1초까지
             UpdateRoiUi();   // 끝까지 재생했으면 멈춘 것 — 구역을 편집할 수 있다
         }
+
+        // [UI] 멈춘 화면의 시각 — 길이를 아는 파일은 슬라이더 값(멈춘 채 옮긴 자리 · 끝 포함), 길이를 모르는 동안은 보이는 프레임의 시각.
+        // 길이를 모르는 동안 슬라이더는 0~1 이라 값이 0·1 에 붙어 있어, 예전엔 멈추거나 끝에 닿으면 시각 칸이 00:00.0 이었다 (2026-12-19 넷째 리뷰 33번)
+        private double PausedTimeMs() => _durationMs > 0 || double.IsNaN(_shownFrameMs) ? VideoSlider.Value : _shownFrameMs;
 
         // 끝에 닿으며 상태바에 띄운 '검출 실패로 건너뜀' 알림 (UI 스레드 전용) — 그대로 떠 있는 동안 그 사유 전문인 툴팁을 지우지 않는다(FailNoteShowing)
         private string? _endFailNote;
 
         // [UI] 파일 끝에 닿았다. skipped: 이번 재생에서 검출 실패로 건너뛴 프레임 수(처음 실패 skipFromMs · 마지막 사유 skipWhy — 툴팁) — 있으면 '재생 완료' 뒤에 붙인다
-        // (2026-12-18 둘째 리뷰 18번). replayEnded: 다시 보던 구간이 끝에 닿아 끝났다 — 보통 다시 보기 끝처럼 판정 줄을 띄운다(20번 — MainWindow.Replay.cs)
-        private void OnVideoEnded(int skipped, double skipFromMs, string? skipWhy, bool replayEnded)
+        // (2026-12-18 둘째 리뷰 18번). replayEnded: 다시 보던 구간이 끝에 닿아 끝났다 — 보통 다시 보기 끝처럼 판정 줄을 띄운다(20번 — MainWindow.Replay.cs).
+        // 거짓을 돌려주면 끝을 알리지 않은 것이다: 루프가 끝을 읽은 뒤 이 알림이 오기 전에 사용자가 옮겼다(새 시크가 기다린다) — 루프는 그 시크를 꺼내 이어 재생한다.
+        // 예전엔 그 시크를 보지 않고 '재생 완료'로 끝에 멈춰, 재생하면 옮긴 자리가 아니라 처음부터였다 (2026-12-19 넷째 리뷰 31번)
+        private bool OnVideoEnded(int skipped, double skipFromMs, string? skipWhy, bool replayEnded)
         {
+            if (SeekPending)
+            {
+                // 다시 보던 구간이 끝에 닿은 채 옮겼으면 그 다시 보기는 그만둔 것이다 — 옮긴 것이 다른 후보의 [다시 보기]면 그 다시 보기가 시작된다
+                if (replayEnded && Volatile.Read(ref _replayPending) == null) OnReplayCancelled();
+                return false;
+            }
             OnVideoEnded();
             string skipNote = skipped > 0
                 ? $" — 검출 실패로 {skipped}장 건너뜀 (처음 {FormatTime(Math.Max(0, skipFromMs), Math.Max(_durationMs, skipFromMs) >= 3_600_000, tenths: true)})"
@@ -736,6 +755,7 @@ namespace DetectView
                 _endFailNote = null;
                 Txt_Status.ToolTip = null;
             }
+            return true;
         }
 
         // 연 파일의 처음부터 프레임을 하나도 못 읽었다(프레임 없는 파일 · 디코딩 못 하는 코덱 — 열기는 됐다). 끝에 닿은 것처럼 멈추되 '재생 완료'라 하지 않는다

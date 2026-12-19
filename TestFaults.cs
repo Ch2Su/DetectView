@@ -49,8 +49,16 @@ namespace DetectView
     ///                     되돌린 화면·상태바를 덮지 않는지(Test-FileDetectFault 12 — 평소엔 누른 순간 루프가 열 번째 실패를 처리 중일 때만)
     ///   vfr-scan-late     메타데이터를 믿고 연 파일이 VFR 로 드러난 뒤 길이 다시 재기를 파일 끝에 닿을 때까지 미룬다 — 끝에서 슬라이더 최댓값이 줄어도 '재생 완료'가
     ///                     풀리지 않는지(Test-VfrPlayback — 평소엔 긴 파일에서 재는 동안 끝에 닿을 때)
+    ///   replay-end-late   다시 보기가 구간 끝에 닿아 루프가 멈춘 뒤 그 끝 알림을 UI 로 보내기 전에 새 시크를 1.5초까지 기다린다 — 끝나는 순간 다른 후보의 [다시 보기]를
+    ///                     누르면 새 다시 보기가 시작되는지(Test-FileDetectFault 9c — 예전엔 옛 끝 알림이 새 다시 보기를 멈추고 새 후보의 판정 줄을 띄웠다. 평소엔 한 프레임 남짓한 틈)
+    ///   file-end-late     파일 끝을 읽은 뒤 '재생 완료' 알림을 UI 로 보내기 전에 새 시크를 1.5초까지 기다린다 — 그 틈에 옮긴 자리부터 이어 재생하는지
+    ///                     (Test-FileDetectFault 14 — 예전엔 끝 알림이 그 시크를 보지 않고 끝으로 멈춰, 재생하면 처음부터였다. 평소엔 수 ms 틈)
+    ///   scan-late         길이 분석(메타데이터를 못 믿는 파일)의 끝을 재생을 멈출 때까지 미룬다 — 길이를 모르는 동안 멈춘 화면의 시각과, 분석이 끝난 뒤의 시각 · 슬라이더가
+    ///                     보이는 프레임 자리인지(Test-VfrPlayback — 예전엔 둘 다 00:00.0 이었다. 평소엔 길이 분석이 수 초 걸리는 긴 녹화에서)
     ///   dxgi-redup-fail   HUD 의 첫 DXGI 캡처가 2초 뒤 한 번 복제를 버리고(접근 상실처럼), 이어지는 다시 복제는 크기가 바뀐 것처럼 스테이징 텍스처를 새로 만들다 한 번 실패한다 —
     ///                     그 뒤 다시 복제해 이어 가는지(Test-ScreenHud — 예전엔 만든 복제가 새고 해제된 스테이징을 다시 썼다)
+    ///   dxgi-map-fail     HUD 의 첫 DXGI 캡처가 처음 새 화면을 매핑한 지 2초 뒤부터 매핑(Map)이 늘 E_OUTOFMEMORY 로 실패한다(새 화면은 그대로 받는다 —
+    ///                     AcquireNextFrame 은 성공) — 3초 넘게 이어지면 캡처를 새로 만들어 이어 가는지(Test-ScreenHud 2c — 2026-12-19 넷째 리뷰 36번)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -247,6 +255,41 @@ namespace DetectView
             await Task.Delay(300);
         }
 
+        /// <summary>[재생 루프] 다시 보기 구간 끝에서 멈춘 뒤 끝 알림을 보내기 전 — replay-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void ReplayEndLate(Func<bool> pending)
+        {
+#if DEBUG
+            if (Has("replay-end-late")) WaitUntil(pending, 1500);
+#endif
+        }
+
+        /// <summary>[재생 루프] 파일 끝을 읽은 뒤 '재생 완료' 알림을 보내기 전 — file-end-late 면 새 시크(pending)를 1.5초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void FileEndLate(Func<bool> pending)
+        {
+#if DEBUG
+            if (Has("file-end-late")) WaitUntil(pending, 1500);
+#endif
+        }
+
+        private static void WaitUntil(Func<bool> done, int maxMs)
+        {
+            var sw = Stopwatch.StartNew();
+            while (!done() && sw.ElapsedMilliseconds < maxMs) Thread.Sleep(20);
+        }
+
+        /// <summary>[UI] 길이 분석이 잰 길이를 쓰기 직전 — scan-late 면 재생이 시작된 뒤(10초까지) 멈출 때까지(60초까지) 기다린 뒤 1초 더 (MainWindow.File.cs AnalyzeAsync)</summary>
+        public static async Task ScanLateAsync(Func<bool> playing)
+        {
+            if (!Has("scan-late")) return;
+            var sw = Stopwatch.StartNew();
+            while (!playing() && sw.ElapsedMilliseconds < 10_000) await Task.Delay(50);
+            sw.Restart();
+            while (playing() && sw.ElapsedMilliseconds < 60_000) await Task.Delay(50);
+            await Task.Delay(1000);
+        }
+
         /// <summary>[HUD 루프] DXGI TryCapture 맨 앞 — dxgi-redup-fail 이면 처음 불린 캡처가 2초 뒤 한 번 참(복제를 버린다). 그 뒤 <see cref="DxgiStagingFail"/> 가 한 번 참</summary>
         public static bool DxgiDropDuplication(object capture)
         {
@@ -263,6 +306,15 @@ namespace DetectView
             if (!s_redupDropped || s_redupFailDone || !ReferenceEquals(capture, s_redupTarget)) return false;
             s_redupFailDone = true;
             return true;
+        }
+
+        /// <summary>[HUD 루프] DXGI 캡처가 새 화면을 매핑한 직후(매핑이 성공했을 때) — dxgi-map-fail 이면 처음 매핑한 캡처가 그 첫 매핑 2초 뒤부터 늘 참:
+        /// 부르는 쪽이 매핑을 풀고 결과를 E_OUTOFMEMORY 로 바꾼다. 캡처를 새로 만들면 대상이 아니다(새 객체)</summary>
+        public static bool DxgiMapFail(object capture)
+        {
+            if (!Has("dxgi-map-fail")) return false;
+            if (s_mapFailTarget == null) { s_mapFailTarget = capture; s_mapFailFirst = Stopwatch.GetTimestamp(); }
+            return ReferenceEquals(capture, s_mapFailTarget) && Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds >= 2000;
         }
 
         private enum FakeVlmMode { Answer, Down, Absent }
@@ -320,6 +372,8 @@ namespace DetectView
         private static object? s_redupTarget;  // dxgi-redup-fail 의 대상 캡처 (HUD 루프 스레드만)
         private static long s_redupFirstCall;
         private static bool s_redupDropped, s_redupFailDone;
+        private static object? s_mapFailTarget;   // dxgi-map-fail 의 대상 캡처 — 처음 매핑한 것 (HUD 루프 스레드만)
+        private static long s_mapFailFirst;
 #endif
     }
 }

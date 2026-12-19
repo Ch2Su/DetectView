@@ -234,6 +234,12 @@ namespace DetectView
                             _incidents.Reset("화면 전환");
                         }
                     }
+                    else if (changedNow && sc.BlankFrame && _session != null && zones.Length > 0)
+                    {
+                        // 검은 끊김을 포기한 프레임 — 검은 그림은 식별하지 않는다(ViewSession). 예전엔 이 그림을 식별한 '알 수 없음'이 위의 '화면 전환' 행을 냈다 —
+                        // 그 행은 그대로 이 프레임에 남긴다(2026-12-19 넷째 리뷰 34번 · 사용자 결정)
+                        (events ??= []).Add(new ZoneEvent(ZoneEventKind.ViewChanged, posMs, 0, "", 0, default));
+                    }
                     // 이 프레임의 구역 — 지금 뷰의 것만 (구역 스냅샷이나 뷰가 바뀔 때만 다시 거른다). 식별기가 없으면 전체
                     int viewNow = _session?.ViewNow ?? 0;
                     if (!ReferenceEquals(zones, _viewZonesFrom) || viewNow != _viewZonesView)
@@ -244,6 +250,13 @@ namespace DetectView
                     }
                     _badge = _session != null && viewNow == 0 ? SceneBadgeKind.UnknownView
                            : posMs < _sceneNoticeUntilMs ? SceneBadgeKind.Changed : SceneBadgeKind.None;
+                    if (sc.BlankFrame)
+                    {
+                        // 검은 끊김을 포기한 프레임 자체는 검은 그림이다 — 바뀐 처리(추적기 비우기 · 구역 이벤트 멈춤 · 후보 끝내기)만 하고 추적기엔 넣지 않는다.
+                        // 예전엔 '움직이는 중'만 걸러 이 그림의 박스에 번호를 붙여 넣었다(2026-12-19 넷째 리뷰 34번 — 셀프 테스트 ⑭ 10)
+                        feed = false;
+                        _badge = SceneBadgeKind.Blank;
+                    }
                 }
             }
 

@@ -92,7 +92,7 @@ internal static class ViewsCheck
 
     // 화면 종류 kind: 같은 kind 는 늘 같은 배경(무늬 350개), traffic 이 다르면 지나가는 차(사각형 8개)만 다르다.
     // 모든 화면에 같은 자리에 같은 글자가 찍힌다 — CCTV 의 방향 안내·시각 표시처럼 다른 화면끼리도 일치하는 고정 요소
-    private static Mat Scene(int kind, int traffic, int w = 1280, int h = 720)
+    internal static Mat Scene(int kind, int traffic, int w = 1280, int h = 720)   // ⑭ 10) 도 쓴다 (검은 끊김을 포기한 뒤 뷰를 알아보는 때)
     {
         var img = new Mat(h, w, MatType.CV_8UC3, new Scalar(90, 100, 110));
         var rng = new Random(1000 + kind);

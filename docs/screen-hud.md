@@ -80,6 +80,9 @@
 - **기다리면 된다** → 던지지 않고 같은 장치로 0.25초마다 다시 복제: ACCESS_LOST·E_ACCESSDENIED(잠금 화면·UAC 보안 데스크톱)·NOT_CURRENTLY_AVAILABLE·MODE_CHANGE_IN_PROGRESS·SESSION_DISCONNECTED.
   **던지지 말 것** — 잠긴 동안 장치째 새로 만들어도 DXGI 를 못 열어 장치 생성(0.2초)만 버리고, 같은 장치로 다시 복제하면 풀리자마자 이어진다
 - **UNSUPPORTED·모르는 실패** → 화면 모드·데스크톱 전환 중에도 잠깐 나서(DuplicateOutput 문서가 '예상되는 오류'로 다룬다) 프레임 없이 3초(`FailureGraceMs`) 넘게 이어질 때만 던진다
+- **새 화면의 매핑(`Map`) 실패는 따로 센다**(`OnMapFailure` · `_mapFailSinceTicks`): 장치 제거면 곧바로 던지고, 그 밖(E_OUTOFMEMORY 등 — 기다리면 될 코드도 봐주지 않는다)은 첫 매핑 실패에서 3초 넘게 이어지면 던진다 —
+  그 시계는 **매핑이 될 때만** 지운다. 매핑은 새 화면을 받은(`AcquireNextFrame` 성공) 뒤에야 하는데 위 3초 시계는 새 화면 · 시간 초과마다 지워져, 매핑만 계속 실패하면 3초에 영영 닿지 않았다 —
+  다시 만들지도 GDI 로 넘어가지도 않고 화면이 바뀔 때마다 캡처 오류만 났다(2026-12-19 넷째 리뷰 36번 · `Test-ScreenHud` 결함 `dxgi-map-fail` — 다시 만든 캡처는 결함 대상이 아니라 이어 간다)
 - 다시 복제(`CreateDuplication`)가 복제를 넘기기 전에 실패하면(회전 · 스테이징 텍스처 만들기) 만든 복제를 그 자리에서 놓고, 해제한 스테이징은 비워 다음 다시 복제가 새로 만든다 —
   SharpGen 은 종료자에서 COM 객체를 놓지 않는다(2026-12-19 셋째 리뷰 High 2 — 예전엔 그 복제가 앱을 끌 때까지 남고, 크기가 그대로인 다음 다시 복제가 해제한 스테이징을 다시 써 `캡처 끊김` 에 머물렀다.
   `Test-ScreenHud` 결함 `dxgi-redup-fail`)
