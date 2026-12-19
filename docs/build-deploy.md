@@ -17,7 +17,14 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
 
 ## 배포 이력 (최근 판만)
 
-- **2026-12-18 밤 — 지금 배포본 `d913f21`** (`3e814c3` 에 둘째 리뷰 18 · 20번을 더한 판 — 파일 끝에서 검출 실패로 건너뛴 프레임 알림 · 파일 끝에 닿아 끝난 다시 보기, 문구는 사용자 선택.
+- **2026-12-19 — 지금 배포본 `ca8f08b`** (`d913f21` 에 셋째 리뷰(`fca8dbd` — 권장 5건과 방어 묶음) · 넷째 리뷰(`45859a9` — 권장 6건과 방어 묶음 셋) · Release 빌드 고침(`ca8f08b`)을 더한 판.
+  docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,250,084 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다
+  (MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음). 띄우면 1.8초에 `(DirectML)`, 5.1초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.9 · 8.0초) ·
+  모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`replay-end-late` · `file-end-late` · `scan-late` · `dxgi-map-fail`)은 없다.
+  `45859a9` 는 Release 로 빌드되지 않았다(결함 훅 둘을 `#if DEBUG` 구역 안에 둠 — 배포하며 알고 `ca8f08b` 로 고침, docs/testing.md '결함 주입').
+  `Run-All -ExeDir publish` **379 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음 — 앞 판 373 에서 는 6 은 결함 주입 없이 도는 새 단계: `Test-Roi` 47 → 50(3b · 3c) · `Test-Incident` 67 → 70(10 라)).
+  앱의 전용 GPU 메모리는 한 장에만(TensorRT 319 MiB · DirectML 316 MiB, 다른 장 0). 스마트 앱 컨트롤에 막히지 않았다
+- 2026-12-18 밤 — `d913f21` (`3e814c3` 에 둘째 리뷰 18 · 20번을 더한 판 — 파일 끝에서 검출 실패로 건너뛴 프레임 알림 · 파일 끝에 닿아 끝난 다시 보기, 문구는 사용자 선택.
   docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,246,237 바이트**(141.4 MB). 임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다
   (MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음). 띄우면 1.7초에 `(DirectML)`, 4.9초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 2.8 · 7.4초) ·
   모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB). Release DLL 에 새 결함 이름(`replay-to-end`)은 없다.
