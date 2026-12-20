@@ -430,6 +430,7 @@ namespace DetectView
                 // 오류가 풀려도 새 화면이 올 때까지 박스가 돌아오지 않는다. 물러나지 않으면 검출이 계속 실패할 때 정지 화면에서도 같은 화면을
                 // 끝없이 다시 검출해(초당 6회쯤) GPU 가 쉬지 못했다
                 bool retryLast = false;
+                bool probeFrame = false;   // DXGI 로 돌아오기 전 매핑을 본 화면이 있다 — 다음 반복이 그 화면을 다시 받아 검출한다(새 화면으로 센다)
                 int detectFailures = 0;                // 이어진 검출 실패 수 (검출이 되면 0)
                 long detectFailTicks = 0;              // 마지막 검출 실패 시각
                 // 추적기: 박스에 번호와 정지 여부를 붙인다 (이 루프 스레드에서만 — 락이 없다). 비우는 때: 캡처를 갈아 끼울 때(Replace)·모니터 배치가
@@ -487,7 +488,38 @@ namespace DetectView
                         // 회전처럼 장치 전에 걸러지면 몇 ms 라 3초 그대로. 되자마자 또 잃는 일이 되풀이돼도 30초에 한 번으로 준다
                         if (Stopwatch.GetElapsedTime(dxgiRetryTicks).TotalMilliseconds > 50)
                             dxgiRetryMs = Math.Min(30000, dxgiRetryMs * 2);
-                        if (dxgi != null) Replace(dxgi, "DXGI 다시 됨");
+                        if (dxgi != null)
+                        {
+                            // 바꾸기 전에 화면을 한 번 받아 매핑이 되는지 본다 — 매핑만 실패하는 장치(매핑 실패로 GDI 로 온 경우)는 열기는 늘 돼서, 열리자마자 바꾸면
+                            // 3초마다 GDI → DXGI → 3초 동안 캡처 오류 → GDI 를 되풀이했다 (2026-12-20 여섯째 리뷰 44번 — Test-ScreenHud 2d, 결함 dxgi-map-fail-all).
+                            // 0.5초 안에 새 화면이 없으면(멈춘 화면) 매핑을 못 봐도 바꾼다 — 예전과 같다. 매핑이 안 되면 GDI 그대로 간격만 늘린다.
+                            // 한 번만 받아 보지 않는다 — 갓 만든 복제의 첫 프레임은 화면 없이 곧바로 돌아와(검은 화면이라 건너뜀) 그것만 보면 늘 '멈춘 화면'이다
+                            string? probeFail = null;
+                            bool got = false;
+                            try
+                            {
+                                dxgi.IgnoreRegion = _hudIgnoreRegion;
+                                var probeWatch = Stopwatch.StartNew();
+                                while (!got && probeFail == null && probeWatch.ElapsedMilliseconds < 500 && !ct.IsCancellationRequested)
+                                {
+                                    using var probe = dxgi.TryCapture(100);
+                                    got = probe != null;
+                                    if (!got && dxgi.MapFailing) probeFail = "매핑 실패";
+                                }
+                            }
+                            catch (Exception ex) { probeFail = ex.Message; }
+                            if (probeFail != null)
+                            {
+                                Debug.WriteLine($"DXGI 다시 시도 — 매핑이 안 돼 GDI 로 계속: {probeFail}");
+                                dxgi.Dispose();
+                                dxgiRetryMs = Math.Min(30000, dxgiRetryMs * 2);
+                            }
+                            else
+                            {
+                                Replace(dxgi, "DXGI 다시 됨");
+                                probeFrame = got;   // 본 화면은 소비됐다 — 다음 반복이 마지막 화면으로 다시 받는다(멈춘 화면이면 새 화면이 안 온다)
+                            }
+                        }
                     }
 
                     if (capturer == null)
@@ -506,7 +538,9 @@ namespace DetectView
                                     Stopwatch.GetElapsedTime(detectFailTicks).TotalMilliseconds >= DetectRetryDelayMs(detectFailures);
                     // 재개·검출 재시도는 새 화면을 기다리지 않고 마지막 화면을 다시 받아 검출한다. 캡처가 끊긴 동안엔 미룬다 — 끊김을 FPS 칸에
                     // 띄운 동안 나온 결과는 그리지 않아서(RenderHudLatest) 요청만 사라지고, 풀린 뒤 정지 화면이면 박스가 안 돌아온다
-                    bool force = (resumed || retryDue) && capturer.Interruption == null;
+                    bool countProbe = probeFrame;
+                    probeFrame = false;
+                    bool force = (resumed || retryDue || countProbe) && capturer.Interruption == null;
                     try
                     {
                         // 새 화면을 최대 100ms 기다린다. 변화가 없으면 null → 추론을 건너뛰고 이전 박스 유지
@@ -541,7 +575,7 @@ namespace DetectView
                         }
                         // 재개 요청은 다시 준 화면이든 새 화면이든 이 화면으로 끝난다. 진단 값은 둘을 가른다 — 다시 준 마지막 화면만 '재개 재검출',
                         // 새 화면은 '받은 화면'. 재개 버튼 글자가 바뀌어 온 새 화면을 재개 재검출로 세면 강제 경로가 깨져도 테스트가 통과했다 (이슈 #11)
-                        if (!capturer.Redelivered)
+                        if (!capturer.Redelivered || countProbe)   // DXGI 로 돌아오기 전에 본 화면을 다시 받은 것도 새 화면이다
                         {
                             Interlocked.Increment(ref _hudFramesReceived);
                             PostHudDiag(ct);

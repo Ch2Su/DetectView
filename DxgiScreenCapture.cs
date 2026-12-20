@@ -58,6 +58,7 @@ namespace DetectView
         private ID3D11Texture2D? _staging;        // CPU 읽기용 복사본
         private MappedSubresource _map;
         private bool _mapped;                     // _staging 이 CPU 에 매핑돼 있음 = 마지막 화면 보유
+        private bool _unmappedCopy;               // _staging 에 복사한 새 화면을 아직 매핑하지 못했다 (매핑 실패 — 새 화면 없이도 다시 매핑해 본다)
         private long _lastRecreateTicks;
         private long _unknownSinceTicks;          // UNSUPPORTED·모르는 실패가 처음 난 시각 (0 = 없음). 복제가 다시 살아 있으면 지운다
         private long _mapFailSinceTicks;          // 매핑(Map)이 처음 실패한 시각 (0 = 없음). 매핑이 되면만 지운다 — 새 화면 · 시간 초과로는 지우지 않는다(OnMapFailure)
@@ -166,6 +167,7 @@ namespace DetectView
                 {
                     Unmap();
                     _staging?.Dispose();
+                    _unmappedCopy = false;   // 복사해 둔 화면도 같이 사라진다 — 매핑을 다시 해 볼 것이 없다 (RetryMapAfterFailure)
                     _staging = null;   // 아래 만들기가 실패하면 다음 다시 복제가 새로 만든다 — 예전엔 해제한 것이 남아 크기가 그대로인 다음 다시 복제가 그것을 다시 썼다
                     var td = new Texture2DDescription
                     {
@@ -243,7 +245,7 @@ namespace DetectView
             if (result.Code == DXGI_ERROR_WAIT_TIMEOUT)
             {
                 _unknownSinceTicks = 0;   // 복제는 살아 있다
-                return null;              // 화면 변화 없음
+                return RetryMapAfterFailure();   // 화면 변화 없음 — 매핑이 실패한 채면 복사해 둔 화면을 다시 매핑해 본다
             }
 
             if (result.Failure)
@@ -260,17 +262,22 @@ namespace DetectView
             _unknownSinceTicks = 0;
 
             bool newImage = false;
+            bool staticScreen = false;
+#if DEBUG
+            staticScreen = TestFaults.DxgiStaticScreen();   // 시험용: 매핑이 한 번 실패한 뒤 화면이 멈춘 것처럼 (DETECTVIEW_TEST_FAULTS=dxgi-map-once-static)
+#endif
             SharpGen.Runtime.Result released;
             try
             {
                 // LastPresentTime == 0 → 마우스 포인터만 움직임 (화면 내용은 그대로)
                 // 바뀐 곳이 무시 영역(앱 자신의 상태바) 안뿐이면 역시 새 화면으로 치지 않는다
-                if (info.LastPresentTime != 0 && !ChangedOnlyInIgnoreRegion(info))
+                if (info.LastPresentTime != 0 && !staticScreen && !ChangedOnlyInIgnoreRegion(info))
                 {
                     FrameTimestamp = Stopwatch.GetTimestamp();
                     Unmap();   // 이전 화면의 CPU 매핑을 풀고 새 화면을 복사
                     using var texture = resource.QueryInterface<ID3D11Texture2D>();
                     _context.CopyResource(_staging!, texture);
+                    _unmappedCopy = true;
                     newImage = true;
                 }
             }
@@ -289,9 +296,20 @@ namespace DetectView
                 OnFailure(released.Code, "ReleaseFrame");
             }
 
-            if (!newImage) return null;
+            if (!newImage) return RetryMapAfterFailure();
 
             // ReleaseFrame 뒤에 매핑 (Map 은 GPU 복사 완료까지 대기). CopyResource 는 반환값이 없어 장치 제거가 여기서야 드러난다
+            return MapStaging();
+        }
+
+        // 매핑이 실패한 뒤 새 화면 없이 돌아갈 때(시간 초과 · 포인터만 움직임 — 멈춘 화면) 복사해 둔 화면을 다시 매핑해 본다. 예전엔 매핑을 새 화면이 올 때만 해 봐서,
+        // 한 번 실패한 뒤 화면이 멈추면 실패(MapFailing)가 지워지지 않아 HUD 가 '캡처 오류'에 머물렀고 다시 만드는 유예 시계(OnMapFailure)도 가지 않았다
+        // (2026-12-20 여섯째 리뷰 43번 — Test-ScreenHud 2f, 결함 dxgi-map-once-static). 다시 실패하면 새 화면 때와 같다 — 3초 넘게 이어지면 던져 다시 만든다
+        private Mat? RetryMapAfterFailure() => _mapFailSinceTicks != 0 && _unmappedCopy && _staging != null ? MapStaging() : null;
+
+        // 스테이징(복사해 둔 화면)을 CPU 로 매핑해 돌려준다 — 실패는 OnMapFailure(장치 제거 · 유예를 넘김) 또는 일반 예외로 던진다
+        private Mat MapStaging()
+        {
             var mapped = _context.Map(_staging!, 0, MapMode.Read, Vortice.Direct3D11.MapFlags.None, out _map);
 #if DEBUG
             // 시험용: 매핑만 계속 실패한다 — 새 화면은 그대로 받으므로 AcquireNextFrame 은 성공한다 (DETECTVIEW_TEST_FAULTS=dxgi-map-fail · dxgi-map-fail-all).
@@ -310,6 +328,7 @@ namespace DetectView
             }
             _mapFailSinceTicks = 0;
             _mapped = true;
+            _unmappedCopy = false;
             TestFaults.DxgiFrame(this);
             return Wrap();
         }

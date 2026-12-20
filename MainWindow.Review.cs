@@ -151,7 +151,11 @@ namespace DetectView
         // role: normal · subject · responder · unsure, null = 지우기 (사용자 표시면 표시 자체를 지운다)
         private void SetReview(EventListItem item, string? role)
         {
-            if (_review == null || !item.Reviewable) return;
+            if (_review == null || !item.Reviewable || _leavingSource) return;   // 영상을 내리는 중엔 고르지 않는다 — 내리기 전 확인을 지난 뒤라 저장이 실패하면 묻지 못하고 잃는다
+            // 누를 때 화면에 보이던 검수 — 다시 읽기로 바뀌기 전에 본다. 지우기(0)는 보이던 검수를 지우는 것이라, '검수 전'으로 보이던 후보에 누른 0 은 다시 읽어 이은
+            // 지난 검수를 지우지 않는다(이은 것만 알린다 — 한 번 더 누르면 지운다). 예전엔 이은 검수를 곧바로 지워 파일에서 사라지거나(표시가 그것뿐이면 파일째) 했다 —
+            // 메뉴의 [검수 지우기]는 그런 행에서 꺼져 있는데 키만 지나갔다 (2026-12-20 여섯째 리뷰 37번 — Test-Incident 10 마)
+            string? shownRole = item.Review?.Role;
             RetryUnreadReview();   // 행의 검수가 읽은 기록의 것으로 바뀔 수 있다 — 그 뒤에 꺼낸다
             var m = item.Review;
             if (m == null)
@@ -160,6 +164,11 @@ namespace DetectView
                 return;
             }
             string who = item.LabelText;
+            if (role == null && m.Src != ReviewMark.SrcManual && shownRole == null)
+            {
+                if (m.Role != null) Txt_Status.Text = $"검수 파일을 다시 읽어 지난 검수를 이었습니다: {who} → {ReviewStore.RoleLongText(m.Role)} — 지우려면 한 번 더 0";
+                return;
+            }
             if (m.Src == ReviewMark.SrcManual && role == null)
             {
                 _review.Remove(m);
@@ -255,7 +264,7 @@ namespace DetectView
 
         private void Btn_EventReview_Click(object sender, RoutedEventArgs e)
         {
-            if (sender is not Button b || b.DataContext is not EventListItem it) return;
+            if (sender is not Button b || b.DataContext is not EventListItem it || _leavingSource) return;   // 영상을 내리는 중 (SetReview)
             EventList.SelectedItem = it;   // 숫자 키가 이 행에 가게
             string? role = it.Review?.Role;
             bool manual = it.Event.Kind == ZoneEventKind.UserMark;
@@ -392,7 +401,7 @@ namespace DetectView
 
         private void Btn_Review_Click(object sender, RoutedEventArgs e)
         {
-            if (_review == null) return;
+            if (_review == null || _leavingSource) return;
             var menu = new ContextMenu { PlacementTarget = Btn_Review, Placement = PlacementMode.Bottom };
 
             var mark = new MenuItem { Header = "놓친 사고 표시 — 멈춘 화면에서 차를 누름", IsChecked = _markMode };
@@ -466,7 +475,7 @@ namespace DetectView
             foreach (var r in _reviewRows) if (r.Review != null) marks.Add(r.Review);
             int done = marks.Count(m => m.Role != null);
             Btn_Review.Content = marks.Count == 0 ? "검수" : $"검수 {done}/{marks.Count}";
-            Btn_Review.IsEnabled = file;
+            Btn_Review.IsEnabled = file && !_leavingSource;
             Ui.SetIsActive(Btn_Review, _markMode);
             bool allDone = _review?.Done == true;
             bool unsaved = file && _reviewSaveError != null;
@@ -485,7 +494,7 @@ namespace DetectView
 
         // 표시할 수 없는 까닭 (null = 할 수 있다) — 멈춘 파일의 한 장이 보이고 SAHI·구역 그리기·시크 대기 중이 아닐 때
         private string? MarkBlockedWhy() =>
-            _mode != SourceMode.File || _review == null ? "영상을 열면 표시할 수 있습니다"
+            _mode != SourceMode.File || _review == null || _leavingSource ? "영상을 열면 표시할 수 있습니다"
             : _isPlaying ? "일시정지한 화면에서 표시합니다"
             : _sahiBusy ? "정밀 분석이 끝나면 표시할 수 있습니다"
             : SeekPending || double.IsNaN(_shownFrameMs) || FrameBoxes.FrameWidth <= 0 ? "화면이 나온 뒤 표시할 수 있습니다"
@@ -577,9 +586,19 @@ namespace DetectView
         private void SelectLogRow(EventListItem it)
         {
             if (!_eventsExpanded) { _eventsExpanded = true; UpdateEventPanel(); }
+            EnsureRowShown(it);
             if (!_eventItems.Contains(it)) return;
             EventList.SelectedItem = it;
             EventList.ScrollIntoView(it);
+        }
+
+        // 목록(최근 s_maxEventRows 행)에서 밀려난 검수 행을 맨 위에 다시 보인다 — 로그(_eventLog · 헤더 개수 · CSV)는 그대로. 밀려난 행도 검수 행(_reviewRows)으로 남아 있어
+        // '이미 행이 있다'로 보고 다시 넣지 않았다: 표시한 프레임으로 와도, 화면에서 그 차를 다시 눌러도 목록엔 없었다 (2026-12-20 여섯째 리뷰 45번 — Test-Incident 13)
+        private void EnsureRowShown(EventListItem it)
+        {
+            if (_eventItems.Contains(it) || !_eventLog.Contains(it)) return;
+            _eventItems.Insert(0, it);
+            if (_eventItems.Count > s_maxEventRows) _eventItems.RemoveAt(_eventItems.Count - 1);
         }
 
         // [UI] 재생 루프가 프레임을 내보냈다 (같은 디스패치) — 화면의 시각을 기억하고, 저장된 사용자 표시를 재생이 지나면 그 행을 로그에 넣는다
@@ -592,7 +611,11 @@ namespace DetectView
             _shownFrameMs = posMs;
             if (_review == null || replaying) return;
             foreach (var m in _review.ManualMarksDue(prev, posMs, jumped).ToList())
-                if (!_reviewRows.Any(r => ReferenceEquals(r.Review, m))) AddUserMarkRow(m);
+            {
+                var row = _reviewRows.FirstOrDefault(r => ReferenceEquals(r.Review, m));
+                if (row == null) AddUserMarkRow(m);
+                else EnsureRowShown(row);   // 목록에서 밀려났으면 다시 보인다
+            }
         }
 
         // 창 어디서든: 놓친 사고 표시 중 Esc 로 그만, 판정 줄이 떠 있으면 1 · 2 · 3 · 0 · Esc (목록이 먼저 처리한 키는 오지 않는다)

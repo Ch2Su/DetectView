@@ -11,6 +11,9 @@
 #   4) file-detect-step(앱을 새로 띄움): 멈춘 채 9.5초로 옮긴 한 장의 검출이 실패 → 그 위치의 프레임을 박스 없이 보이고(검출 수 칸 '검출 실패') 상태바에 위치·사유,
 #      [정밀 분석]은 그 프레임(9초대 — 결과 시각은 0.1초까지, 2026-12-01)을 분석한다 (2026-11-28 GPT-6.2 Astra 리뷰 2번 — 예전엔 그 한 장을 건너뛰어 화면·SAHI 대상은 옮기기 전 프레임, 시각 표시만 새 위치였다).
 #      다음에 옮긴 한 장이 검출되면 검출 수 칸이 되돌아온다(상태바는 그사이 [정밀 분석]이 덮어 여기선 보지 않는다 — 5)
+#   4b) file-detect-seek(앱을 새로 띄움): 재생 중 9.5초로 옮기고 그 프레임을 검출하는 사이 일시정지 → 그 검출이 실패해도 4) 와 같이 그 위치의 프레임을 박스 없이 보이고
+#      [정밀 분석]도 그 프레임을 분석한다 (2026-12-20 여섯째 리뷰 40번 — 예전엔 '멈춘 채 옮긴 한 장'만 그렇게 보여, 재생 중 옮긴 프레임은 재생 중 프레임처럼 건너뛰었다:
+#      멈췄으니 다음 프레임도 안 와서 화면 · [정밀 분석]의 대상은 옮기기 전 프레임에 남고 시각 표시만 새 위치였다. 평소엔 옮긴 프레임 하나를 검출하는 사이)
 #   5) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 유고 후보가 떠 있는 첫 화면(V1)에서 멈추고 카메라가 돈 뒤의 화면(15초)으로 옮긴 한 장의 검출이 실패해도
 #      그 화면의 뷰로 바뀌고(V1 의 구역 Z1·편집이 남지 않는다) 유고 후보는 '관찰 끊김 (시크)'로 끝난다 (2026-12-01 리뷰 1번 — 예전엔 'V1 · 1개'·'⚠ 유고 후보 1'·구역 편집이 그대로 남아
 #      새 화면을 보며 그린 구역이 V1 에 저장될 수 있었다). 다음에 옮긴 한 장(16초)이 검출되면 실패 알림이 걷혀 상태바·툴팁이 앞 문구로 돌아온다(ClearFrameFailNote —
@@ -32,6 +35,12 @@
 #   9) file-seek-late(앱을 새로 띄움, test4 + 차로 구역): 유고 후보의 [다시 보기]를 누른 직후(루프가 그 시크를 꺼내기 전) 슬라이더를 8.5초로 옮긴다 →
 #      다시 보기 없이 8.5초부터 이어 재생한다 (2026-12-18 리뷰 10번 — 예전엔 다시 보기 구간이 새 시크에 실려 가, 옮긴 자리에서 '다시 보기 끝'으로 멈추거나
 #      그 자리부터 구간 끝까지 이벤트를 로그에 쌓지 않았다. 평소엔 한 프레임 남짓한 틈이다)
+#   9f) replay-vfr-reseek(앱을 새로 띄움, test4 + 차로 구역): [다시 보기]의 시크에서 파일이 VFR 로 드러나 루프가 다시 시크를 걸기 직전에 [다시 보기]를 다시 누른다 →
+#      새 다시 보기의 알림이 남고 그 구간 끝에서 판정 줄이 그 후보를 묻는다 (2026-12-20 여섯째 리뷰 41번 — 다섯째 리뷰 LM6 에서 들어온 회귀: 옛 구간을 덮어 놓아
+#      새 다시 보기의 구간이 지워지고 그만둔 알림이 새 다시 보기를 걷어, 다시 보기 없이 이어 재생했다. 평소엔 VFR 로 드러나는 그 한 프레임을 읽는 사이)
+#   9g) stop-late(앱을 새로 띄움, test4 + 차로 구역): [정지]를 누르고 내리기가 끝나기 전에 유고 후보 칩의 '정상'을 고른다(저장은 임시 파일 자리의 폴더로 막음) →
+#      내리는 동안은 고르지 못해 '검수를 저장하지 못한 채 영상을 내렸습니다'가 남지 않는다 (2026-12-20 여섯째 리뷰 39번 — 예전엔 내리기 전 확인을 지난 뒤에도 고를 수 있어,
+#      저장이 막혀 있으면 고른 것을 묻지도 않고 버리고 그 알림만 남았다. 평소엔 재생 루프가 내려가는 수십 ms 틈)
 #   10) file-loop-throw(앱을 새로 띄움): 3초 넘은 첫 프레임에서 루프가 받아 두지 않던 자리(분석 단계 직전)의 예외 → 재생을 멈춘 것으로 되돌리고(버튼 '재생')
 #      상태바에 '재생 중 오류로 멈췄습니다 …'(툴팁에 전문). 다시 재생하면 이어 가고 알림이 걷힌다 (2026-12-18 리뷰 11번 — 예전엔 루프가 조용히 끝나
 #      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
@@ -90,6 +99,23 @@ function Wait-SliderStill($range, [double]$from, [int]$timeoutMs = 15000, [int]$
         elseif ($sw.ElapsedMilliseconds - $since -ge $stillMs) { return $true }
     }
     $false
+}
+
+# 열린 메뉴(ContextMenu — 앱 창 밖의 팝업 창)의 항목을 AutomationId 로 찾아 누른다 (Test-Incident 와 같은 도우미). 못 찾거나 꺼져 있으면 $false
+function Invoke-MenuItem([string]$Id, [int]$TimeoutMs = 3000) {
+    $itemCond = New-Object System.Windows.Automation.AndCondition((New-Object $PC ($AE::ProcessIdProperty, $proc.Id)), (New-Object $PC ($AE::AutomationIdProperty, $Id)))
+    $found = @{}
+    $ok = WaitFor {
+        foreach ($w in $AE::RootElement.FindAll($Tree::Children, (New-Object $PC ($AE::ProcessIdProperty, $proc.Id)))) {
+            $e = $w.FindFirst($Tree::Descendants, $itemCond)
+            if ($e) { $found.El = $e; return $true }
+        }
+        $false
+    } $TimeoutMs
+    if (-not $ok -or -not $found.El.Current.IsEnabled) { return $false }
+    Click $found.El
+    Start-Sleep -Milliseconds 250
+    $true
 }
 
 $proc = $null
@@ -166,6 +192,31 @@ try {
     $range.SetValue(6000)   # 다음 한 장은 결함이 없다 — 검출되고 '검출 실패' 가 걷힌다
     $ok = WaitFor { (NameOf $count) -match '^검출 \d+$' } 5000
     Check '다음에 옮긴 한 장은 검출됨 (검출 수 칸이 되돌아옴)' ($ok -and [Math]::Abs($range.Current.Value - 6000) -le 50) ('{0} · 위치 {1:N0} ms · 상태 {2}' -f (NameOf $count), $range.Current.Value, (NameOf $status))
+
+    # 4b) 재생 중 옮긴 한 장의 검출이 그 사이 누른 일시정지 뒤 실패 (file-detect-seek — 옮긴 프레임의 검출이 일시정지를 3초까지 기다린 뒤 한 번 예외).
+    #     4) 와 같이 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓴다 (2026-12-20 여섯째 리뷰 40번)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-detect-seek'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $count = Need $root 'Txt_DetectionCount'
+    $sahi = Need $root 'Btn_Sahi'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $playing = WaitFor { (NameOf $status) -eq "파일: $name" -and (NameOf $play) -eq '일시정지' -and $range.Current.Value -gt 1000 } 10000
+    $range.SetValue(9500)
+    Start-Sleep -Milliseconds 300   # 루프가 그 시크를 꺼내 옮긴 프레임을 검출하는 중 — 결함이 일시정지를 기다린다
+    Click $play
+    $ok = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000
+    $st = NameOf $status
+    Check '4b) 재생 중 옮긴 한 장의 검출이 일시정지 뒤 실패 → 그 위치를 박스 없이 보이고 위치·사유를 알림' `
+        ($playing -and $ok -and $st -like '00:09.5 프레임을 검출하지 못해 박스 없이 보입니다: 시험용 결함: 옮긴 프레임 검출 예외 (*' -and (NameOf $count) -eq '검출 실패' -and (NameOf $play) -eq '재생') `
+        ('재생 중 {0} · 상태={1} · {2} · 버튼 {3} · 위치 {4:N0} ms' -f $playing, $st, (NameOf $count), (NameOf $play), $range.Current.Value)
+    Click $sahi
+    $ok = WaitFor { (NameOf $status) -like '정밀 분석 완료*' } 30000
+    Check '4b) [정밀 분석]은 옮긴 위치(9초대)의 프레임을 분석' ($ok -and (NameOf $status) -match '^정밀 분석 완료: \d+개 \(00:09\.\d\)$') "상태='$(NameOf $status)'"
 
     $incSrc = Join-Path $RepoRoot 'publish\test4.mp4'
     # 이 단계만 test4 를 쓴다 — 없으면 이 단계만 건너뛴다(1~4 는 test1 로 이미 봤다)
@@ -461,6 +512,65 @@ try {
             Check "$t) 새 다시 보기가 구간 끝에서 멈추면 판정 줄이 그 후보를 묻는다" ($ended -and (NameOf $play) -eq '재생' -and $null -ne $q -and (NameOf $q) -match ' — 이 후보는\?$') `
                 "상태='$(NameOf $status)' · 버튼 $(NameOf $play) · 판정 줄='$(if ($q) { NameOf $q })'"
         }
+
+        # 9f) [다시 보기]의 시크에서 파일이 VFR 로 드러나 루프가 다시 시크를 걸기 직전에 [다시 보기]를 다시 누름 (replay-vfr-reseek — 그 읽기를 'VFR 로 드러남'으로 바꾸고
+        #     다시 시크를 걸기 직전에 새 다시 보기를 3초까지 기다린다). 새 다시 보기의 알림이 남고 그 구간 끝에서 판정 줄이 묻는다 (2026-12-20 여섯째 리뷰 41번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'replay-vfr-reseek'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        $startedA = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
+        Start-Sleep -Milliseconds 400   # 루프가 그 시크를 꺼내 첫 프레임을 읽고 'VFR 로 드러남'에서 새 다시 보기를 기다린다
+        if ($replayBtn) { Click $replayBtn }
+        $restarted = WaitFor { $range.Current.Value -gt 300 -and $range.Current.Value -lt 3000 } 6000 20
+        Start-Sleep -Milliseconds 500
+        $stB = NameOf $status
+        Check '9f) VFR 로 드러나 다시 시크를 걸기 직전에 누른 새 [다시 보기] → 그 알림이 남음 (옛 구간이 덮지 않음)' `
+            ($declared -and $null -ne $replayBtn -and $startedA -and $restarted -and $stB -like '다시 보기 — *' -and (NameOf $play) -eq '일시정지') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · A 시작 $startedA · B 재생 $restarted · 상태='$stB' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+        $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+        $q = ById $root 'Txt_ReviewQuestion'
+        Check '9f) 새 다시 보기가 구간 끝에서 멈추면 판정 줄이 그 후보를 묻는다' ($ended -and (NameOf $play) -eq '재생' -and $null -ne $q -and (NameOf $q) -match ' — 이 후보는\?$') `
+            "상태='$(NameOf $status)' · 버튼 $(NameOf $play) · 판정 줄='$(if ($q) { NameOf $q })'"
+
+        # 9g) 소스를 내리는 사이 고른 검수 (stop-late — 재생 정지가 1.5초 늦게 시작한다). 저장은 임시 파일 자리에 폴더를 두어 막는다 →
+        #     내리는 동안은 고르지 못해 저장하지 못한 검수를 잃었다는 알림이 남지 않는다 (2026-12-20 여섯째 리뷰 39번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'stop-late'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $block = "$incVideo.label.json.tmp"
+        try {
+            Open-VideoFile $root $incVideo
+            $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+            Click (Need $root 'Btn_EventToggle')
+            $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+            $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+            $chip = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReview'))) } else { $null }
+            $null = New-Item -ItemType Directory -Path $block -Force
+            Click (Need $root 'Btn_Stop')
+            Start-Sleep -Milliseconds 250   # 내리기가 시작돼 재생 정지를 기다리는 중 (1.5초)
+            $picked = $false
+            if ($chip) { Click $chip; $picked = Invoke-MenuItem 'Mnu_ReviewNormal' 1000 }
+            $stopped = WaitFor { (NameOf $status) -like '정지됨*' } 8000
+            $st = NameOf $status
+            Check '9g) 소스를 내리는 사이 칩에서 고른 검수 → 내리는 동안은 고르지 못함 · 저장하지 못한 채 내렸다는 알림 없음' `
+                ($declared -and $null -ne $chip -and $stopped -and -not $picked -and $st -notlike '*저장하지 못한 채*') `
+                "후보 $declared · 칩 $($null -ne $chip) · 메뉴에서 고름 $picked · 정지 $stopped · 상태='$st'"
+        }
+        finally { Remove-Item -LiteralPath $block -Recurse -Force -ErrorAction SilentlyContinue }
     }
 
     # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다

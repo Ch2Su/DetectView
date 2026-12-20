@@ -28,6 +28,8 @@ namespace DetectView
     ///   file-detect-step  멈춘 채 옮긴 한 장(한 장 보기)의 검출이 한 번 예외 — 그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault)
     ///   file-detect-stuck 파일의 검출이 영상 5.0초 이상이면 늘 예외(한 장 보기도 — 장치를 잃은 것처럼). 멈춘 채 실패한 한 장을 이어서 옮겨도 '분석 중단'으로 바뀌지 않는지,
     ///                     분석이 멈춘 뒤 다른 소스(HUD)로 바꾸면 그 알림이 남지 않는지(Test-FileDetectFault)
+    ///   file-detect-seek  재생 중 옮긴 프레임(영상 5.0초 이상 — 한 장 보기 아님)의 검출을 재생이 멈출 때까지 3초까지 붙든 뒤 한 번 예외 — 옮기는 사이 누른 일시정지에서
+    ///                     그 위치의 프레임을 박스 없이 보이고 [정밀 분석]도 그 프레임을 쓰는지(Test-FileDetectFault 4b — 2026-12-20 여섯째 리뷰 40번. 평소엔 그 한 프레임을 검출하는 사이)
     ///   file-show-late    파일 재생에서 영상 2.0초 이상인 프레임은 '들고 있기' 문(멈췄으면 보이지 않고 든다)을 지난 뒤 0.6초 늦게 화면에 나간다 —
     ///                     그사이 누른 [정밀 분석]의 결과를 그 프레임이 덮지 않는지(Test-FileDetectFault 8 — 평소엔 수 ms 틈이라 가끔만 걸렸다)
     ///   file-seek-late    파일 재생 루프가 기다리는 시크를 꺼내기 직전에 1초 쉰다 — [다시 보기]가 실어 둔 구간을 루프가 꺼내기 전에 다른 곳으로 옮기면
@@ -48,6 +50,11 @@ namespace DetectView
     ///   vfr-reseek-late   파일의 첫 프레임을 읽기 전에 시크가 올 때까지 3초까지 붙들고(열자마자 재생 중에 옮긴 것처럼 — VFR 을 알아보기 전의 프레임 시크가 되게),
     ///                     그 시크에서 VFR 로 드러나 grab 으로 다시 시크를 걸기 직전에 재생이 멈출 때까지 1.5초까지 기다린다 — 그 틈에 누른 일시정지 · [정밀 분석]이
     ///                     목표 자리의 프레임을 보이는지(Test-VfrPlayback — 2026-12-19 다섯째 리뷰. 평소엔 그 한 프레임을 읽는 사이)
+    ///   replay-vfr-reseek 다시 보기가 실린 시크의 첫 읽기를 'VFR 로 드러나 다시 시크'로 바꾸고(메타데이터를 믿고 연 파일이 거기서 VFR 로 드러난 것처럼 — 프로세스당 한 번),
+    ///                     다시 시크를 걸기 직전에 새 [다시 보기](구간 · 시크가 다 놓임)를 3초까지 기다린다 — 그 틈에 누른 새 다시 보기가 남는지
+    ///                     (Test-FileDetectFault 9f — 2026-12-20 여섯째 리뷰 41번. 평소엔 VFR 로 드러나는 그 한 프레임을 읽는 사이)
+    ///   stop-late         재생 정지(소스를 내릴 때 — 정지 · 파일 열기 · HUD · 카메라)가 1.5초 늦게 시작한다 — 내리는 사이 고른 검수가 저장되지 못한 채 사라지지 않는지
+    ///                     (Test-Incident 13 — 2026-12-20 여섯째 리뷰 39번. 평소엔 재생 루프가 내려가는 수십 ms)
     ///   step-read-late    멈춘 채 옮긴 한 장(한 장 보기)마다 시크를 꺼낸 뒤 그 읽기를 2.5초 늦추고(VFR 을 멀리 grab 으로 따라가는 동안처럼), VFR 로 드러난 파일의
     ///                     길이 다시 재기를 그 읽기가 붙들린 동안으로 미룬다 — 그사이 길이가 바뀌어도 슬라이더가 옛 프레임 자리로 돌아가지 않는지(Test-VfrPlayback — 다섯째 리뷰 '봐 줄 것' ②)
     ///   box-tiny-hidpi    박스를 그릴 때 배율이 450% 인 것처럼(픽셀/DIP 4.5) 하고 모든 상자를 가장 작게(4 장치 픽셀) — 테두리가 상자보다 두꺼워도 그리기가 터지지 않는지
@@ -71,6 +78,8 @@ namespace DetectView
     ///                     DXGI 를 다시 만들어도 매핑만 실패하면 사유가 붙은 GDI 로 넘어가는지(Test-ScreenHud 2d — 2026-12-19 다섯째 리뷰 H1)
     ///   dxgi-map-sparse   (dxgi-map-fail 과 함께) DXGI 캡처의 매핑 실패가 이어지는 동안 캡처를 한 번 걸러 새 화면 없이 시간 초과로 돌려보낸다 — 새 화면이 드물어도
     ///                     다시 만들기 전에 FPS 칸에 '캡처 오류'가 뜨는지(Test-ScreenHud 2e — 화면에 다른 움직임이 있으면 결함 없이는 시간 초과가 끼지 않는다)
+    ///   dxgi-map-once-static HUD 의 첫 매핑 2초 뒤 매핑이 한 번만 실패하고, 그 뒤로는 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼) — 새 화면이 없어도
+    ///                     복사해 둔 화면을 다시 매핑해 '캡처 오류'에 머물지 않는지(Test-ScreenHud 2f — 2026-12-20 여섯째 리뷰 43번)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -156,6 +165,28 @@ namespace DetectView
             }
             if (Has("file-detect-stuck") && posMs >= 5000)
                 throw new InvalidOperationException($"시험용 결함: 검출이 계속 실패 ({EnvVar}=file-detect-stuck)");
+#endif
+        }
+
+        /// <summary>[재생 루프] 파일 프레임 검출 직전 — file-detect-seek: 재생 중 옮긴 프레임(seeked · 한 장 보기 아님 · 영상 5.0초 이상)의 검출을
+        /// 재생이 멈출 때(paused)까지 3초까지 붙든 뒤 한 번 예외 (프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void FileDetectSeek(double posMs, bool seeked, bool step, Func<bool> paused)
+        {
+#if DEBUG
+            if (!seeked || step || posMs < 5000 || s_fileSeekDone || !Has("file-detect-seek")) return;
+            s_fileSeekDone = true;
+            WaitUntil(paused, 3000);
+            throw new InvalidOperationException($"시험용 결함: 옮긴 프레임 검출 예외 ({EnvVar}=file-detect-seek)");
+#endif
+        }
+
+        /// <summary>[재생 루프] 시크 직후 VFR 로 드러나 다시 시크를 걸기 직전 — replay-vfr-reseek 면 새 [다시 보기](newReplay — 구간과 시크가 다 놓임)를 3초까지 기다린다 (MainWindow.Playback.cs)</summary>
+        [Conditional("DEBUG")]
+        public static void ReplayVfrReseekLate(Func<bool> newReplay)
+        {
+#if DEBUG
+            if (Has("replay-vfr-reseek")) WaitUntil(newReplay, 3000);
 #endif
         }
 
@@ -306,6 +337,20 @@ namespace DetectView
             return false;
         }
 
+        /// <summary>[재생 루프] 다시 보기가 실린 시크의 첫 읽기 — replay-vfr-reseek 면 참(프로세스당 한 번): 부르는 쪽이 그 읽기를 'VFR 로 드러나 다시 시크'로 바꾼다 (MainWindow.Playback.cs)</summary>
+        public static bool ReplayFakeVfr()
+        {
+            if (!Has("replay-vfr-reseek") || s_replayVfrDone) return false;
+            s_replayVfrDone = true;
+            return true;
+        }
+
+        /// <summary>[UI] 재생 정지 맨 앞 — stop-late 면 1.5초 기다린다 (MainWindow.Playback.cs StopPlaybackAsync)</summary>
+        public static async Task StopLateAsync()
+        {
+            if (Has("stop-late")) await Task.Delay(1500);
+        }
+
         /// <summary>[UI] 박스를 그릴 때 배율 450%·가장 작은 상자로 — box-tiny-hidpi (BoxLayer.cs)</summary>
         public static bool BoxTinyHiDpi() => Has("box-tiny-hidpi");
 
@@ -378,11 +423,21 @@ namespace DetectView
         /// dxgi-map-fail-all: 프로세스의 첫 매핑 2초 뒤부터 모든 캡처에서 늘 참 — 다시 만든 캡처도 매핑만 실패한다(생성은 되고 새 화면도 받는다)</summary>
         public static bool DxgiMapFail(object capture)
         {
+            if (Has("dxgi-map-once-static"))
+            {
+                if (s_mapFailFirst == 0) s_mapFailFirst = Stopwatch.GetTimestamp();
+                if (s_mapOnceDone || Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds < 2000) return false;
+                s_mapOnceDone = true;
+                return true;
+            }
             bool all = Has("dxgi-map-fail-all");
             if (!all && !Has("dxgi-map-fail")) return false;
             if (s_mapFailTarget == null) { s_mapFailTarget = capture; s_mapFailFirst = Stopwatch.GetTimestamp(); }
             return (all || ReferenceEquals(capture, s_mapFailTarget)) && Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds >= 2000;
         }
+
+        /// <summary>[HUD 루프] dxgi-map-once-static: 그 한 번의 매핑 실패 뒤로 늘 참 — 부르는 쪽이 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼 — 새 화면 없이 돌아간다)</summary>
+        public static bool DxgiStaticScreen() => s_mapOnceDone;
 
         private enum FakeVlmMode { Answer, Down, Absent }
 
@@ -443,6 +498,9 @@ namespace DetectView
         private static bool s_sparseFlip;         // dxgi-map-sparse 의 번갈이 (HUD 루프 스레드만)
         private static object? s_mapFailTarget;   // dxgi-map-fail 의 대상 캡처 — 처음 매핑한 것 (HUD 루프 스레드만). dxgi-map-fail-all 은 그 첫 매핑 시각만 쓴다
         private static long s_mapFailFirst;
+        private static bool s_mapOnceDone;        // dxgi-map-once-static — 한 번 실패시켰다 (HUD 루프 스레드만)
+        private static bool s_fileSeekDone;       // file-detect-seek — 프로세스당 한 번
+        private static bool s_replayVfrDone;      // replay-vfr-reseek — 프로세스당 한 번
 #endif
     }
 }

@@ -79,30 +79,51 @@ namespace DetectView
         // 멈출 수 없는 루프가 남는다 → 전환 중 들어온 모드 클릭은 무시한다 (버튼 상태는 그대로 ApplyModeToUi 한 곳에서). UI 스레드 전용.
         // 창 닫기(OnClosed)는 막지 않는다
         private bool _switchingMode;
+        // 소스를 내리는 중(TearDownSourceAsync · OnClosed) — 검수 · 구역 · 놓친 사고 표시를 고치지 못하게 한다. 내리기 전 확인(ConfirmLeaveUnsaved)은 이미 지났으니
+        // 그 사이 고친 것의 저장이 실패하면 묻지 못하고 잃는다(재생 루프가 내려가기를 기다리는 동안 — 예전엔 칩 · 키 · 판정 줄로 고를 수 있어 상태바에
+        // '검수를 저장하지 못한 채 영상을 내렸습니다'만 남았다 — 2026-12-20 여섯째 리뷰 39번, Test-FileDetectFault 9g). UI 스레드 전용
+        private bool _leavingSource;
 
         // 지금 소스를 모두 내린다: 재생·HUD 루프 정지, 캡처 해제, HUD 오버레이 닫기.
         // 예전엔 HUD 에서 [정지] 없이 파일·카메라로 바꾸면 오버레이를 안 닫아 마지막 박스가 바탕화면에 남았다
         private async Task TearDownSourceAsync()
         {
-            await StopPlaybackAsync();
-            DisposeCapture();
-            CloseOverlay();
-            ClearRoi();   // 구역은 열려 있던 영상의 것
-            ClearReview();   // 검수도 (이미 <영상>.label.json 에 있다)
-            ClearZoneEvents();   // 이벤트 로그도 (남기려면 [CSV 저장])
-            ShowSceneBadge(SceneBadgeKind.None);
-            // 내린 소스의 실패 알림 깃발도 — '분석 중단'이 남으면 다음 소스(HUD·카메라)를 재개할 때 상태바가 내린 파일의 문구로 덮이고 툴팁이 지워졌다
-            // (2026-12-12 리뷰, Test-FileDetectFault 6)
-            _analysisStopped = false;
-            _frameFailNote = null;
-            _endFailNote = null;
-            // 내린 소스의 마지막 화면·박스·상태 칸도 — 새 소스가 첫 프레임을 못 내면(프레임 없는 파일) 앞 영상의 화면이 새 영상인 것처럼 남았다
-            // (2026-12-12 GPT-6.3 Astra 리뷰 P2 — Test-VfrPlayback '프레임 없는 파일')
-            MainImage.Source = null;
-            FrameBoxes.Clear();
-            Txt_Resolution.Text = "";
-            Txt_InferenceFps.Text = "";
-            Txt_DetectionCount.Text = "";
+            BeginLeavingSource();
+            try
+            {
+                await StopPlaybackAsync();
+                DisposeCapture();
+                CloseOverlay();
+                ClearRoi();   // 구역은 열려 있던 영상의 것
+                ClearReview();   // 검수도 (이미 <영상>.label.json 에 있다)
+                ClearZoneEvents();   // 이벤트 로그도 (남기려면 [CSV 저장])
+                ShowSceneBadge(SceneBadgeKind.None);
+                // 내린 소스의 실패 알림 깃발도 — '분석 중단'이 남으면 다음 소스(HUD·카메라)를 재개할 때 상태바가 내린 파일의 문구로 덮이고 툴팁이 지워졌다
+                // (2026-12-12 리뷰, Test-FileDetectFault 6)
+                _analysisStopped = false;
+                _frameFailNote = null;
+                _endFailNote = null;
+                // 내린 소스의 마지막 화면·박스·상태 칸도 — 새 소스가 첫 프레임을 못 내면(프레임 없는 파일) 앞 영상의 화면이 새 영상인 것처럼 남았다
+                // (2026-12-12 GPT-6.3 Astra 리뷰 P2 — Test-VfrPlayback '프레임 없는 파일')
+                MainImage.Source = null;
+                FrameBoxes.Clear();
+                Txt_Resolution.Text = "";
+                Txt_InferenceFps.Text = "";
+                Txt_DetectionCount.Text = "";
+            }
+            finally
+            {
+                _leavingSource = false;
+                UpdateRoiUi();   // 다음 소스가 세워지면 그쪽이 다시 맞춘다 (모드가 None 이면 편집은 꺼진 채)
+            }
+        }
+
+        // 소스를 내리기 시작한다 — 판정 줄을 닫고 편집 · 놓친 사고 표시를 끈다(UpdateRoiUi → UpdateReviewUi 가 표시 모드를 그만둔다). TearDownSourceAsync · OnClosed
+        private void BeginLeavingSource()
+        {
+            _leavingSource = true;
+            HideReviewStrip();
+            UpdateRoiUi();
         }
 
         // 저장이 실패한 채(구역 · 검수) 영상을 내리며 다시 써도 실패했다 — 고친 것은 잃었다. 그 사유를 다음 소스의 첫 상태 문구에 붙인다 (한 번만 — 꺼내면 비운다).
@@ -416,6 +437,7 @@ namespace DetectView
             try
             {
                 FlushReview();   // 검수 저장이 실패한 채면 닫기 전에 한 번 더 쓴다 — OnClosing 이 묻고 왔으니 보통은 할 일이 없다 (묻지 않고 닫히는 길의 마지막 시도)
+                BeginLeavingSource();   // TearDownSourceAsync 와 같다 — 닫는 동안 고친 것은 저장 실패를 물을 곳이 없다
                 await StopPlaybackAsync();
                 DisposeCapture();
                 CloseOverlay();

@@ -29,10 +29,14 @@
 #      나) 잠금이 풀린 뒤 [다시 저장]은 원본을 .bad 로 남긴 뒤에 쓴다 다) 잠근 채 다시 열고 잠금을 푼 뒤 고르면 파일을 다시 읽어 지난 표시가 남는다
 #      라) 검수 끝이던 파일(돌발 아님 · 표시 없음)을 잠근 채 열고 잠금을 푼 뒤 [검수 끝]을 누르면 검수 끝 그대로 · 파일이 남는다 (2026-12-19 넷째 리뷰 29번 —
 #          예전엔 누르기 직전에 다시 읽은 '검수 끝'을 뒤집어 빈 기록이 되고 파일이 지워졌다. 메뉴는 읽지 못한 채의 '검수 전'이라 누른 뜻은 '검수 끝')
+#      마) 잠근 채 다시 열고 잠금을 푼 뒤 '검수 전'으로 보이는 후보 행에 0 → 파일에 있던 그 후보의 검수를 지우지 않는다(다시 읽어 이은 것을 상태바에 알림 — 2026-12-20 여섯째 리뷰 37번.
+#          예전엔 누르기 직전에 다시 읽어 이은 검수를 곧바로 지웠다: 메뉴의 [검수 지우기]는 꺼져 있던 행이다)
 #   11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도(truck,heavy) CSV 의 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않았다)
 #   12) 다시 보는 구간이 파일 끝에 닿아 끝남(Debug 만 — 결함 replay-to-end 가 구간 끝을 영상 길이로): 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 끝에 닿는다 →
 #      보통 다시 보기 끝처럼 판정 줄이 그 후보를 묻고, 상태바 '다시 보기 끝 — 영상 끝 00:30.x 에서 멈춤 (재생하면 처음부터)', 다시 재생하면 처음부터
 #      (2026-12-18 둘째 리뷰 20번, 사용자 선택 — 예전엔 다시 보기를 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다. 영상 끝 2초 안에 선언된 후보에서 난다)
+#   13) 목록에서 밀려난 사용자 표시 행(Debug 만 — 결함 event-rows-2 로 목록을 2행으로): 손으로 쓴 사용자 표시 셋(1 · 2 · 3초)을 재생이 지나 첫 행이 밀려난 뒤
+#      멈춰 1초로 옮기면 그 표시의 행이 다시 목록에 보인다 (2026-12-20 여섯째 리뷰 45번 — 예전엔 밀려난 행도 검수 행으로 남아 '이미 행이 있다'로 보고 다시 넣지 않았다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -574,6 +578,31 @@ try {
         ($warned -and $menuOk -and $ok -and $kept -and $null -ne $doc10 -and $doc10.incident -eq $false -and $null -eq $doc10.unmarked) `
         "잠긴 채 열림 $warned (그때 버튼 상태='$wasSt') · 메뉴 $menuOk · 버튼 상태='$($reviewBtn.Current.ItemStatus)' · 파일 남음 $kept · incident=$(if ($doc10) { $doc10.incident }) · unmarked='$(if ($doc10) { $doc10.unmarked })' · 상태='$(NameOf $status)'"
 
+    # 마) '검수 전'으로 보이는 후보 행에 0 (2026-12-20 여섯째 리뷰 37번) — 잠근 채 다시 열면 후보 행은 '검수 전'으로 보이지만 파일엔 그 후보의 검수가 있다.
+    #     0 은 지울 것이 없는 행의 키라 아무것도 지우지 않고, 누르기 직전에 다시 읽어 이은 검수를 알린다
+    $candE0 = @(Get-Marks (Read-Label) 'candidate' | Where-Object { $_.role })
+    $lock = [IO.File]::Open($labelFile, 'Open', 'ReadWrite', 'None')
+    try {
+        Open-VideoFile $root $Video
+        $warned = WaitFor { (NameOf $status) -like '*검수 파일을 읽지 못했습니다*그대로 두고*' } 10000
+    }
+    finally { $lock.Dispose() }
+    if (-not (ById $root 'EventList')) { Click (Need $root 'Btn_EventToggle') }
+    $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+    $listE = Need $root 'EventList'
+    $shownE = WaitFor { (Get-Chip (Find-Row $listE $candPat)) -eq '검수 전' } 15000
+    $playE = Need $root 'Btn_PlayPause'
+    if ((NameOf $playE) -eq '일시정지') { Click $playE; $null = WaitFor { (NameOf $playE) -eq '재생' } 3000 }
+    $null = $In::SetForegroundWindow($proc.MainWindowHandle); Start-Sleep -Milliseconds 300
+    $rowE = Find-Row $listE $candPat
+    if ($rowE) { $rowE.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $rowE.SetFocus(); Press-Key 0x30 }
+    Start-Sleep -Milliseconds 700
+    $candE1 = @(Get-Marks (Read-Label) 'candidate' | Where-Object { $_.role })
+    $chipE = Get-Chip (Find-Row $listE $candPat)
+    Check "마) '검수 전'으로 보이던 후보 행에 0 → 다시 읽어 이은 검수를 지우지 않음 (파일의 후보 검수 수 그대로 · 칩은 이은 검수 · 상태바에 알림)" `
+        ($warned -and $shownE -and $null -ne $rowE -and $candE0.Count -ge 1 -and $candE1.Count -eq $candE0.Count -and $chipE -ne '검수 전' -and (NameOf $status) -like '*다시 읽어 지난 검수를 이었습니다*') `
+        "잠긴 채 열림 $warned · 검수 전 칩 $shownE · 행 $($null -ne $rowE) · 후보 검수 $($candE0.Count) → $($candE1.Count) · 칩='$chipE' · 상태='$(NameOf $status)'"
+
     # 11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도 CSV 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않아
     #     'truck,heavy' 가 label 'truck' · zone 'heavy' 로 읽혔다). 새 하드 링크(구역 없음) 옆에 표시 하나뿐인 검수 파일을 써 두고 1초를 지나 저장한다
     $v11 = New-TestVideo $Video
@@ -636,6 +665,37 @@ try {
         $ok = WaitFor { $range.Current.Value -lt 3000 -and (NameOf $play) -eq '일시정지' } 5000
         Check '12) 그 뒤 재생하면 처음부터' ($ok -and (NameOf $status) -notlike '다시 보기 끝*') `
             ('위치 {0:N0} ms · 버튼 {1} · 상태={2}' -f $range.Current.Value, (NameOf $play), (NameOf $status))
+    }
+
+    # 13) 목록에서 밀려난 사용자 표시 행 (2026-12-20 여섯째 리뷰 45번) — 결함 event-rows-2 가 목록을 2행으로 줄인다. 새 하드 링크(구역 없음) 옆에 사용자 표시 셋(1 · 2 · 3초)을 써 두고
+    #     3.5초까지 재생하면 셋째 행이 들어오며 첫 행이 밀려난다 → 멈춰 1초로 옮기면 그 표시의 행이 다시 보인다
+    if ($ExeDir -notlike '*\bin\Debug\*') {
+        Note '13) 목록에서 밀려난 사용자 표시 행' "Debug 빌드가 아니라 건너뜀 — 결함 주입(TestFaults.cs)은 Release 에선 컴파일되지 않는다 ($ExeDir)"
+    }
+    else {
+        Stop-DetectView $proc; $proc = $null
+        $v13 = New-TestVideo $Video
+        ('{ "marks": [ ' +
+            '{ "t": 1.0, "box": [0.10, 0.10, 0.20, 0.20], "role": "subject", "src": "manual", "label": "car" }, ' +
+            '{ "t": 2.0, "box": [0.30, 0.10, 0.40, 0.20], "role": "subject", "src": "manual", "label": "car" }, ' +
+            '{ "t": 3.0, "box": [0.50, 0.10, 0.60, 0.20], "role": "subject", "src": "manual", "label": "car" } ] }') | Set-Content -Encoding utf8 "$v13.label.json"
+        $proc = Start-DetectView $ExeDir -Faults 'event-rows-2'
+        $root = $proc.Root
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $v13
+        $passed = WaitFor { $range.Current.Value -gt 3500 } 10000
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $list13 = Need $root 'EventList'
+        $marks13 = @(Get-LogItems $list13 | Where-Object { $_.Name -like '*✚*' })
+        $evicted = $marks13.Count -eq 2 -and @($marks13 | Where-Object { $_.Ms -eq 1000 }).Count -eq 0
+        $range.SetValue(1000)
+        $back = WaitFor { @(Get-LogItems $list13 | Where-Object { $_.Name -like '*✚*' -and $_.Ms -eq 1000 }).Count -eq 1 } 5000
+        Check '13) 목록에서 밀려난 사용자 표시 행 → 표시한 프레임(1초)으로 옮기면 다시 목록에 보임' ($passed -and $evicted -and $back) `
+            "3.5초 지남 $passed · 멈춘 때 ✚ 행 [$(($marks13 | ForEach-Object { $_.Name }) -join ' | ')] · 1초로 옮긴 뒤 [$((@(Get-LogItems $list13 | Where-Object { $_.Name -like '*✚*' }) | ForEach-Object { $_.Name }) -join ' | ')]"
     }
 }
 catch { Check '예외' $false (Format-Error $_) }

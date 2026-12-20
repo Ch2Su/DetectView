@@ -136,7 +136,7 @@ namespace DetectView
             {
                 i++;
                 if (n is not JsonObject o) throw new FormatException($"marks 의 {i}번째가 객체가 아님");
-                if (o["src"] is JsonValue sv && sv.TryGetValue(out string? src) && src is ReviewMark.SrcCandidate or ReviewMark.SrcManual)
+                if (o["src"] is JsonValue sv && sv.TryGetValue(out string? src) && src is ReviewMark.SrcCandidate or ReviewMark.SrcManual && AppRole(o))
                     app.Add(ParseMark(o, src, i));
                 else
                     hand.Add(o.DeepClone());
@@ -150,6 +150,17 @@ namespace DetectView
             store._marks.AddRange(app);
             return store;
         }
+
+        // 앱이 읽어 고칠 표시의 역할인가 — 앱이 쓰는 역할(normal · subject · responder · unsure)과 손으로 고친 both, 그리고 없음(subject 로 읽는다).
+        // 그 밖의 역할(손으로 고친 'pending' 등)을 단 앱 표시는 손으로 쓴 표시로 글자 그대로 둔다 — 예전엔 앱 표시로 읽어 행에 '돌발'로 보이고(RoleText 의 그 밖)
+        // 돌발 여부(incident) 계산에선 돌발이 아니어서, 고르면 그 값을 덮어썼다 (2026-12-20 여섯째 리뷰 46번 — 셀프 테스트 ⑯ 19)
+        private static readonly string[] AppRoles = ["normal", "subject", "responder", "unsure", "both"];
+        private static bool AppRole(JsonObject o) => o["role"] switch
+        {
+            null => true,
+            JsonValue v when v.TryGetValue(out string? r) => string.IsNullOrEmpty(r) || AppRoles.Contains(r),
+            _ => false,
+        };
 
         // 손으로 쓴 표시(JSON 그대로)가 돌발 역할인가 — role 이 없으면 track_tokens 처럼 subject
         private static bool IsIncidentRole(JsonNode h) => IncidentRoles.Contains(h["role"] is JsonValue v && v.TryGetValue(out string? r) ? r : "subject");
@@ -235,8 +246,20 @@ namespace DetectView
         public static Dictionary<ReviewMark, ReviewMark?> Rematch(IEnumerable<(ZoneEvent Event, ReviewMark Fresh, IReadOnlyList<NormBox>? Others)> rows, IReadOnlyList<ReviewMark> marks)
         {
             var swap = new Dictionary<ReviewMark, ReviewMark?>();
-            foreach (var (ev, fresh, others) in rows)
-                if (!swap.ContainsKey(fresh)) swap[fresh] = PickFor(ev, marks, busy: m => swap.ContainsValue(m), others);
+            // 같은 새 검수를 나눠 쓰는 행(시크 뒤 다시 선언된 같은 차)은 함께 본다 — 행마다 고른 것 가운데 그 행의 박스와 가장 많이 겹치는 것.
+            // 예전엔 첫 행의 선언만 보고 골라, 뒤 선언 때 고른 검수(멈춘 구간이 뒤 선언과만 겹친다)가 이어지지 않았다 (2026-12-20 여섯째 리뷰 38번 — 셀프 테스트 ⑯ 18)
+            foreach (var group in rows.GroupBy(r => r.Fresh, ReferenceEqualityComparer.Instance))
+            {
+                ReviewMark? best = null;
+                double bestIou = 0;
+                foreach (var (ev, _, others) in group)
+                {
+                    if (PickFor(ev, marks, busy: m => swap.ContainsValue(m), others) is not { } m || ev.Box is not { } box) continue;
+                    double iou = m.Box!.Value.IoU(box);
+                    if (iou > bestIou) { best = m; bestIou = iou; }
+                }
+                swap[(ReviewMark)group.Key!] = best;
+            }
             return swap;
         }
 

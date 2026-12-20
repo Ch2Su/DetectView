@@ -51,6 +51,9 @@ namespace DetectView
 
         private async Task StopPlaybackAsync()
         {
+#if DEBUG
+            await TestFaults.StopLateAsync();   // 시험용: 소스를 내리는 틈을 늘린다 (DETECTVIEW_TEST_FAULTS=stop-late)
+#endif
             _cts?.Cancel();
             _playSignal.Set(); // Wait()에서 깨어나 종료 가능하게
 
@@ -336,6 +339,10 @@ namespace DetectView
                             // 프레임과 그 영상 시각(PTS — VFR 도 실제 타임스탬프). 시크 직후면 목표까지 따라간 프레임이다
                             TestFaults.StepRead(step);   // 시험용: 한 장 보기의 읽기를 늦춘다 — VFR 을 멀리 따라가는 동안처럼 (DETECTVIEW_TEST_FAULTS=step-read-late)
                             var read = file.Read(frame, readInterrupted);
+#if DEBUG
+                            // 시험용: 다시 보기의 시크에서 메타데이터를 믿은 파일이 VFR 로 드러난 것처럼 — 선 곳으로 다시 시크한다 (DETECTVIEW_TEST_FAULTS=replay-vfr-reseek)
+                            if (replayArm != null && seeked && !read.Ended && TestFaults.ReplayFakeVfr()) read = read with { VfrFound = true, ReseekMs = read.PosMs };
+#endif
                             ended = read.Ended;
                             posMs = read.PosMs;
                             superseded = read.Superseded;
@@ -353,9 +360,12 @@ namespace DetectView
                                     // 그새 사용자가 다른 곳으로 옮겼으면 그 시크가 이긴다 — 비어 있을 때만 건다(예전엔 덮어써 사용자가 옮긴 자리가 사라졌다 — 2026-12-19 셋째 리뷰).
                                     // 그땐 옛 목표로 가던 이 프레임을 버리고(superseded) 실려 온 다시 보기도 그만둔다
                                     TestFaults.VfrReseekLate(() => !_playSignal.IsSet);   // 시험용: 이 틈에 일시정지 · [정밀 분석]이 오게 (DETECTVIEW_TEST_FAULTS=vfr-reseek-late)
+                                    TestFaults.ReplayVfrReseekLate(() => Volatile.Read(ref _replayPending) != null && SeekPending);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (replay-vfr-reseek)
                                     // 실려 온 다시 보기는 구간을 시크보다 먼저 놓는다 — StartReplay 와 같은 순서. 거꾸로면 그 사이 UI 가 '시크가 기다리는데 구간이 없다'로 읽어
                                     // (끝 알림 · 다시 보기 끝 알림의 SeekPending 확인) 다시 보기를 그만둔 것으로 알릴 수 있었다 (2026-12-19 다섯째 리뷰 LM6)
-                                    if (replayArm != null) Volatile.Write(ref _replayPending, replayArm);
+                                    // 그새 새 [다시 보기]가 구간을 놓았으면 덮지 않는다 — 덮으면 아래(사용자 시크가 이긴 쪽)에서 그 구간이 거둬지고 그만둔 알림이 새 다시 보기를 걷어,
+                                    // 다시 보기 없이 이어 재생했다 (2026-12-20 여섯째 리뷰 41번 — LM6 이 들인 회귀, Test-FileDetectFault 9f 결함 replay-vfr-reseek)
+                                    if (replayArm != null) Interlocked.CompareExchange(ref _replayPending, replayArm, null);
                                     if (double.IsNaN(Interlocked.CompareExchange(ref _pendingSeekMs, read.ReseekMs, double.NaN)))
                                     {
                                         // 멈춰 있으면 한 장 보기도 다시 건다 — 멈춘 채 옮긴 시크(step)만이 아니다: 재생 중 옮긴 시크를 꺼낸 뒤 이 프레임을 읽는 사이 일시정지 · [정밀 분석]이 오면
@@ -463,6 +473,7 @@ namespace DetectView
                     try
                     {
                         if (!isCamera) TestFaults.FileDetect(posMs, step);   // 시험용 검출 예외 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-detect-once · file-detect-fail · file-detect-step 일 때만)
+                        if (!isCamera) TestFaults.FileDetectSeek(posMs, seeked, step, () => !_playSignal.IsSet);   // 시험용: 재생 중 옮긴 프레임의 검출이 일시정지 뒤 실패 (file-detect-seek)
                         resultImage = ProcessFrame(frame, out dets);
                     }
                     catch (Exception ex)
@@ -472,7 +483,10 @@ namespace DetectView
                         // 한두 프레임은 건너뛰고 다음 프레임을 보인다. 이어서 실패하면(장치 제거·드라이버 오류 등) 멈추고 상태바에 위치·사유를 띄운다 —
                         // 예전엔 디버그 출력만 남기고 표시·기다림 없이 다음 프레임으로 넘어가, 마지막으로 그린 화면이 남은 채 파일 끝까지 내달려
                         // '재생 완료'로 끝났다(2026-11-28 ChatGPT 리뷰 6번). 파일은 실패가 시작된 곳으로 되돌려 둔다 — 다시 재생하면 그 구간부터 분석한다
-                        if (!step)
+                        // 옮긴 프레임(seeked)도 건너뛰지 않는다 — 재생 중 옮긴 프레임을 검출하는 사이 일시정지하면 다음 프레임이 안 와서, 건너뛰면 화면 · [정밀 분석]의 대상이
+                        // 옮기기 전 프레임에 남고 시각 표시만 새 위치였다(검출이 되면 옮긴 프레임은 들고 있기 문도 지나 늘 보인다 — 실패해도 같게. 2026-12-20 여섯째 리뷰 40번,
+                        // Test-FileDetectFault 4b). 재생 중이면 그 한 장을 박스 없이 보이고 이어 간다 — 건너뛴 장으로도 연속 실패로도 세지 않는다(시크에서 새로 센다)
+                        if (!step && !seeked)
                         {
                             if (inferFails++ == 0) inferFailFromMs = posMs;
                             if (!isCamera)

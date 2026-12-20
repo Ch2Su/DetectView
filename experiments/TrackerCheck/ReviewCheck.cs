@@ -6,7 +6,8 @@ using DetectView;
 // 검수는 화면(MainWindow.Review.cs)에서만 닿아 예전엔 UI 테스트(Test-Incident)로만 봤다 — 파일 꼴과 '같은 후보 알아보기'는 화면 없이 볼 수 있어 여기서 본다:
 //   돌발 여부(incident)가 다시 열어도 그대로인가 · 나란히 선 두 차가 검수 하나를 나눠 쓰지 않는가 · 읽지 못한 파일을 덮어쓰지 않는가 ·
 //   저장된 사용자 표시를 어느 프레임에서 되살리는가 · 그려 둔 박스(Det.Held)가 '같게 보인다'에서 갈리는가 ·
-//   다른 화면(뷰)의 같은 자리를 같은 후보로 보지 않는가 · 읽지 못했던 파일을 다시 읽어 이을 때도 그 프레임의 다른 차를 보는가 (2026-12-19 넷째 리뷰 27 · 28번).
+//   다른 화면(뷰)의 같은 자리를 같은 후보로 보지 않는가 · 읽지 못했던 파일을 다시 읽어 이을 때도 그 프레임의 다른 차를 보는가 (2026-12-19 넷째 리뷰 27 · 28번) ·
+//   같은 새 검수를 나눠 쓰던 행 가운데 뒤 선언하고만 맞는 검수도 잇는가 · 앱이 모르는 역할의 앱 표시를 손으로 쓴 표시로 두는가 (2026-12-20 여섯째 리뷰 38 · 46번).
 // 보지 않는 것: 화면 쪽 배선(선언돼 있는 후보의 번호 → 검수 사전 · 이 프레임의 다른 차 박스를 넘기는 것 · 고르기 직전 다시 읽기) — Test-Incident 가 본다
 static class ReviewCheck
 {
@@ -40,6 +41,8 @@ static class ReviewCheck
             HeldBox(check);
             ViewOfCandidate(check, dir);
             RematchAfterReread(check);
+            RematchSharedFresh(check);
+            UnknownRole(check, dir);
         }
         finally { try { Directory.Delete(dir, recursive: true); } catch { } }
     }
@@ -334,5 +337,44 @@ static class ReviewCheck
         check(a == null && ReferenceEquals(b, markB) && ReferenceEquals(b2, markB),
             $"17) 다시 읽은 B 의 검수는 먼저 선언된 옆 차 A 가 가져가지 않는다 — A→{Of(a)} · B→{Of(b)} · B 를 나눠 쓰던 두 행→{Of(b2)}");
         string Of(ReviewMark? m) => m == null ? "없음" : ReferenceEquals(m, markB) ? "B 의 검수" : "?";
+    }
+
+    // 18) 같은 새 검수를 나눠 쓰던 두 행(시크 뒤 다시 선언된 같은 차) 가운데 뒤 선언하고만 맞는 파일의 검수도 잇는다 (2026-12-20 여섯째 리뷰 38번 —
+    //     예전엔 첫 행의 선언만 보고 골라, 뒤 선언 때 고른 검수(멈춘 구간이 뒤 선언과만 겹친다)가 이어지지 않아 '검수 전'으로 남았다)
+    private static void RematchSharedFresh(Action<bool, string> check)
+    {
+        NormBox box1 = B(0.36, 0.40), box2 = B(0.361, 0.401);
+        var ev1 = Declared(box1, 5400, 7);      // 멈추기 시작 0.4초 · 선언 5.4초
+        var ev2 = Declared(box2, 20400, 15);    // 시크 뒤 같은 차 — 멈추기 시작 15.4초 · 선언 20.4초
+        var fresh = Cand(box1, 5400, null, track: 7);
+        var mark = Cand(box2, 20400, "subject", track: 15);   // 뒤 선언 때 고른 검수 (from 15.4초 — 앞 선언과는 구간이 안 겹친다)
+        var swap = ReviewStore.Rematch([(ev1, fresh, Array.Empty<NormBox>()), (ev2, fresh, Array.Empty<NormBox>())], [mark]);
+        var got = swap.GetValueOrDefault(fresh);
+        bool firstAlone = ReviewStore.SameCandidate(mark, ev1);
+        check(!firstAlone && ReferenceEquals(got, mark),
+            $"18) 같은 새 검수를 나눠 쓰던 두 행 — 뒤 선언하고만 맞는 파일의 검수도 잇는다 (앞 선언과 같은 후보 {firstAlone}) → {(got == null ? "없음" : ReferenceEquals(got, mark) ? "그 검수" : "?")}");
+    }
+
+    // 19) 앱 표시(src candidate · manual)에 앱이 모르는 역할(손으로 고친 'pending')이 붙어 있으면 손으로 쓴 표시로 글자 그대로 둔다 (2026-12-20 여섯째 리뷰 46번 —
+    //     예전엔 앱 표시로 읽어 행에 '돌발'로 보이고(모르는 역할의 글자) 돌발 여부 계산에선 돌발이 아니었다). 앱이 쓰는 역할과 role 이 없는 표시(subject)는 그대로 읽는다
+    private static void UnknownRole(Action<bool, string> check, string dir)
+    {
+        string p = Path.Combine(dir, "unknown-role.label.json");
+        File.WriteAllText(p, """
+            { "marks": [
+              { "t": 5.4, "from": 0.4, "box": [0.36, 0.40, 0.56, 0.60], "role": "pending", "src": "candidate", "track": 7, "label": "truck" },
+              { "t": 6.0, "box": [0.10, 0.10, 0.20, 0.20], "src": "manual", "label": "car" },
+              { "t": 7.0, "box": [0.30, 0.10, 0.40, 0.20], "role": "both", "src": "manual", "label": "car" } ] }
+            """);
+        var s = ReviewStore.Load(p);
+        int read = s.Marks.Count;
+        bool roles = s.Marks.Count == 2 && s.Marks[0].Role == "subject" && s.Marks[1].Role == "both";
+        if (s.Marks.Count > 0) s.Marks[0].Role = "normal";
+        s.Save();
+        var saved = Doc(p)["marks"] as JsonArray;
+        var pending = saved?.OfType<JsonObject>().FirstOrDefault(o => o["role"]?.GetValue<string>() == "pending");
+        bool verbatim = pending != null && pending["src"]?.GetValue<string>() == "candidate" && pending["track"]?.GetValue<int>() == 7 && pending["from"]?.GetValue<double>() == 0.4;
+        check(read == 2 && roles && saved?.Count == 3 && verbatim,
+            $"19) 모르는 역할(pending)의 앱 표시는 손으로 쓴 표시로 둔다 — 앱 표시로 읽은 수 {read} (role 없음 → subject · both 그대로 {roles}) · 저장한 표시 {saved?.Count} · pending 글자 그대로 {verbatim}");
     }
 }
