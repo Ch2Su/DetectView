@@ -446,7 +446,7 @@ pwsh tests/ui/Run-All.ps1
   꼭 있어야 하는 요소는 `Need`(없으면 이름을 담아 그 자리에서 던진다 — `ById` 는 조용히 `$null`), 예외 줄은 `Format-Error`
 - 흔들리는 검사 둘: 표본 수 검사(`표본을 충분히 모음`·구간별 `표본 N개` 문턱 — `Test-Incident`·`Test-ViewIdentity`·`Test-SceneChange`·`Test-ShoulderStop`·`Test-CameraPose`)는 그날 PC 의 UIA 응답 속도에 따라 모자랄 수 있다 —
   표본의 값은 맞고 표본만 모자라면 고치기 전 커밋을 임시 worktree 에서 빌드해 같은 테스트로 대조한다. `Test-Roi`·`Test-ViewIdentity` 는 실제 마우스를 써서 실행 중 포인터·포커스가 바뀌면 한 단계가 안 먹을 수 있다(다시 돌리면 통과)
-- 마지막 전체 통과: 2026-12-21 데스크탑, 10클래스 1280×736 · 일곱째 리뷰의 권장 5건과 방어 묶음을 고친 판 — Debug `Run-All` 605 모두 통과(다시 돌린 것 없음) ·
+- 마지막 전체 통과: 2026-12-21 데스크탑, 10클래스 1280×736 · 일곱째 리뷰와 Gemini 12-20 밤 교차 검증의 남은 둘을 고친 판 — Debug `Run-All` 612 모두 통과(다시 돌린 것 없음) ·
   `TrackerCheck selftest` 모두 통과(218 — 12-21) · `TrackerCheck gpu` 모두 통과(12-19). 배포본 `b7a4595`(12-19 — 다섯째 리뷰 판, 여섯째 · 일곱째 판은 아직 배포 안 함) — `Run-All -ExeDir publish` 379 모두 통과
 - 테스트 영상 내용(유고 감지 기준 사례)은 docs/testing.md 끝 '테스트 영상 내용' — `test4.mp4` 는 방향이 바뀌는 CCTV(0~10.5초 차로에 정차한 덤프트럭 = 양성, 21.2초~ 신호대기 행렬 = 음성),
   `test5.mp4` 는 터널 출구 갓길에 정차한 화물차(양성, 1280×854 60fps — 29.63~29.98초에 스트림이 검게 끊긴다),

@@ -1,6 +1,6 @@
 ﻿# 화면 HUD UI 테스트
 #   - HUD 시작 → 캡처 방식 확인 → 추론 표시 → 화면 받음 → 일시정지/재개 → 카메라 [새로고침] → 정지
-#   - 진단 값: Txt_DetectionCount 의 HelpText "오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F"
+#   - 진단 값: Txt_DetectionCount 의 HelpText "오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F · 최장 박스 지연 L ms"
 #     (그리지 않는 UIA 속성이라 DXGI 에 새 화면을 만들지 않는다. F 는 매 프레임 바뀐다)
 #   - 재개 재검출 (이슈 #11): 일시정지·재개는 FPS·검출 수 글자를 안 바꿔서 그것만으로는 재검출이 깨져도 통과했다 →
 #     일시정지 → 박스 0, 재개 → M 증가·박스 복귀를 본다.
@@ -37,6 +37,8 @@
 #                          매핑 실패 시각이 남아, 다시 매핑해 볼 화면도 새 화면도 없이 캡처 오류에 머물렀다)
 #       dxgi-map-fail-window + dxgi-probe-pause + 깜빡이는 창 → 첫 매핑 2초 뒤부터 14초까지 모든 매핑이 실패해 GDI 로 간 뒤, DXGI 로 돌아가는 확인이 화면을 받은 순간
 #                          일시정지 → 멈춘 동안은 GDI 그대로, 다시 재생하면 DXGI 로 (2026-12-21 일곱째 리뷰 54번 — 예전엔 멈춘 뒤에도 DXGI 로 바꾸고 그 화면을 검출했다)
+#       dxgi-map-retry-late + 깜빡이는 창 → 첫 매핑 2초 뒤부터 4.2초까지 매핑이 실패하고 그 뒤 화면이 멈춘 것처럼 → 복사해 둔 화면을 다시 매핑해 되살린 박스의 지연을
+#                          다시 매핑한 때부터 잰다(진단 값 최장 박스 지연 1초 아래 · 2026-12-21 Gemini 12-20 밤 7번 — 예전엔 복사한 때부터 재 2초 넘게 찍혔다)
 #     깜빡이는 창: Start-ScreenBlinker(Common.ps1) — 따로 띄운 작은 창이 주 모니터 왼쪽 위에서 0.3초마다 색을 바꿔 새 화면을 만든다.
 #     일시정지·재개로 만들지 않는다 — 재개의 강제 갱신 길이 섞여 화면이 드물게 바뀌는 경우를 못 본다
 #       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
@@ -106,8 +108,9 @@ function Get-GpuPreference([string]$ExePath) {
 # HUD 진단 값 (Txt_DetectionCount 의 HelpText). HUD 가 아니거나 형식이 다르면 $null
 function Get-HudDiag($El) {
     $h = $El.Current.HelpText
-    if ($h -match '오버레이 박스 (\d+) · 재개 재검출 (\d+) · 캡처 재연결 (\d+) · 받은 화면 (\d+)') {
-        [pscustomobject]@{ Boxes = [int]$Matches[1]; Resume = [int]$Matches[2]; Recreate = [int]$Matches[3]; Frames = [int]$Matches[4]; Text = $h }
+    if ($h -match '오버레이 박스 (\d+) · 재개 재검출 (\d+) · 캡처 재연결 (\d+) · 받은 화면 (\d+)(?: · 최장 박스 지연 (\d+) ms)?') {
+        [pscustomobject]@{ Boxes = [int]$Matches[1]; Resume = [int]$Matches[2]; Recreate = [int]$Matches[3]; Frames = [int]$Matches[4]
+                           MaxLagMs = if ($Matches[5]) { [int]$Matches[5] } else { $null }; Text = $h }
     }
     else { $null }
 }
@@ -494,6 +497,10 @@ else {
             Check '결함: 다시 만든 캡처도 매핑만 실패 → DXGI 를 또 만들지 않고 사유가 붙은 GDI 로 (재연결 2 이상)' `
                 ($gdi -and $got.Status -like '*캡처 GDI (DXGI 매핑 실패*' -and -not [string]::IsNullOrEmpty($got.Help) -and $null -ne $got.Diag -and $got.Diag.Recreate -ge 2) `
                 "$([int]($mapWatch.ElapsedMilliseconds / 1000))초 · 상태='$(if ($gdi) { $got.Status } else { NameOf $fstatus })' 툴팁 있음=$(-not [string]::IsNullOrEmpty($got.Help)) 진단='$(if ($gdi) { $got.Diag.Text } else { $fcount.Current.HelpText })' 캡처 방식=[$($seen -join ' → ')]"
+            # 툴팁의 안내도 지금 동작이어야 한다 — 다시 열어 본 DXGI 는 매핑이 되는지 본 뒤에만 바꾼다
+            # (2026-12-21 Gemini 12-20 밤 — 예전 글은 44번 전 동작인 '다시 열어 본 DXGI 도 매핑이 안 되면 캡처 오류를 띄운 뒤 GDI 로 돌아옵니다' 였다)
+            Check '결함: 매핑 실패 GDI 의 툴팁 안내가 지금 동작 (매핑이 되는지 본 뒤에만 DXGI 로 바꿈)' `
+                ($gdi -and $got.Help -like '*매핑이 되는지*' -and $got.Help -notlike '*띄운 뒤 GDI 로 돌아옵니다*') "툴팁='$(if ($gdi) { $got.Help -replace "`n", ' / ' })'"
             # GDI 는 매번 새로 캡처해 화면을 준다 — 받은 화면(F)이 늘고 FPS 칸이 'N FPS' 로 돌아오는지
             $f0 = Get-HudDiag $fcount
             $ok = WaitFor { (NameOf $fstatus) -like '*캡처 GDI (*' -and ($d = Get-HudDiag $fcount) -and $f0 -and $d.Frames -gt $f0.Frames -and (NameOf $ffps) -match '^[\d.]+ FPS$' } 2500
@@ -668,6 +675,43 @@ else {
         }
     }
     catch { Check '결함: DXGI 로 돌아가는 확인 중 일시정지 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
+
+    # (2i) 매핑이 2초 남짓 실패한 뒤 멈춘 화면을 다시 매핑해 되살림 (결함 dxgi-map-retry-late — 첫 매핑 2초 뒤부터 4.2초까지 매핑이 실패하고, 실패가 시작된 뒤로는
+    #      화면이 멈춘 것처럼) → 되살린 화면의 박스 지연은 다시 매핑한 때부터 잰다: 진단 값 '최장 박스 지연'이 1초 아래 (2026-12-21 Gemini 12-20 밤 7번 —
+    #      예전엔 복사한 때(실패 전)를 화면을 얻은 때로 둬 2초 넘게 찍히고 FPS 한 표본이 0.5 FPS 안팎이었다). 캡처 오류를 거쳤는지로 다시 매핑한 길을 지났는지 본다
+    $fp = $null
+    $blink = $null
+    try {
+        $blink = Start-ScreenBlinker
+        $fp = Start-WithFault 'dxgi-map-retry-late'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 매핑이 잠깐 실패한 뒤 다시 매핑한 화면 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 매핑이 잠깐 실패한 뒤 다시 매핑한 화면' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            $seen = [System.Collections.Generic.List[string]]::new()
+            $err = $false
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ($watch.ElapsedMilliseconds -lt 8000) {
+                $t = NameOf $ffps
+                if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $t) { $seen.Add($t) }
+                if ($t -eq '캡처 오류 (재시도 중)') { $err = $true }
+                Start-Sleep -Milliseconds 100
+            }
+            $d = Get-HudDiag $fcount
+            Check '결함: 매핑이 2초 남짓 실패한 뒤 멈춘 화면을 다시 매핑해 되살림 → 박스 지연은 다시 매핑한 때부터 (최장 박스 지연 1초 아래 · 다시 만들지 않음 · DXGI 그대로)' `
+                ($err -and $null -ne $d -and $null -ne $d.MaxLagMs -and $d.MaxLagMs -lt 1000 -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
+                "캡처 오류 거침 $err · FPS 칸=[$(($seen | Select-Object -Unique) -join ' / ')] · 진단='$(if ($d) { $d.Text })' · 상태='$(NameOf $fstatus)'"
+        }
+    }
+    catch { Check '결함: 매핑이 잠깐 실패한 뒤 다시 매핑한 화면 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
 
     # (3) 검출 예외가 이어짐 → FPS 칸에 사유 → 풀리면 FPS/대기로 (이슈 #1 — 예전엔 Debug 출력뿐이라 박스·FPS 가 마지막 값에 멈췄다)

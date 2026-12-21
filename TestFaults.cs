@@ -88,6 +88,8 @@ namespace DetectView
     ///                     복사해 둔 화면을 다시 매핑해 '캡처 오류'에 머물지 않는지(Test-ScreenHud 2f — 2026-12-20 여섯째 리뷰 43번)
     ///   dxgi-map-once-resize dxgi-map-once-static 과 같이 매핑이 한 번 실패하고 화면이 멈춘 것처럼 되며, 실패 뒤 첫 캡처에서 복제를 버려 다시 복제가 해상도가 바뀐 것처럼
     ///                     복사해 둔 화면(스테이징)을 새로 만든다 — 매핑 실패가 남지 않아 '캡처 오류'에 머물지 않는지(Test-ScreenHud 2g — 2026-12-21 일곱째 리뷰 55번)
+    ///   dxgi-map-retry-late 프로세스의 첫 매핑 2초 뒤부터 4.2초까지 매핑이 실패하고(다시 만드는 유예 3초 안), 실패가 시작된 뒤로는 화면이 멈춘 것처럼 된다 —
+    ///                     복사해 둔 화면을 2초 남짓 뒤에 다시 매핑해 되살렸을 때 박스 지연을 다시 매핑한 때부터 재는지(Test-ScreenHud 2i — 2026-12-21 Gemini 12-20 밤 7번)
     ///   dxgi-map-fail-window 프로세스의 첫 매핑 2초 뒤부터 14초까지 모든 DXGI 캡처의 매핑이 실패한다(GDI 로 넘어간 뒤 DXGI 로 돌아갈 수 있게) — dxgi-probe-pause 와 함께
     ///   dxgi-probe-pause  GDI 에서 DXGI 로 돌아가기 전 확인이 화면을 받은 순간 일시정지한다(프로세스당 한 번) — 멈춘 동안 DXGI 로 바꾸지 않고 재개하면 바꾸는지
     ///                     (Test-ScreenHud 2h — 2026-12-21 일곱째 리뷰 54번. 평소엔 확인하는 0.5초 안의 틈)
@@ -479,6 +481,13 @@ namespace DetectView
         /// dxgi-map-fail-all: 프로세스의 첫 매핑 2초 뒤부터 모든 캡처에서 늘 참 — 다시 만든 캡처도 매핑만 실패한다(생성은 되고 새 화면도 받는다)</summary>
         public static bool DxgiMapFail(object capture)
         {
+            if (Has("dxgi-map-retry-late"))
+            {
+                if (s_mapFailFirst == 0) s_mapFailFirst = Stopwatch.GetTimestamp();
+                if (Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds is not (>= 2000 and < 4200)) return false;
+                s_mapOnceDone = true;   // 실패가 시작됐다 — 그 뒤로는 멈춘 화면처럼 (DxgiStaticScreen)
+                return true;
+            }
             if (Has("dxgi-map-fail-window"))
             {
                 if (s_mapFailFirst == 0) s_mapFailFirst = Stopwatch.GetTimestamp();
@@ -498,7 +507,7 @@ namespace DetectView
             return (all || ReferenceEquals(capture, s_mapFailTarget)) && Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds >= 2000;
         }
 
-        /// <summary>[HUD 루프] dxgi-map-once-static: 그 한 번의 매핑 실패 뒤로 늘 참 — 부르는 쪽이 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼 — 새 화면 없이 돌아간다)</summary>
+        /// <summary>[HUD 루프] dxgi-map-once-static · dxgi-map-retry-late: 매핑 실패가 시작된 뒤로 늘 참 — 부르는 쪽이 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼 — 새 화면 없이 돌아간다)</summary>
         public static bool DxgiStaticScreen() => s_mapOnceDone;
 
         /// <summary>[HUD 루프] dxgi-map-once-resize: 그 한 번의 매핑 실패 뒤 처음 한 번 참 — 부르는 쪽이 복제를 버리고(접근 상실처럼) 다시 복제가 해상도가 바뀐 것처럼

@@ -66,7 +66,7 @@ pwsh tests/ui/Test-Roi.ps1 -ExeDir publish   # 한 파일만
   목록은 보이는 행만 올라온다(가상화) — 행 수는 헤더 `이벤트 N건` 이나 [CSV 저장]으로 견준다. 오버레이 창은 UIA 로 믿을 만하게 안 보여 Win32 로 센다
 - **배속**: `Measure-PlaybackRate` — 슬라이더(영상 시각)가 벽시계 2초 동안 나아간 양. 슬라이더는 길이를 안 뒤에만 움직인다
 - **결함 주입**(Debug 빌드만 — `TestFaults.cs`, 환경 변수 `DETECTVIEW_TEST_FAULTS`): `hud-create-fail` · `hud-capture-lost` · `hud-detect-fail` · `file-detect-once` · `file-detect-fail` · `file-detect-step` ·
-  `file-detect-stuck` · `file-show-late` · `file-seek-late` · `file-loop-throw` · `sahi-wait-swap` · `monitors-gone` · `replay-to-end` · `close-log` · `event-rows-2` · `trt-prep-fail` · `replay-seek-slow` · `box-tiny-hidpi` · `sahi-analysis-stop` · `vfr-scan-late` · `dxgi-redup-fail` · `dxgi-map-fail` · `dxgi-map-fail-all` · `dxgi-map-sparse` · `replay-end-late` · `file-end-late` · `scan-late` · `replay-cancel-late` · `vfr-reseek-late` · `step-read-late` · `file-detect-seek` · `replay-vfr-reseek` · `stop-late` · `dxgi-map-once-static` · `replay-seek-late` · `analysis-stop-late` · `vlm-off-late` · `dxgi-map-once-resize` · `dxgi-map-fail-window` · `dxgi-probe-pause` · 가짜 VLM `vlm-fake` · `vlm-down` · `vlm-absent`. Release 에선 훅이 컴파일되지 않아 그 단계는 [INFO] 로 건너뛴다.
+  `file-detect-stuck` · `file-show-late` · `file-seek-late` · `file-loop-throw` · `sahi-wait-swap` · `monitors-gone` · `replay-to-end` · `close-log` · `event-rows-2` · `trt-prep-fail` · `replay-seek-slow` · `box-tiny-hidpi` · `sahi-analysis-stop` · `vfr-scan-late` · `dxgi-redup-fail` · `dxgi-map-fail` · `dxgi-map-fail-all` · `dxgi-map-sparse` · `replay-end-late` · `file-end-late` · `scan-late` · `replay-cancel-late` · `vfr-reseek-late` · `step-read-late` · `file-detect-seek` · `replay-vfr-reseek` · `stop-late` · `dxgi-map-once-static` · `replay-seek-late` · `analysis-stop-late` · `vlm-off-late` · `dxgi-map-once-resize` · `dxgi-map-fail-window` · `dxgi-probe-pause` · `dxgi-map-retry-late` · 가짜 VLM `vlm-fake` · `vlm-down` · `vlm-absent`. Release 에선 훅이 컴파일되지 않아 그 단계는 [INFO] 로 건너뛴다.
   앱 코드가 `#if DEBUG` 없이 부르는 훅은 `[Conditional("DEBUG")]` 를 붙여 **`TestFaults.cs` 의 `#if DEBUG` 구역 밖에** 둔다(몸통만 `#if DEBUG`) — 구역 안에 두면 Debug 는 되고 Release 빌드가 '정의 없음'으로 깨진다
   (2026-12-19 넷째 리뷰의 훅 둘이 그랬다 — 결함 훅을 더하면 `dotnet build -c Release` 도 돌린다)
   결함은 **`Start-DetectView -Faults`** 로만 건다 — 환경 변수를 띄우는 순간만 그 값으로(빈 값이면 지운 채) 두고 곧바로 처음 값으로 되돌린다. 테스트에서 환경 변수를 직접 바꾸지 말 것
@@ -286,7 +286,7 @@ VLM 설명(docs/vlm-annotation.md). 진짜 Ollama 없이 **Debug 빌드의 가�
 
 ### Test-FileDetectFault (test1 · test4 — Debug 만)
 
-파일 재생 중 검출(추론)이 실패할 때와 재생 중 창 닫기 · 재생 중 [정밀 분석]. Release(배포본)엔 결함 주입이 없어 통째로 [INFO] 로 건너뛴다. 앱을 열일곱 번 띄운다.
+파일 재생 중 검출(추론)이 실패할 때와 재생 중 창 닫기 · 재생 중 [정밀 분석]. Release(배포본)엔 결함 주입이 없어 통째로 [INFO] 로 건너뛴다. 앱을 열여덟 번 띄운다.
 
 - 첫 실행 — `file-detect-once`(영상 3초 넘어 한 프레임 실패): 그 프레임만 건너뛰고 이어 재생(멈추지 않고 상태바 그대로)
 - 같은 실행 — `file-detect-fail`(5초 넘어 12번 이어서 실패): 10번째에 멈추고(버튼 '재생') 상태바 `분석 중단 — 00:05.0 부터 검출이 계속 실패했습니다: …`(사유 전문은 툴팁) · 슬라이더는 실패가 시작된 5.0초로 ·
@@ -301,6 +301,9 @@ VLM 설명(docs/vlm-annotation.md). 진짜 Ollama 없이 **Debug 빌드의 가�
 - 셋째 실행 — `file-detect-step` + test4 + 차로 구역(다른 화면으로 옮긴 한 장): 유고 후보가 뜬 뒤(6초~) 멈추고(`V1 · 1개` · `⚠ 유고 후보 1`) 15초(카메라가 돈 뒤 화면)로 옮긴 한 장의 검출이 실패 →
   구역 칸이 그 화면의 뷰(`V2 · 0개` — 또는 뷰를 모르면 [추가] 꺼짐) · 목록에 Z1 없음 · 헤더 유고 표시 사라짐 · 로그에 `관찰 끊김 (시크)` 한 행 ·
   다음에 16초로 옮긴 한 장이 검출되면 실패 알림이 걷혀 상태바 `파일: test4.mp4`·툴팁 없음(`ClearFrameFailNote`). test4 가 없으면 이 단계만 건너뛴다
+- 셋째의 둘째(5b) — 같은 `file-detect-step` + test4 + 차로 구역, 앱을 새로 띄운다(결함은 프로세스당 한 번): 후보가 뜬 뒤 멈추고 9초(카메라가 돌기 전 같은 화면)로 옮긴 한 장의 실패 알림이 떠 있는 채
+  그 후보의 [다시 보기] → `다시 보기 끝` 뒤 재생을 누르고 1.5초 → 상태바 `파일: test4.mp4` · 툴팁 없음. 고치기 전 빌드에선 옛 알림 `00:09.0 프레임을 검출하지 못해 …` 이 툴팁과 함께
+  돌아왔다(다시 보기 알림이 실패 알림을 앞 문구로 받아 두었다 — 2026-12-21 Gemini 12-20 밤 6번)
 - 넷째 실행 — `file-detect-stuck`(5초 넘으면 늘 실패, 한 장 보기도): 5초 전에 멈추고 5.3 · 5.6 … 8.0초로 한 장씩 10번 옮김 → 장마다 그 위치의 실패 알림, `분석 중단`으로 바뀌지 않고 슬라이더 8.0초 ·
   다시 재생하면 10번 이어서 실패해 `분석 중단 — 00:08.0 부터 …` · [화면 HUD]로 바꿔 일시정지·재개해도 상태바는 HUD 문구(옛 파일 문구가 되살아나지 않음).
   알림 시각은 PTS 를 0.1초에서 버린 것이라 옮긴 값보다 0.1초 작게 찍힐 수 있어(7.4초 → `00:07.3`) 장마다 글자가 바뀌었는지만 본다.
@@ -361,7 +364,7 @@ HUD 시작 → 캡처 방식 → 화면 받음 → 일시정지/재개 → 카�
 - HUD 대상은 기본 선택인 **주 모니터**다. 메인 창을 주 모니터로 옮겨 둔다 — DXGI 는 화면이 바뀔 때만 프레임을 주고 갓 만든 복제의 첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 - 오버레이는 UIA 로 믿을 만하게 안 보여서 이 프로세스의 **보이는 클릭 통과(`WS_EX_TRANSPARENT`) 최상위 창 중 제목이 `DetectView Overlay` 인 것**을 Win32 로 센다 —
   열린 WPF 툴팁도 클릭 통과 최상위 창이라, 제목을 안 보면 포인터가 메인 창 위에 머물 때 '2개'로 실패한다
-- 진단 값: `Txt_DetectionCount` 의 HelpText `오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F`(그리지 않는 UIA 속성이라 DXGI 새 화면을 만들지 않는다).
+- 진단 값: `Txt_DetectionCount` 의 HelpText `오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F · 최장 박스 지연 L ms`(그리지 않는 UIA 속성이라 DXGI 새 화면을 만들지 않는다).
   일시정지 → 박스 0, 재개 → **M 증가**(DXGI 만 — 캡처가 새 화면이 아니라 마지막 화면을 다시 준 것만 세므로 재개 버튼 글자가 만든 새 화면으로는 안 늘어난다. GDI 는 매번 새로 캡처해 [INFO])·박스 복귀
   (일시정지 전 박스가 없으면 박스 검사는 [INFO] — 박스가 0개이던 상태에서 '지움'을 보는 검사는 실패할 수 없다). 다시 줄 화면이 있어야 해서 먼저 F > 0 을 확인한다(없으면 일시정지·재개로 버튼 글자를 바꿔 한 장 받게 한다).
   판별 확인: 강제 경로(`_hudForceRefresh`)를 끈 변종 빌드는 '재개 → 마지막 화면 다시 검출' 하나만 실패한다
@@ -372,7 +375,8 @@ HUD 시작 → 캡처 방식 → 화면 받음 → 일시정지/재개 → 카�
   고치기 전 빌드에선 해제한 스테이징을 다시 써 `캡처 끊김 (재연결 중)` 에 머물렀다, 셋째 리뷰 High 2 — 2026-12-19) ·
   `dxgi-map-fail` → 첫 매핑 2초 뒤부터 매핑(`Map`)만 늘 E_OUTOFMEMORY(새 화면은 받는다) — 일시정지·재개로 새 화면을 거듭 만들면 첫 실패에서 3초 넘게 지난 실패에서 캡처를 새로 만들고(재연결 1 · 15초 안 · DXGI 그대로 ·
   1.5초 뒤에도 재연결 1) 다시 만든 캡처가 새 화면을 줌(F 증가 · FPS 칸 `FPS`/`대기`). 고치기 전 빌드에선 새 화면마다 유예 시계가 지워져 재연결 0 · 화면을 못 받았다(넷째 리뷰 36번 — 2026-12-19) ·
-  `dxgi-map-fail-all`(깜빡이는 창과 함께 — 다시 만든 캡처도 매핑만 실패) → 둘째 상실에서 DXGI 를 또 만들지 않고 사유가 붙은 GDI(`캡처 GDI (DXGI 매핑 실패: 0x8007000E)` · 툴팁 · 재연결 2 이상 · 25초 안)로 가서
+  `dxgi-map-fail-all`(깜빡이는 창과 함께 — 다시 만든 캡처도 매핑만 실패) → 둘째 상실에서 DXGI 를 또 만들지 않고 사유가 붙은 GDI(`캡처 GDI (DXGI 매핑 실패: 0x8007000E)` · 툴팁 · 재연결 2 이상 · 25초 안)로 가서 ·
+  그 툴팁의 안내가 지금 동작('매핑이 되는지' 본 뒤에만 DXGI 로 — 고치기 전 빌드는 44번 전 동작인 '캡처 오류 … 를 띄운 뒤 GDI 로 돌아옵니다', 2026-12-21) ·
   GDI 로 화면을 받음(F 증가 · FPS 칸 `N FPS` — GDI 인 동안) → 그 뒤 9초 동안 DXGI 를 다시 열어 봐도 매핑이 안 돼 바꾸지 않음(캡처 방식 GDI 그대로 · 재연결 그대로 —
   고치기 전 빌드에선 3초마다 DXGI 로 바꿨다 돌아와 재연결 2 → 5 · `GDI → DXGI → GDI`, 여섯째 리뷰 44번 — 2026-12-20). 예전엔 매핑 실패로 잃을 때마다 DXGI 를 다시 만들기만 해 3초마다 재연결만 늘고 GDI 로 안 넘어갔다(다섯째 리뷰 H1 — 2026-12-19) ·
   `dxgi-map-fail` + `dxgi-map-sparse`(깜빡이는 창과 함께, 일시정지·재개 없이 — `dxgi-map-sparse` 는 매핑 실패가 이어지는 동안 캡처를 한 번 걸러 새 화면 없이 시간 초과로 돌려보낸다) →
@@ -382,6 +386,8 @@ HUD 시작 → 캡처 방식 → 화면 받음 → 일시정지/재개 → 카�
   `캡처 오류 (재시도 중)` 없음 · 재연결 0 · 캡처 DXGI(복사해 둔 화면을 다시 매핑한다). 고치기 전 빌드에선 실패가 지워지지 않아 `캡처 오류 (재시도 중)` 에 머물렀다(여섯째 리뷰 43번 — 2026-12-20) ·
   `dxgi-map-once-resize`(2g — 2f 와 같고, 실패 뒤 첫 캡처에서 복제를 버려 다시 복제가 해상도가 바뀐 것처럼 복사해 둔 화면을 새로 만든다) → 2f 와 같은 셋.
   고치기 전 빌드에선 매핑 실패 시각이 남아 다시 매핑해 볼 화면도 없이 `캡처 오류 (재시도 중)` 에 머물렀다(일곱째 리뷰 55번 — 2026-12-21) ·
+  `dxgi-map-retry-late`(2i — 깜빡이는 창과 함께: 첫 매핑 2초 뒤부터 4.2초까지 매핑이 실패하고, 실패가 시작된 뒤로는 화면이 멈춘 것처럼) → 8초 동안 FPS 칸이 `캡처 오류 (재시도 중)` 을 거친 뒤
+  진단 값 `최장 박스 지연` 1초 아래 · 재연결 0 · 캡처 DXGI. 고치기 전 빌드에선 되살린 화면의 지연을 복사한 때부터 재 `최장 박스 지연 2251 ms` 였다(Gemini 12-20 밤 7번 — 2026-12-21) ·
   `dxgi-map-fail-window` + `dxgi-probe-pause`(2h — 깜빡이는 창과 함께: 첫 매핑 2초 뒤부터 14초까지 모든 매핑이 실패해 GDI 로 가고, DXGI 로 돌아가는 확인이 화면을 받은 순간 일시정지) →
   `캡처 GDI (…` 를 본 뒤 버튼이 '재생'이 되고 1.5초 뒤에도 상태바 `캡처 GDI` → 재생하면 20초 안에 `캡처 DXGI`. 고치기 전 빌드에선 멈춘 뒤에도 DXGI 로 바꿨다(일곱째 리뷰 54번 — 2026-12-21) ·
   깜빡이는 창은 `Start-ScreenBlinker`(`Common.ps1`) — 콘솔 없이 따로 띄운 PowerShell 의 WPF 창이 주 모니터 왼쪽 위 160×160 에서 0.3초마다 색을 바꾼다(맨 위 · 띄울 때 활성화하지 않음 · 메인 창 상태바와 안 겹침).
@@ -504,6 +510,10 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-21 오후, 데스크탑 — Gemini 12-20 밤 교차 검증의 남은 둘을 고친 판**(다시 보기 뒤 옛 실패 알림 · 다시 매핑한 화면의 박스 지연 + 매핑 실패 GDI 툴팁 문구): Debug `Run-All` **612 항목 모두 통과**
+  (다시 돌린 파일 없음 · 건너뛴 영상 없음). 앞(605)에서 는 7 은 새 단계다 — `Test-FileDetectFault` 109 → 113(5b — 앱을 하나 더 띄운다) · `Test-ScreenHud` 62 → 65(2c 툴팁 문구 · 2i — 앱을 하나 더 띄운다).
+  새 검사는 모두 고치기 전 빌드에서 먼저 실패했다(5b: 상태바 `00:09.0 프레임을 검출하지 못해 …` · 툴팁 남음 · 2c: 옛 안내 '… 띄운 뒤 GDI 로 돌아옵니다' · 2i: `최장 박스 지연 2251 ms` — 고친 뒤 68 ms).
+  셀프 테스트 · `gpu` 는 다시 돌리지 않았다(그 도구가 쓰는 파일을 바꾸지 않았다). Release 빌드 경고 0 · Release DLL 에 새 결함 이름 없음
 - **2026-12-21, 데스크탑 — 일곱째 리뷰(`7e15753` 기준 47~55번)의 권장 5건과 방어 묶음을 고친 판**(같은 추적 구간의 옆 차 검수 · 키 반복 0 과 판정 줄 · 밀려난 후보 다시 보기 · 시크와 다시 보기 구간 한 묶음 · 옮긴 뒤의 분석 중단 +
   처음 화면 확인의 글자 짝 · VLM 세대 · DXGI 재시도 확인 중 일시정지 · 다시 복제 뒤 매핑 실패 시각): Debug `Run-All` **605 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
   앞(579)에서 는 26 은 새 단계다 — `Test-FileDetectFault` 100 → 109(6 마 · 9h — 앱을 둘 더 띄운다) · `Test-Incident` 82 → 89(10 바 · 14 — 14 는 앱을 하나 더 띄운다) · `Test-ScreenHud` 57 → 62(2g · 2h) · `Test-VlmAnnotation` 29 → 34(`vlm-off-late` — 앱을 하나 더 띄운다).

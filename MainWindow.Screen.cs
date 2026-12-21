@@ -32,7 +32,7 @@ namespace DetectView
         // FPS 칸에 띄운 HUD 문제 문구 (UI 스레드 전용, null = 정상). 떠 있는 동안엔 밀려 온 옛 결과로 박스·FPS 를 되살리지 않는다
         private string? _hudProblem;
 
-        // UIA 로만 보이는 진단 값 — Txt_DetectionCount 의 HelpText "오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F".
+        // UIA 로만 보이는 진단 값 — Txt_DetectionCount 의 HelpText "오버레이 박스 N · 재개 재검출 M · 캡처 재연결 K · 받은 화면 F · 최장 박스 지연 L ms".
         // 화면에 아무것도 안 그려(DXGI 새 화면을 만들지 않음) UI 테스트가 재개 재검출·캡처 재연결을 확인하게 한다 (이슈 #11·#1).
         // 일시정지·재개는 FPS·검출 수 글자를 안 바꿔서 그것만으로는 재개 재검출이 깨져도 테스트가 통과했다
         private int _hudOverlayBoxes;      // [UI] 오버레이에 지금 그려진 박스 수 (OverlayWindow.BoxCountChanged)
@@ -41,6 +41,7 @@ namespace DetectView
         private int _hudResumeRedetects;
         private int _hudRecreates;         // [루프] 캡처를 새로 만든 횟수 (복구 불가 상실·모니터 배치 변경(GDI)·다시 연결·DXGI 로 돌아감)
         private int _hudFramesReceived;    // [루프] 캡처가 준 새 화면 수 (다시 준 마지막 화면은 빼고) — 다시 만든 캡처가 실제로 화면을 주는지 테스트가 본다
+        private int _hudMaxLagMs;          // [루프] HUD 를 시작한 뒤 가장 긴 박스 지연(화면을 얻은 때 → 검출 끝, ms) — 화면을 얻은 때를 옛 시각으로 잡는 길이 없는지 테스트가 본다
         private int _hudDiagPending;       // [루프→UI] 진단 값 갱신이 디스패치돼 있음 — 받은 화면은 매 프레임 바뀌므로 걸린 것이 있으면 더 걸지 않는다
         private string? _hudDiagShown;
 
@@ -152,6 +153,7 @@ namespace DetectView
             _hudResumeRedetects = 0;   // 진단 값은 HUD 를 시작할 때마다 0 부터 (옛 루프는 이미 내려갔다)
             _hudRecreates = 0;
             _hudFramesReceived = 0;
+            _hudMaxLagMs = 0;
             // 옛 HUD 에서 재개하자마자(루프가 꺼내기 전에) 정지했으면 요청이 남아 있다 — 새 HUD 의 첫 화면을 재개로 치지 않게 지운다
             _hudForceRefresh = 0;
             _loadGeneration++;
@@ -292,7 +294,7 @@ namespace DetectView
         private void UpdateHudDiag()
         {
             string s = $"오버레이 박스 {_hudOverlayBoxes} · 재개 재검출 {Volatile.Read(ref _hudResumeRedetects)} · " +
-                       $"캡처 재연결 {Volatile.Read(ref _hudRecreates)} · 받은 화면 {Volatile.Read(ref _hudFramesReceived)}";
+                       $"캡처 재연결 {Volatile.Read(ref _hudRecreates)} · 받은 화면 {Volatile.Read(ref _hudFramesReceived)} · 최장 박스 지연 {Volatile.Read(ref _hudMaxLagMs)} ms";
             if (s == _hudDiagShown) return;
             _hudDiagShown = s;
             AutomationProperties.SetHelpText(Txt_DetectionCount, s);
@@ -657,6 +659,8 @@ namespace DetectView
                     double sec = Stopwatch.GetElapsedTime(frameTs).TotalSeconds;
                     double instFps = sec > 0 ? 1.0 / sec : 0;
                     _smoothedFps = _smoothedFps <= 0 ? instFps : _smoothedFps * 0.85 + instFps * 0.15;
+                    int lagMs = (int)Math.Min(int.MaxValue, sec * 1000);
+                    if (lagMs > Volatile.Read(ref _hudMaxLagMs)) { Volatile.Write(ref _hudMaxLagMs, lagMs); PostHudDiag(ct); }
 
                     // 번호·정지 여부를 붙인다. FPS(박스 지연)에는 안 넣으려고 위 계산 뒤에 — 추적은 검출이 끝난 뒤의 일이다.
                     // 정지 화면이 오래 이어졌다 새 화면이 와도 트랙이 만료되지 않게 시계는 HudTrackStepCapMs 로 자른다.

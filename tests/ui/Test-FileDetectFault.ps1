@@ -18,6 +18,9 @@
 #      그 화면의 뷰로 바뀌고(V1 의 구역 Z1·편집이 남지 않는다) 유고 후보는 '관찰 끊김 (시크)'로 끝난다 (2026-12-01 리뷰 1번 — 예전엔 'V1 · 1개'·'⚠ 유고 후보 1'·구역 편집이 그대로 남아
 #      새 화면을 보며 그린 구역이 V1 에 저장될 수 있었다). 다음에 옮긴 한 장(16초)이 검출되면 실패 알림이 걷혀 상태바·툴팁이 앞 문구로 돌아온다(ClearFrameFailNote —
 #      2026-12-12 리뷰: 예전 검사는 4)에서 [정밀 분석]이 상태바를 먼저 덮어 이 길을 한 번도 지나지 않았다)
+#   5b) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 후보가 뜬 뒤 멈추고 9초로 옮긴 한 장의 검출이 실패한 알림이 떠 있는 채 그 후보의 [다시 보기] →
+#      다시 보기가 끝나고 이어 재생하면 상태바가 파일 이름 · 툴팁 없음 (2026-12-21 Gemini 12-20 밤 6번 — 예전엔 다시 보기 알림이 실패 알림을 '앞 문구'로 받아 두었다가
+#      끝난 뒤 재생하면 그것을 되돌려, 옛 실패 알림이 툴팁과 함께 재생 내내 남았다)
 #   6) file-detect-stuck(앱을 새로 띄움): 5초 넘으면 검출이 늘 실패(장치를 잃은 것처럼 — 한 장 보기도)
 #      가) 5초 전에 멈추고 실패하는 자리(5.3 · 5.6 … 8.0초)로 한 장씩 10번 옮긴다 → 장마다 그 위치의 실패 알림, '분석 중단'으로 바뀌어 첫 자리로 되돌아가지 않는다
 #          (2026-12-12 리뷰 — 예전엔 실패한 한 장도 재생 중 실패처럼 연속 실패로 세어, 10번째에 분석을 멈추고 첫 실패 자리로 되돌렸다)
@@ -272,6 +275,36 @@ try {
         $tip = $status.Current.HelpText
         Check '다음 한 장이 검출되면 실패 알림이 걷힘 (상태바 · 툴팁)' ($ok -and [string]::IsNullOrEmpty($tip)) `
             "상태='$(NameOf $status)' · 툴팁='$tip' · $(NameOf $count) · 위치 $([int]$range.Current.Value) ms"
+
+        # 5b) 검출하지 못한 한 장의 알림이 떠 있는 채 [다시 보기] — 결함은 프로세스당 한 번이라 앱을 새로 띄운다
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        $range.SetValue(9000)   # 카메라가 돌기 전(10.5초)의 같은 화면 — 후보는 '관찰 끊김 (시크)'로 끝나고 행은 남는다
+        $failed = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        $armed = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
+        $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+        if ($ended) { Click $play }
+        $resumed = WaitFor { (NameOf $play) -eq '일시정지' } 3000
+        Start-Sleep -Milliseconds 1500
+        $st = NameOf $status
+        $tip = $status.Current.HelpText
+        Check '5b) 검출하지 못한 한 장의 알림이 떠 있는 채 [다시 보기] → 끝난 뒤 이어 재생하면 옛 실패 알림이 되살아나지 않음 (상태바 파일 이름 · 툴팁 없음)' `
+            ($declared -and $failed -and $null -ne $replayBtn -and $armed -and $ended -and $resumed -and $st -eq "파일: $incName" -and [string]::IsNullOrEmpty($tip)) `
+            "후보 $declared · 실패 알림 $failed · 버튼 $($null -ne $replayBtn) · 다시 보기 $armed · 끝 $ended · 이어 재생 $resumed · 상태='$st' · 툴팁='$tip' · 위치 $([int]$range.Current.Value) ms"
     }
 
     # 6) 검출이 늘 실패할 때(장치를 잃은 것처럼) — 멈춘 채 옮긴 한 장 · 분석 중단 뒤 소스 바꾸기

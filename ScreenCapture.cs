@@ -139,8 +139,8 @@ namespace DetectView
             "DXGI 화면 캡처가 새 화면을 받고도 CPU 로 읽어 오지(Map) 못해 느린 GDI 로 캡처하고 있습니다.\n" +
             $"사유: {lost.Message}\n" +
             "DXGI 캡처를 새로 만들어도 매핑이 계속 실패했습니다.\n\n" +
-            "몇 초마다(3초에서 시작해 30초까지 늘려 가며) DXGI 를 다시 열어 보고, 되면 DXGI 로 돌아갑니다.\n" +
-            "다시 열어 본 DXGI 도 매핑이 안 되면 몇 초 동안 '캡처 오류 (재시도 중)' 을 띄운 뒤 GDI 로 돌아옵니다.";
+            "몇 초마다(3초에서 시작해 30초까지 늘려 가며) DXGI 를 다시 열어 0.5초 동안 매핑이 되는지 보고, 되면 DXGI 로 돌아갑니다.\n" +
+            "매핑이 안 되면 GDI 그대로 두고 다음에 다시 열어 봅니다(그 0.5초에 화면이 바뀌지 않으면 매핑을 보지 못한 채 DXGI 로 바꿉니다).";
 
         private static (string Reason, string? Help) HybridGpuAdvice(string deviceName)
         {

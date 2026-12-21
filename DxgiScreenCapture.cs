@@ -316,7 +316,15 @@ namespace DetectView
         // 매핑이 실패한 뒤 새 화면 없이 돌아갈 때(시간 초과 · 포인터만 움직임 — 멈춘 화면) 복사해 둔 화면을 다시 매핑해 본다. 예전엔 매핑을 새 화면이 올 때만 해 봐서,
         // 한 번 실패한 뒤 화면이 멈추면 실패(MapFailing)가 지워지지 않아 HUD 가 '캡처 오류'에 머물렀고 다시 만드는 유예 시계(OnMapFailure)도 가지 않았다
         // (2026-12-20 여섯째 리뷰 43번 — Test-ScreenHud 2f, 결함 dxgi-map-once-static). 다시 실패하면 새 화면 때와 같다 — 3초 넘게 이어지면 던져 다시 만든다
-        private Mat? RetryMapAfterFailure() => _mapFailSinceTicks != 0 && _unmappedCopy && _staging != null ? MapStaging() : null;
+        // 다시 매핑해 보는 화면은 멈춘 화면이라 내용은 지금도 같다 — 화면을 얻은 때(FrameTimestamp, 박스 지연 · FPS 의 기준)를 다시 매핑해 보는 지금으로 둔다.
+        // 복사한 때(매핑이 실패하기 전)로 두면 되살린 화면의 박스 지연이 실패가 이어진 시간만큼 길게 재져 FPS 한 표본이 0.5 FPS 안팎으로 찍혔다
+        // (다시 준 마지막 화면 Latest · GDI 도 그 순간으로 둔다 — 2026-12-21 Gemini 12-20 밤 7번, Test-ScreenHud 2i)
+        private Mat? RetryMapAfterFailure()
+        {
+            if (_mapFailSinceTicks == 0 || !_unmappedCopy || _staging == null) return null;
+            FrameTimestamp = Stopwatch.GetTimestamp();
+            return MapStaging();
+        }
 
         // 스테이징(복사해 둔 화면)을 CPU 로 매핑해 돌려준다 — 실패는 OnMapFailure(장치 제거 · 유예를 넘김) 또는 일반 예외로 던진다
         private Mat MapStaging()

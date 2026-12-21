@@ -81,6 +81,10 @@ namespace DetectView
             _replayActive = true;
             if (!_isPlaying) Btn_PlayPause_Click(Btn_PlayPause, new RoutedEventArgs());   // 멈춰 있었으면 재생 (끝·분석 중단 처리도 그 길로)
             bool hours = Math.Max(_durationMs, end) >= 3_600_000;
+            // 검출하지 못한 한 장 · 재생 중 오류의 알림(사유는 툴팁)이 떠 있으면 먼저 걷는다 — 다시 보기는 그 자리를 떠나 다시 검출하며 재생한다.
+            // 안 걷으면 다시 보기 알림이 실패 알림을 '앞 문구'로 받아 두었다가 끝난 뒤 이어 재생할 때 되돌려, 옛 실패 알림이 툴팁과 함께 재생 내내 남았다
+            // (다시 보는 동안 검출한 프레임의 ClearFrameFailNote 는 상태바가 다시 보기 알림이라 툴팁을 못 걷는다 — 2026-12-21 Gemini 12-20 밤 6번, Test-FileDetectFault 5b)
+            ClearFrameFailNote();
             ShowReplayNote($"다시 보기 — {FormatTime(start, hours, true)} ~ {FormatTime(end, hours, true)} (이 동안의 이벤트는 로그에 쌓지 않음)");
             return true;
         }
