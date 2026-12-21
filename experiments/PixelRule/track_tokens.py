@@ -338,17 +338,19 @@ def sheet(a) -> None:
         stat = longest_run_s(o)
         if not near or stat < a.min_stat:
             continue
-        _ms, x, y, w, h, _st, label, _seg = min(near, key=lambda r: abs(r[0] - t))
-        color = (255, 80, 80) if label in ("responder", "cone") else (255, 220, 0) if label == "person" else (80, 255, 120)
+        ms, x, y, w, h, _st, label, _seg = min(near, key=lambda r: abs(r[0] - t))
+        # 이 화면의 시각에 없던 트랙은 회색에 상자의 시각을 붙인다 — 빈 도로 위의 상자로 보여 실제 차를 '아무것도 아님'으로 읽었다(2026-12-21, 두 영상에서 하나씩)
+        away = abs(ms - t) > SHEET_WINDOW_S * 1000
+        color = (190, 190, 190) if away else (255, 80, 80) if label in ("responder", "cone") else (255, 220, 0) if label == "person" else (80, 255, 120)
         d.rectangle((x * k, y * k, (x + w) * k, (y + h) * k), outline=color, width=k + 1)
-        tag = f"#{tid}"
+        tag = f"#{tid} @{ms / 1000:.0f}s" if away else f"#{tid}"
         box = d.textbbox((x * k, y * k - 11 * k - 6), tag, font=font)
         d.rectangle(box, fill=(0, 0, 0))
         d.text((x * k, y * k - 11 * k - 6), tag, fill=color, font=font)
-        rows.append((tid, label, stat, (x + w / 2) / head["fw"], (y + h / 2) / head["fh"]))
+        rows.append((tag, label, stat, (x + w / 2) / head["fw"], (y + h / 2) / head["fh"]))
     # 맨 위에 영상 이름 띠 — 그림만 여러 장 받으면 어느 영상인지 알 수 없다
     big = ImageFont.load_default(size=16 * k + 8)
-    title = f"{head['video']}   {a.t:g}s   " + (" ".join(f"#{r[0]}" for r in rows) or "(no stopped track)")
+    title = f"{head['video']}   {a.t:g}s   " + ("  ".join(r[0] for r in rows) or "(no stopped track)")
     bar = Image.new("RGB", (img.width, 22 * k + 16), (0, 0, 0))
     ImageDraw.Draw(bar).text((10, 4), title, fill=(255, 255, 255), font=big)
     full = Image.new("RGB", (img.width, img.height + bar.height))
@@ -357,9 +359,9 @@ def sheet(a) -> None:
     img = full
     out = a.out or a.tracks.with_suffix(".sheet.png")
     img.save(out)
-    print(f"{out.name}: {a.t}초 · {a.min_stat}초 이상 멈춘 트랙 {len(rows)}개 (빨강 = 출동 차량·라바콘 · 노랑 = 사람 · 초록 = 그 밖)")
-    for tid, label, stat, cx, cy in rows:
-        print(f"  #{tid:<4} {label:<10} 멈춤 {stat:5.1f}초  가운데 ({cx:.3f}, {cy:.3f})")
+    print(f"{out.name}: {a.t}초 · {a.min_stat}초 이상 멈춘 트랙 {len(rows)}개 (빨강 = 출동 차량·라바콘 · 노랑 = 사람 · 초록 = 그 밖 · 회색 @초 = 이 화면엔 없고 그 시각에 잡힌 상자)")
+    for tag, label, stat, cx, cy in rows:
+        print(f"  {tag:<10} {label:<10} 멈춤 {stat:5.1f}초  가운데 ({cx:.3f}, {cy:.3f})")
 
 
 def main() -> None:
@@ -380,7 +382,7 @@ def main() -> None:
     h.add_argument("frame", type=Path)
     h.add_argument("--t", type=float, required=True)
     h.add_argument("--min-stat", type=float, default=3.0, help="이만큼(초) 이상 이어 멈춘 트랙만 그린다")
-    h.add_argument("--whole", action="store_true", help="그 시각 앞뒤가 아니라 영상 어디서든 멈춘 트랙을 다 그린다(화면이 고정된 영상)")
+    h.add_argument("--whole", action="store_true", help="그 시각 앞뒤가 아니라 영상 어디서든 멈춘 트랙을 다 그린다(화면이 고정된 영상 — 이 시각에 없던 것은 회색 @초)")
     h.add_argument("--out", type=Path)
     a = ap.parse_args()
     {"make": make, "show": show, "sheet": sheet}[a.cmd](a)
