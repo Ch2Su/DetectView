@@ -31,15 +31,23 @@
 
 파일 재생·카메라·SAHI·HUD 오버레이의 박스·라벨·범례는 모두 `BoxLayer.cs` 가 `OnRender` 한 번에 그린다. 영상에 굽지 않는다(`ProcessFrame`·`RunSahi` 는 박스를 돌려주기만 한다). 색·수치는 `App.xaml` 의 `Box.*`, 계산은 `BoxLayer` 안의 `Theme`(값의 뜻은 두 파일의 주석).
 
-- 모양: 클래스 색 모서리 꺾쇠(둘레에 어두운 테두리 — 밝은 배경용) + 꺾쇠를 잇는 옅은 1px 테두리(배율을 반올림한 장치 픽셀 — 그 두께를 뺀 폭·높이는 0 아래로 내리지 않는다:
+- 모양: 클래스 색 모서리 꺾쇠(팔 길이 = 짧은 변의 1/5, 8 DIP 까지. 둘레에 어두운 테두리 — 밝은 배경용) + 꺾쇠를 잇는 1px 테두리(불투명도 85% · 배율을 반올림한 장치 픽셀 — 그 두께를 뺀 폭·높이는 0 아래로 내리지 않는다:
   배율 350% 이상에서 가장 작은 상자(4 장치 픽셀)보다 두꺼워 음수가 되면 `Rect` 가 던져 앱이 꺼졌다 — 2026-12-19 셋째 리뷰 High 3, `Test-FileDetectFault` 11) + 상자 위 고정폭 라벨. 라벨은 모든 상자를 그린 뒤에 그린다 — 이웃 상자 선이 글자를 가로지르지 않게
 - 라벨 글자: `CAR 0.95`, 추적기를 거치면 `CAR #12 정지 0.95`. 유고 후보는 클래스 색 대신 `Box.Incident`(빨강)로 `TRUCK #6 유고 후보` — 검출 점수를 붙이지 않는다(뒤에 붙은 0.95 가 유고 확률로 읽혔다).
   선언된 후보(유고 후보 · 갓길 정차)의 박스는 검출이 0.3초까지 빠져도 같은 모양으로 그려 둔다(`Det.Held` — 깜빡임 보정, docs/incident-detection.md '유고 규칙'의 앱 연결)
 - **작은 물체의 라벨·꺾쇠는 줄이고 옅게 한다**: 화면에서 물체 크기 √(폭×높이)가 `Box.FullSizeFrom`(48 DIP) 아래면 그 비율로 줄이고(하한 `Box.MinScale` — 읽으라는 게 아니라 자리 표시, `Theme.SizeScale`·`CornerPens`),
   `Box.TinySize`(14 DIP)까지 직선으로 `Box.TinyOpacity` 만큼 옅게 한다(`Theme.SizeOpacity`). 까닭: 크기가 늘 같으면 멀리 있는 작은 차가 꺾쇠에 덮여 안 보였고, 신호대기 행렬(test4 26초)의 작은 차 수십 대는 줄이기만 해선 라벨이 덩어리로 겹쳤다.
   넓이로 재는 것은 서 있는 사람(좁고 높음)·버스(넓고 낮음)처럼 한 변만 작은 물체를 작은 물체로 치지 않으려고. 유고 후보는 작아도 그대로 그린다(경고라서)
+- **글자를 못 읽을 만큼 작은 물체는 라벨 없이 박스만 그린다**(2026-12-21 시안 '작은 박스 라벨' 안 2 — 사용자 선택): 같은 크기 √(폭×높이)가 `Box.LabelFrom`(32 DIP — 글자 약 7px) 아래면 라벨을 뺀다(`Theme.ShowsLabel`, 0 = 늘 그린다).
+  유고 후보 · 갓길 정차는 작아도 라벨을 그린다. 범례의 개수와 UIA 로 내보내는 번호(`TrackText`)는 라벨과 상관없이 모든 박스다. 창을 키우면 같은 물체도 커져 라벨이 돌아온다.
+  기준별로 라벨이 빠지는 박스(테스트 영상 여섯에서 고른 79장 · 박스 928개): 기본 창(영상 칸 약 936 DIP) 24 → 33% · **32 → 53%** · 48 → 67%, 최대화(약 1656) 32 → 25%, HUD 1920×1080 32 → 13%.
+  32 에 걸친 물체의 라벨 깜빡임은 없었다(test1 · 2 · 4 의 이어진 45장씩) — 그래서 옅어지는 구간이나 이력은 두지 않았다
 - 앱 안에선 `FrameBoxes` 가 `Show(dets, 프레임 폭, 높이)` 로 영상과 같은 Uniform 자리에 그린다 — 창·영상 크기와 상관없이 선·글자 크기가 같다. HUD 는 `Update(dets, 배율)` + `LooksSame`(보이는 결과가 같으면 다시 그리지 않는다 — docs/screen-hud.md)
 - **`OnRenderSizeChanged` 에서 `InvalidateVisual` 을 더하지 않는다**(`BoxLayer`·`RoiLayer`) — 크기가 바뀌면 WPF 가 `OnRender` 를 다시 불러 영상 자리에 다시 맞춘다. 더하면 같은 그림을 두 번 그릴 뿐이다(실측은 docs/testing.md)
+
+- **박스 색은 형광색**(2026-12-21 시안 '박스 색' · '꺾쇠 모양' — 사용자 선택: 형광색 · 꺾쇠 8 · 또렷한 테두리. 그 전은 파스텔 · 꺾쇠 14 · 테두리 30%). 색을 바꿀 땐 영상 위에서 재 본다 — 그때 잰 값(OKLab 거리, 클수록 잘 갈린다):
+  테스트 영상 다섯의 박스 둘레 화소와의 거리(하위 10%) car 0.13 → 0.17 · person 0.17 → 0.25 · truck 0.15 → 0.19, 가장 헷갈리던 person ↔ 유고 후보 0.054 → 0.125, 차 박스 ↔ 차로 구역(`Roi.lane`) 0.053 → 0.099.
+  지금 가장 가까운 짝은 scooter ↔ bicycle 0.091 · responder ↔ bicycle 0.097. 유고 후보 · 갓길 정차 박스는 이벤트 로그의 `DangerColor` · `WarnColor` 와 같은 계열이지만 더 진하다
 
 ## 클래스별 개수 범례
 
@@ -48,7 +56,7 @@
 
 - **줄 순서는 고정**(`LegendOrder` = `App.xaml` 의 `Box.*` 순서): car·truck·pickup·responder·bus·motorcycle·scooter·bicycle·person·cone, 목록 밖 라벨은 그 뒤 이름순 — 개수순이면 재생 중 개수가 엇갈릴 때마다 줄이 자리를 바꾼다.
   pickup 은 truck 과 헷갈리는 것이라 truck 바로 아래, responder(출동 차량)는 그 아래, cone(라바콘)은 차가 아니라 맨 끝
-- 클래스 색 `Box.<라벨>`(목록 밖은 `Box.Other`)은 색상환에서 서로 떨어뜨린다: car 207° · truck 29° · bus 255° · motorcycle 172° · scooter 50° · bicycle 90° · person 346° · pickup 자홍 300° · responder 초록 135°(빨강은 유고 후보 `Box.Incident` 몫이라 피했다) · cone 흰색(주황은 truck 과 겹친다).
+- 클래스 색 `Box.<라벨>`(목록 밖은 `Box.Other`)은 색상환에서 서로 떨어뜨린다: car 하늘 190° · truck 29° · bus 259° · motorcycle 167° · scooter 60° · bicycle 77° · person 330° · pickup 자홍 300° · responder 초록 140°(빨강은 유고 후보 `Box.Incident` 몫이라 피했다) · cone 흰색(주황은 truck 과 겹친다).
   클래스를 더할 때 함께 고칠 곳은 CLAUDE.md '절대 건드리면 안 되는 것들' 2번
 - 박스와 같은 렌더 패스라 늘 같은 프레임이고, HUD 에선 박스와 함께 `LooksSame` 에 묶여 정지 화면에서 다시 그리지 않는다(새 화면 고리 없음). 레터박스가 있으면 그 검은 띠 위고, 띠가 없으면 영상 왼쪽 위를 가린다
 - 그림이라 UIA 로 안 보여서 범례 글자 `CAR 7 · TRUCK 1`(`LegendText`)을 **검출 수 칸 `Txt_DetectionCount` 의 UIA `ItemStatus`** 로(`ShowClassCounts`), 라벨의 추적 번호 `#12 정지 · #15`(`TrackText`)를 `ItemType` 으로(`ShowTrackMarks`) 내보낸다.

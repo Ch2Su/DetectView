@@ -10,8 +10,9 @@ namespace DetectView
     /// <summary>
     /// 검출 박스 전체를 <b>단일 비주얼의 OnRender 한 번</b>으로 그린다 — HUD 오버레이와 앱 안 영상(파일·카메라·SAHI)이 같이 쓴다.
     /// (박스마다 Rectangle/TextBlock 요소를 만들면 투명 창에선 레이아웃+소프트웨어 래스터화 비용이 커져 표시가 눈에 띄게 밀린다)
-    /// 모양: 클래스 색 모서리 꺾쇠(어두운 둘레) + 꺾쇠를 잇는 옅은 1px 테두리 + 상자 위 고정폭 라벨 "CAR 0.95"
-    /// (추적기를 거친 박스는 "CAR #12 0.95", 멈춘 물체는 "CAR #12 정지 0.95"). 화면에서 작은 물체의 라벨과 꺾쇠는 크기에 비례해 줄인다(Box.FullSizeFrom),
+    /// 모양: 클래스 색 모서리 꺾쇠(어두운 둘레) + 꺾쇠를 잇는 1px 테두리 + 상자 위 고정폭 라벨 "CAR 0.95"
+    /// (추적기를 거친 박스는 "CAR #12 0.95", 멈춘 물체는 "CAR #12 정지 0.95"). 화면에서 작은 물체의 라벨과 꺾쇠는 크기에 비례해 줄이고(Box.FullSizeFrom),
+    /// 글자를 못 읽을 만큼 작으면 라벨 없이 박스만 그린다(Box.LabelFrom),
     /// 이 요소의 왼쪽 위에 클래스별 개수 범례 (앱 안에선 영상 칸 모서리, HUD 에선 모니터 모서리).
     /// 색·글꼴은 App.xaml 의 Box.* 키 — 처음 그릴 때 한 번 읽는다.
     /// 예전엔 파일 재생(YoloDotNet 기본 그리기)·SAHI(OpenCV)·HUD(이 클래스)가 박스를 제각각 그렸고, 앞의 둘은 영상에 구워져
@@ -266,17 +267,18 @@ namespace DetectView
                 bool faded = opacity < 1;
                 if (faded) dc.PushOpacity(opacity);
 
-                // 꺾쇠를 잇는 옅은 테두리 (상자 바깥 줄 픽셀). 폭·높이는 0 아래로 내리지 않는다 — 배율이 높으면(350% 이상) 테두리(배율을 반올림한 장치 픽셀)가
+                // 꺾쇠를 잇는 테두리 (상자 바깥 줄 픽셀). 폭·높이는 0 아래로 내리지 않는다 — 배율이 높으면(350% 이상) 테두리(배율을 반올림한 장치 픽셀)가
                 // 가장 작은 상자(4 장치 픽셀 — BoxEdges)보다 두꺼워 음수가 되고, Rect 가 예외를 내 앱이 꺼졌다(2026-12-19 셋째 리뷰 High 3 — Test-FileDetectFault 11)
                 double f = theme.FrameThickness;
                 dc.DrawRectangle(null, paint.Frame, new Rect(x0 + f / 2, y0 + f / 2, Math.Max(0, x1 - x0 - f), Math.Max(0, y1 - y0 - f)));
 
                 // 모서리 꺾쇠 — 어두운 둘레를 먼저 깔아 밝은 배경(흰 차·하늘)에서도 보이게.
                 // 작은 물체는 꺾쇠도 라벨과 같은 배율로 줄인다(굵기와 팔 길이의 하한) — 예전엔 굵기 2px(둘레까지 4px)·팔 최소 5 DIP 가 늘 같아서
-                // 멀리 있는 작은 차는 굵은 꺾쇠에 덮여 물체가 안 보였다. 팔 길이는 원래 상자 짧은 변의 1/3 이라 크기를 따르고, 하한만 배율을 따른다
+                // 멀리 있는 작은 차는 굵은 꺾쇠에 덮여 물체가 안 보였다. 팔 길이는 상자 짧은 변의 1/5 이라 크기를 따르고, 하한만 배율을 따른다.
+                // 팔은 8 DIP 까지다 — 1/3 · 14 였을 땐 꺾쇠가 커 보였다(2026-12-21 시안 '꺾쇠 모양' 사용자 선택. 대신 테두리를 또렷하게 — Box.FrameOpacity)
                 double k = d.Incident ? 1 : theme.SizeScale(x1 - x0, y1 - y0);
                 var (cornerPen, haloPen, c) = theme.CornerPens(key, k);
-                double arm = Snap(Math.Clamp(Math.Min(x1 - x0, y1 - y0) / 3, 5 * k, 14), ppd);
+                double arm = Snap(Math.Clamp(Math.Min(x1 - x0, y1 - y0) / 5, 4 * k, 8), ppd);
                 var corners = Corners(x0 + c / 2, y0 + c / 2, x1 - c / 2, y1 - c / 2, arm);
                 dc.DrawGeometry(null, haloPen, corners);
                 dc.DrawGeometry(null, cornerPen, corners);
@@ -287,8 +289,11 @@ namespace DetectView
             for (int i = 0; i < dets.Count; i++)
             {
                 var d = dets[i];
-                var paint = theme.For(PaintKey(d));
                 var (x0, y0, x1, y1) = BoxEdges(d, sx, sy, ox, oy, ppd);
+                // 글자가 읽히지 않을 만큼 작은 물체는 라벨을 빼고 박스만 둔다. 유고 후보 · 갓길 정차는 작아도 그린다 — 경고라서.
+                // 개수 범례와 UIA 로 내보내는 번호(TrackText)는 라벨과 상관없이 모든 박스를 센다
+                if (!d.Incident && !theme.ShowsLabel(x1 - x0, y1 - y0)) continue;
+                var paint = theme.For(PaintKey(d));
 
                 // 라벨: 상자 위 (위에 자리가 없으면 아래, 그것도 없으면 상자 안 위쪽).
                 // 화면에서 작은 물체는 라벨(글자·여백·막대)도 크기에 비례해 줄인다 — 멀리 있는 작은 차에 기본 크기 라벨이 붙으면
@@ -413,7 +418,7 @@ namespace DetectView
             public readonly Brush LabelBack, LegendBack;
             public readonly Brush LegendTextBrush, LegendSubBrush;   // 범례 개수 · 머리 글자
             public readonly double FrameThickness;   // DIP (장치 픽셀 정수배)
-            private readonly double _ppd, _frameOpacity, _cornerOpacity, _fullSizeFrom, _minScale, _tinySize, _tinyOpacity;
+            private readonly double _ppd, _frameOpacity, _cornerOpacity, _fullSizeFrom, _minScale, _labelFrom, _tinySize, _tinyOpacity;
             private readonly int _cornerPx;   // 큰 물체의 꺾쇠 굵기 — 장치 픽셀 (100% 2px, 125% 3px)
             private readonly Color _other, _halo;
             private readonly Dictionary<string, Paint> _paints = new();
@@ -431,12 +436,13 @@ namespace DetectView
                 LegendBack = Frozen(new SolidColorBrush(Res("Box.LegendBack", Color.FromArgb(0xDB, 0x0B, 0x11, 0x18))));
                 LegendTextBrush = Frozen(new SolidColorBrush(Res("Box.LegendText", Color.FromRgb(0xE2, 0xE8, 0xF0))));
                 LegendSubBrush = Frozen(new SolidColorBrush(Res("Box.LegendSubText", Color.FromRgb(0x9A, 0xA8, 0xBA))));
-                _frameOpacity = Res("Box.FrameOpacity", 0.3);
-                _cornerOpacity = Res("Box.CornerOpacity", 0.85);
+                _frameOpacity = Res("Box.FrameOpacity", 0.85);
+                _cornerOpacity = Res("Box.CornerOpacity", 1.0);
                 _fullSizeFrom = Res("Box.FullSizeFrom", 48.0);
                 _minScale = Math.Clamp(Res("Box.MinScale", 0.45), 0.1, 1);   // Clamp(값, 하한, 1) 이 하한 > 1 로 던지지 않게
+                _labelFrom = Res("Box.LabelFrom", 32.0);
                 _tinySize = Math.Max(0, Res("Box.TinySize", 14.0));
-                _tinyOpacity = Math.Clamp(Res("Box.TinyOpacity", 0.45), 0.1, 1);
+                _tinyOpacity = Math.Clamp(Res("Box.TinyOpacity", 0.75), 0.1, 1);
                 _other = Res("Box.Other", Colors.White);
                 _halo = Res("Box.Halo", Color.FromArgb(0x59, 0, 0, 0));
                 // 2px·1px 를 화면 배율에 맞춰 장치 픽셀 정수로 (125% 면 꺾쇠 3px) — 반 픽셀이면 흐려진다
@@ -451,6 +457,13 @@ namespace DetectView
             /// </summary>
             public double SizeScale(double w, double h) =>
                 _fullSizeFrom > 0 ? Math.Clamp(Math.Sqrt(Math.Max(0, w * h)) / _fullSizeFrom, _minScale, 1) : 1;
+
+            /// <summary>
+            /// 라벨을 그릴 만큼 큰가: 화면에서 물체 크기 √(폭×높이)(DIP)가 Box.LabelFrom 이상. 줄이고 옅게만 했을 땐(SizeScale · SizeOpacity)
+            /// 읽히지 않는 라벨이 겹쳐 남아 영상을 가렸다 — 기본 창에선 박스의 절반쯤이 이 아래였다(2026-12-21).
+            /// 기준에 걸친 물체의 라벨이 깜빡이지 않게 하는 장치는 두지 않았다 — 테스트 영상 셋의 이어진 45장에서 켜짐 · 꺼짐이 바뀐 물체가 없었다
+            /// </summary>
+            public bool ShowsLabel(double w, double h) => Math.Sqrt(Math.Max(0, w * h)) >= _labelFrom;
 
             /// <summary>
             /// 작은 물체의 박스·라벨 불투명도 배율(0~1): 크기 √(폭×높이)(DIP)가 Box.FullSizeFrom 이상이면 1, Box.TinySize 이하면 Box.TinyOpacity, 그 사이는 직선.

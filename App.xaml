@@ -77,37 +77,42 @@
         <SolidColorBrush x:Key="ChipHoverBrush" Color="#FFFFFF" Opacity="0.07" po:Freeze="True"/>
 
         <!-- ===== 검출 박스 (BoxLayer — HUD 오버레이와 앱 안 영상이 같이 쓴다. 처음 그릴 때 한 번 읽는다) =====
-             클래스 색 키 = "Box." + 모델 라벨, 목록에 없는 라벨은 Box.Other. 가장 흔한 car 는 강조색과 같은 계열.
+             클래스 색 키 = "Box." + 모델 라벨, 목록에 없는 라벨은 Box.Other.
+             2026-12-21 시안 '박스 색' 형광색(사용자 선택 — 파스텔이 도로 위에서 묻혔다): 색 계열은 그대로 두고 채도를 끝까지 올렸다. 클래스끼리 · 유고 후보와의 거리는 docs/ui-design.md
              왼쪽 위 클래스별 개수 범례도 같은 글꼴·클래스 색을 쓴다(바탕은 Box.LegendBack) (범례 줄 순서는 아래 클래스 순서 — BoxLayer.LegendOrder) -->
-        <Color x:Key="Box.car">#7CC4FF</Color>
-        <Color x:Key="Box.truck">#FFAB5E</Color>
-        <Color x:Key="Box.pickup">#F09CF0</Color>             <!-- 2026-11-08 8클래스 모델 — 다른 클래스 색과 색상환에서 가장 먼 자홍(300°) -->
-        <Color x:Key="Box.responder">#5BE37D</Color>          <!-- 2026-12-06 10클래스 모델의 출동 차량 — 비어 있던 초록(135°, bicycle 90° · motorcycle 172° 사이). 빨강은 유고 후보(Box.Incident) 몫이라 피했다 -->
-        <Color x:Key="Box.bus">#B9A2FF</Color>
-        <Color x:Key="Box.motorcycle">#5FD8C8</Color>
-        <Color x:Key="Box.scooter">#F6DE6B</Color>
-        <Color x:Key="Box.bicycle">#A8DE73</Color>
-        <Color x:Key="Box.person">#FF7B9A</Color>
+        <Color x:Key="Box.car">#00D5FF</Color>                  <!-- 파랑이 아니라 하늘색 — 파란 노면 표시 · 표지, 차로 구역(Roi.lane)의 파랑과 갈리게 -->
+        <Color x:Key="Box.truck">#FF7A00</Color>
+        <Color x:Key="Box.pickup">#FF38FF</Color>             <!-- 2026-11-08 8클래스 모델 — 다른 클래스 색과 색상환에서 가장 먼 자홍(300°) -->
+        <Color x:Key="Box.responder">#00FF55</Color>          <!-- 2026-12-06 10클래스 모델의 출동 차량 — 비어 있던 초록(140°, bicycle 77° · motorcycle 167° 사이). 빨강은 유고 후보(Box.Incident) 몫이라 피했다 -->
+        <Color x:Key="Box.bus">#8F5BFF</Color>
+        <Color x:Key="Box.motorcycle">#00FFC8</Color>
+        <Color x:Key="Box.scooter">#FFFF00</Color>
+        <Color x:Key="Box.bicycle">#B6FF00</Color>
+        <Color x:Key="Box.person">#FF1F8F</Color>               <!-- 유고 후보 빨강과 가장 헷갈리던 짝이라 자홍 쪽으로 -->
         <Color x:Key="Box.cone">#FFFFFF</Color>               <!-- 2026-12-06 10클래스 모델의 라바콘 — 주황은 truck 과 겹쳐 흰색(반사띠). 관심 클래스 밖에만 쓰이는 Box.Other(#E2E8F0)보다 밝다 -->
         <Color x:Key="Box.Other">#E2E8F0</Color>
-        <!-- 투명도 (2026-11-02 사용자 요청으로 '살짝 더 투명하게': 라벨 바탕 86→72%, 꺾쇠 100→85%, 테두리 40→30%, 꺾쇠 둘레 45→35%). 라벨 글자는 그대로 불투명 -->
+        <!-- 투명도 (2026-11-02 사용자 요청으로 '살짝 더 투명하게': 라벨 바탕 86→72%, 꺾쇠 100→85%, 테두리 40→30%, 꺾쇠 둘레 45→35%). 라벨 글자는 그대로 불투명.
+             꺾쇠 · 테두리는 2026-12-21 시안 '꺾쇠 모양' 에서 다시 또렷하게(85→100%, 30→85%): 꺾쇠를 14 → 8 로 줄이고 작은 물체의 라벨을 빼서, 옅으면 박스가 안 보인다 -->
         <Color x:Key="Box.LabelBack">#B80B1118</Color>        <!-- 라벨 바탕 (불투명도 72%) — 라벨 뒤 영상이 비쳐 보이게 -->
         <Color x:Key="Box.LegendBack">#DB0B1118</Color>       <!-- 범례 바탕 (86% 그대로 — 줄이 여럿인 표라 라벨보다 진하게 둔다) -->
         <Color x:Key="Box.Halo">#59000000</Color>             <!-- 꺾쇠 둘레 어두운 테두리 — 밝은 배경에서도 보이게 (35%) -->
         <Color x:Key="Box.LegendText">#E2E8F0</Color>         <!-- 범례 개수·합계 (TextColor 와 같은 값) -->
         <Color x:Key="Box.LegendSubText">#9AA8BA</Color>      <!-- 범례 머리 '검출' (SubTextColor 와 같은 값) -->
-        <sys:Double x:Key="Box.CornerOpacity">0.85</sys:Double> <!-- 모서리 꺾쇠의 불투명도 -->
-        <sys:Double x:Key="Box.FrameOpacity">0.3</sys:Double> <!-- 꺾쇠 사이를 잇는 1px 테두리의 불투명도 -->
+        <sys:Double x:Key="Box.CornerOpacity">1</sys:Double> <!-- 모서리 꺾쇠의 불투명도 -->
+        <sys:Double x:Key="Box.FrameOpacity">0.85</sys:Double> <!-- 꺾쇠 사이를 잇는 1px 테두리의 불투명도 -->
         <FontFamily x:Key="Box.Font">Cascadia Mono, Consolas, Malgun Gothic</FontFamily>
         <sys:Double x:Key="Box.FontSize">11</sys:Double>
         <!-- 작은 물체의 라벨·꺾쇠 (2026-11-02): 화면에서 물체 크기 √(폭×높이) 가 FullSizeFrom(DIP) 이상이면 기본 크기, 그보다 작으면
              라벨(글자·여백·막대)과 모서리 꺾쇠(굵기·팔 길이의 하한)를 크기에 비례해 줄인다. MinScale 이 하한 (글자 11 → 약 5 — 처음엔 0.6(6.6)이었고 사용자 요청으로 낮췄다, 아래 줄) -->
-        <Color x:Key="Box.Incident">#F87171</Color>           <!-- 유고 후보로 선언된 물체의 박스·라벨 (DangerColor 와 같은 값) — 클래스 색 대신 -->
-        <Color x:Key="Box.ShoulderStop">#FBBF24</Color>       <!-- 갓길 정차(한 단계 낮은 유고 후보)의 박스·라벨 (WarnColor 와 같은 값 — 2026-12-12 시안 '갓길 정차 알림' 안 2). truck 주황(#FFAB5E) · scooter 노랑(#F6DE6B)과 가까워 라벨 글자로 가른다 -->
+        <Color x:Key="Box.Incident">#FF2D2D</Color>           <!-- 유고 후보로 선언된 물체의 박스·라벨 (DangerColor 와 같은 빨강 계열, 영상 위라 더 진하게) — 클래스 색 대신 -->
+        <Color x:Key="Box.ShoulderStop">#FFB800</Color>       <!-- 갓길 정차(한 단계 낮은 유고 후보)의 박스·라벨 (WarnColor 와 같은 호박 계열 — 2026-12-12 시안 '갓길 정차 알림' 안 2). truck 주황 · scooter 노랑과 가까워 라벨 글자로 가른다 -->
         <sys:Double x:Key="Box.FullSizeFrom">48</sys:Double>
         <sys:Double x:Key="Box.MinScale">0.45</sys:Double>   <!-- 2026-11-03: 0.6 → 0.45 (사용자 요청 — 작은 물체를 더 줄이고 아래 TinyOpacity 로 더 옅게) -->
+        <!-- 이 크기(DIP, √(폭×높이))보다 작은 물체는 라벨을 그리지 않고 박스만 (0 = 늘 그린다). 32 면 글자가 11 → 7 아래로 줄어 읽히지 않으면서 이웃 라벨과 겹쳐 영상만 가렸다.
+             유고 후보 · 갓길 정차는 작아도 그린다 (2026-12-21 시안 '작은 박스 라벨' 안 2 — 사용자 선택) -->
+        <sys:Double x:Key="Box.LabelFrom">32</sys:Double>
         <sys:Double x:Key="Box.TinySize">14</sys:Double>       <!-- 이 크기(DIP, √(폭×높이)) 이하는 가장 옅게 (Box.FullSizeFrom 에서 1 로 직선) -->
-        <sys:Double x:Key="Box.TinyOpacity">0.45</sys:Double>  <!-- 가장 작은 물체의 박스·라벨 불투명도 배율 -->
+        <sys:Double x:Key="Box.TinyOpacity">0.75</sys:Double>  <!-- 가장 작은 물체의 박스·라벨 불투명도 배율. 2026-12-21: 0.45 → 0.75 (옅게 한 까닭이던 겹친 라벨이 LabelFrom 으로 없어져 박스는 보이게) -->
 
         <!-- ===== 관심 구역 (RoiLayer·왼쪽 패널 '구역' 목록 — 처음 쓸 때 한 번 읽는다) =====
              키 = "Roi." + 구역 유형(RoiKinds.Key). 색은 박스 클래스 색과 겹치지 않는 계열 — 차로 = 강조색, 갓길 = 호박, 정지선·대기 = 보라, 무시 = 회청(점선) -->
