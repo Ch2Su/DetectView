@@ -12,16 +12,16 @@ using Tracker = DetectView.Tracker;   // OpenCvSharp.Tracker 와 겹친다
 //   첫 줄:   {"video":"test4.mp4","fw":1280,"fh":720,"fps":30,"from_ms":0,"to_ms":null,"model":"…"}
 //   프레임:  {"f":0,"ms":0,"seg":0,"state":"ok","dets":[[id,"truck",0.91,x,y,w,h,1],…]}
 //            state: ok = 추적기에 넣었다 · moving = 화면이 움직이는 중(박스에 번호 없음 — id 0) · blank = 검게 끊긴 구간. seg 는 추적기를 비울 때마다(화면 전환) 는다
-// 사용: tracks <영상> <출력.jsonl> [From=초] [To=초]
+// 사용: tracks <영상> <출력.jsonl> [From=초] [To=초] [Model=경로.onnx] [Gpu=순번]      Model 을 안 주면 저장소의 best.onnx(앱 모델), Gpu 를 안 주면 앱이 고르는 장
 //       frame <영상> <출력.png> <초>      그 시각의 프레임 한 장(그림 그대로) — track_tokens.py sheet 가 그 위에 트랙 번호를 그린다(정답 점을 찍을 차를 고르려고)
 internal static class TrackExport
 {
-    public static int Run(string[] args, Func<Yolo> openModel, Func<Yolo, Mat, List<Det>> detect)
+    public static int Run(string[] args, Func<string?, int?, Yolo> openModel, Func<Yolo, Mat, List<Det>> detect)
     {
         var paths = args.Where(a => !a.Contains('=')).ToArray();
         if (paths.Length < 2)
         {
-            Console.WriteLine("사용법: tracks <영상> <출력.jsonl> [From=초] [To=초]");
+            Console.WriteLine("사용법: tracks <영상> <출력.jsonl> [From=초] [To=초] [Model=경로.onnx] [Gpu=순번]");
             return 2;
         }
         double Opt(string key, double fallback)
@@ -29,12 +29,16 @@ internal static class TrackExport
             string? v = args.FirstOrDefault(a => a.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase));
             return v == null ? fallback : double.Parse(v[(key.Length + 1)..], CultureInfo.InvariantCulture) * 1000;
         }
+        string? Text(string key) => args.FirstOrDefault(a => a.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase))?[(key.Length + 1)..];
+        string? model = Text("Model");
+        int? gpu = Text("Gpu") is string g ? int.Parse(g, CultureInfo.InvariantCulture) : null;
+        if (model != null && !File.Exists(model)) throw new FileNotFoundException(model);   // 틀린 경로로 앱 모델을 재고 있는 줄 모르게
         double fromMs = Opt("From", 0), toMs = Opt("To", double.PositiveInfinity);
 
         using var reader = VideoFileReader.Open(paths[0], hardware: false) ?? throw new FileNotFoundException(paths[0]);
         int fw = (int)reader.FrameWidth, fh = (int)reader.FrameHeight;
         Func<bool> never = () => false;
-        using var yolo = openModel();
+        using var yolo = openModel(model, gpu);
         var meta = yolo.OnnxModel?.CustomMetaData;
 
         using var views = new ViewRegistry();

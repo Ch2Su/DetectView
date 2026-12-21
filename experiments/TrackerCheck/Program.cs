@@ -17,7 +17,7 @@
 //       TrackerCheck inputbench [반복=200]                                          (InputCheck.cs)
 //       TrackerCheck vlm <프레임.png> <x1> <y1> <x2> <y2> <출력 앞부분>            (VlmParity.cs — VLM 그림·요청이 실험과 같은지, check_app_parity.py 가 부른다)
 //       TrackerCheck pixelrule <장면.jsonl> <판정.jsonl>                            (PixelRuleLabel.cs — experiments/PixelRule 의 장면에 앱의 유고 규칙 판정을 붙인다)
-//       TrackerCheck tracks <영상> <출력.jsonl> [From=초] [To=초]                    (TrackExport.cs — 앱 재생 루프처럼 검출·추적해 프레임별 박스를 남긴다, experiments/PixelRule/track_tokens.py 가 읽는다)
+//       TrackerCheck tracks <영상> <출력.jsonl> [From=초] [To=초] [Model=경로.onnx] [Gpu=순번]  (TrackExport.cs — 앱 재생 루프처럼 검출·추적해 프레임별 박스를 남긴다, experiments/PixelRule/track_tokens.py 가 읽는다)
 //       TrackerCheck frame <영상> <출력.png> <초>                                    (TrackExport.cs — 그 시각의 프레임 한 장)
 
 using System.Globalization;
@@ -87,7 +87,7 @@ return args.FirstOrDefault() switch
     "pixelrule" => PixelRuleLabel.Run(args.Skip(1).ToArray()),
     "frame" => TrackExport.Frame(args.Skip(1).ToArray()),
     "readseek" => ReaderCheck.Run(args.Skip(1).ToArray()),
-    "tracks" => TrackExport.Run(args.Skip(1).ToArray(), () => OpenModel(Console.WriteLine), (yolo, bgra) => DetectBgra(yolo, bgra, 0, 0)),
+    "tracks" => TrackExport.Run(args.Skip(1).ToArray(), (model, gpu) => OpenModel(Console.WriteLine, model: model, gpu: gpu), (yolo, bgra) => DetectBgra(yolo, bgra, 0, 0)),
     _ => Usage(),
 };
 
@@ -199,11 +199,15 @@ int SceneScan(string[] paths)
 // ---------- detect: 모든 프레임 검출 → out/<영상>.dets.csv ----------
 // YoloDotNet 의 축소 방식은 본 앱과 같은 쌍선형(InputCheck.AppSampling — 앱 InputSampling 복사본). 검출은 YoloLetterbox 가 레터박스를 직접 만들어
 // 배율 1 로 그려져 이 값이 듣지 않는다. nearest = 2026-11-05 전의 앱(YoloDotNet 이 Nearest 로 직접 줄임 — DetectBgra 의 oldYoloPath)
-Yolo OpenModel(Action<string> log, bool nearest = false)
+// model = 다른 ONNX 로 돌릴 때만(tracks 의 Model= — 새로 학습한 검출기를 견줄 때 저장소의 best.onnx 를 바꾸지 않게).
+// gpu = DXGI 어댑터 순번(tracks 의 Gpu= — 같은 GPU 가 두 장이면 영상을 나눠 돌리게). 안 주면 앱이 고르는 장
+Yolo OpenModel(Action<string> log, bool nearest = false, string? model = null, int? gpu = null)
 {
-    string modelPath = Path.Combine(repo, "best.onnx");
-    var best = GpuAdapters.Best(GpuAdapters.Enumerate()) ?? throw new InvalidOperationException("GPU 어댑터 없음");
-    string gpuName = best.Name;
+    string modelPath = model ?? Path.Combine(repo, "best.onnx");
+    var all = GpuAdapters.Enumerate();
+    var best = (gpu is int g ? all.FirstOrDefault(a => a.Index == g) : GpuAdapters.Best(all))
+               ?? throw new InvalidOperationException(gpu is int no ? $"GPU {no} 이 없음" : "GPU 어댑터 없음");
+    string gpuName = gpu is int shown ? $"{best.Name} (GPU {shown})" : best.Name;
     var device = WindowsMlExecutionProvider.FindDmlDevice(best)   // 본 앱 CreateGpuYolo 와 같은 장 (LUID)
                  ?? throw new InvalidOperationException("고른 어댑터의 DirectML 장치를 찾지 못함");
     var yolo = new Yolo(new YoloOptions
