@@ -41,6 +41,9 @@ namespace DetectView
         // 지금 선언돼 있는 유고 후보(끝 행이 아직 없는 것)의 추적 번호 → 그 행의 검수. 나란히 선 다른 차가 같은 검수를 나눠 쓰지 않게 본다(ReviewStore.PickFor 의 busy).
         // [비우기]로 행이 사라져도 후보는 선언된 채라 그대로 둔다 — 영상을 열 때 · 내릴 때만 비운다
         private readonly Dictionary<int, ReviewMark> _openCandidates = [];
+        // [UI] 보이는 프레임의 추적 구간 첫 번호(Tracker.SessionFirstId — 재생 루프가 행을 넣는 디스패치에서 넘긴다). 이 번호 이상인 후보끼리는 번호가 다르면 다른 차다 —
+        // 같은 구간에서 다른 번호의 후보가 받은 검수는 잇지 않는다 (ReviewStore.HeldByOtherTracks — 2026-12-21 일곱째 리뷰 47번)
+        private int _trackSessionFirst = 1;
 
         // ---------- 열기 · 내리기 ----------
 
@@ -97,8 +100,11 @@ namespace DetectView
                 ? FrameBoxes.Dets.Where(d => d.TrackId > 0 && d.TrackId != e.TrackId && DuplicateBoxes.GroupOf(d.Label) == "vehicle").Select(d => NormBox.Of(d, fw, fh)).ToArray()
                 : [];
             item.OtherBoxes = others;   // 열 때 읽지 못한 파일을 다시 읽어 이을 때도 같은 것으로 고른다 (RetryUnreadReview)
+            // 같은 추적 구간에서 다른 번호의 후보가 받은 검수도 잇지 않는다 — 끝난 후보 옆에 선언된 차가 그 검수를 이어 한쪽을 고르면 다른 쪽 행도 바뀌었다
+            // (2026-12-21 일곱째 리뷰 47번). 선언돼 있는 후보의 것(_openCandidates)도 그대로 본다 — 다시 보는 동안 끝난 후보는 끝 행 없이 구간이 바뀔 수 있다
+            var held = ReviewStore.HeldByOtherTracks(e, _reviewRows.Select(r => (r.Event, r.Review)), _trackSessionFirst);
             var m = ReviewStore.PickFor(e, _reviewRows.Select(r => r.Review).Concat(_review?.Marks ?? []),
-                                        busy: r => _openCandidates.Any(kv => kv.Key != e.TrackId && ReferenceEquals(kv.Value, r)), others)
+                                        busy: r => held.Contains(r) || _openCandidates.Any(kv => kv.Key != e.TrackId && ReferenceEquals(kv.Value, r)), others)
                  ?? new ReviewMark
                  {
                      Src = ReviewMark.SrcCandidate,
@@ -139,13 +145,22 @@ namespace DetectView
             _review = again;
             // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로 (같은 새 검수를 나눠 쓰던 행은 같은 것을 받고, 읽은 표시 하나는 한 차에만).
             // 선언할 때처럼 그 프레임의 다른 차 박스도 본다 — 예전엔 여기서만 빼고 골라, 옆 차 B 만 고른 파일을 먼저 선언된 A 가 가져갔다(A 를 고르면 B 의 기록이 덮였다 — 넷째 리뷰 28번)
-            var swap = ReviewStore.Rematch(_reviewRows.Where(r => r.Event.Kind == ZoneEventKind.Incident && r.Review is { Role: null })
-                                                      .Select(r => (r.Event, r.Review!, r.OtherBoxes)).ToList(), again.Marks);
-            foreach (var r in _reviewRows)
-                if (r.Review is { } fresh && swap.TryGetValue(fresh, out var kept) && kept != null) r.AttachReview(kept);
-            foreach (int track in _openCandidates.Keys.ToList())
-                if (swap.TryGetValue(_openCandidates[track], out var kept) && kept != null) _openCandidates[track] = kept;
+            // 행마다 받은 것으로 바꾼다 — 같은 새 검수를 나눠 쓰던 행이라도 다른 차면 저마다 다른 것을 받는다(일곱째 리뷰 47번 — ReviewStore.Rematch)
+            var rows = _reviewRows.Where(r => r.Event.Kind == ZoneEventKind.Incident && r.Review is { Role: null }).ToList();
+            var kept = ReviewStore.Rematch(rows.Select(r => (r.Event, r.Review!, r.OtherBoxes)).ToList(), again.Marks);
+            var openBefore = new Dictionary<int, ReviewMark>(_openCandidates);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (kept[i] is not { } k) continue;
+                var fresh = rows[i].Review;
+                rows[i].AttachReview(k);
+                // 선언돼 있는 그 후보가 이 행의 새 검수를 들고 있으면 같이 (같은 새 검수를 다른 번호가 들고 있으면 그 번호의 행이 바꾼다)
+                int track = rows[i].Event.TrackId;
+                if (openBefore.TryGetValue(track, out var open) && ReferenceEquals(open, fresh)) _openCandidates[track] = k;
+            }
             UpdateReviewUi();
+            // 판정 줄도 다시 그린다 — 다시 본 후보의 행이 지난 검수를 이었으면 '이 후보는?'이 아니다 (일곱째 리뷰 48번 — 예전엔 행만 바뀌고 판정 줄은 물음으로 남았다)
+            RefreshReviewStrip();
         }
 
         // role: normal · subject · responder · unsure, null = 지우기 (사용자 표시면 표시 자체를 지운다)
@@ -251,13 +266,18 @@ namespace DetectView
 
         private static bool IsClearKey(Key k) => k is Key.D0 or Key.NumPad0;
 
-        // 이벤트 목록에서 고른 행에 1 · 2 · 3 · 0 (MainWindow.Replay.cs 의 EventList_KeyDown 이 Enter 다음에 부른다)
-        private bool HandleReviewKey(EventListItem it, Key key)
+        // 이벤트 목록에서 고른 행에 1 · 2 · 3 · 0 (MainWindow.Replay.cs 의 EventList_KeyDown 이 Enter 다음에 부른다).
+        // 눌린 채 이어 오는 키(repeat — 키 반복)는 받지 않는다: 첫 0 이 '다시 읽어 지난 검수를 이었다'고 알리고 멈춘 뒤 반복된 0 이 그 검수를 곧바로 지웠다
+        // (2026-12-21 일곱째 리뷰 48번 — Test-Incident 10 바). 반복도 처리한 것으로 돌려 목록이 글자 찾기로 다른 행을 고르지 않게 한다
+        private bool HandleReviewKey(EventListItem it, Key key, bool repeat)
         {
             if (!it.Reviewable || Keyboard.Modifiers != ModifierKeys.None) return false;
-            if (RoleForKey(key) is { } role) { SetReview(it, role); return true; }
-            if (IsClearKey(key)) { SetReview(it, null); return true; }
-            return false;
+            bool clear = IsClearKey(key);
+            var role = RoleForKey(key);
+            if (role == null && !clear) return false;
+            if (repeat) return true;
+            SetReview(it, clear ? null : role);
+            return true;
         }
 
         // ---------- 행의 칩 메뉴 ----------
@@ -386,9 +406,11 @@ namespace DetectView
             return cands.FirstOrDefault(r => r.Event.Ms > afterMs) ?? cands.FirstOrDefault();
         }
 
-        // 그 행을 골라 보이고 다시 본다
+        // 그 행을 골라 보이고 다시 본다. 목록에서 밀려난 행(로그 · 검수 행엔 남아 있다)이면 먼저 목록 맨 위에 되살린다 — 예전엔 보이는 행일 때만 골라,
+        // 밀려난 후보를 [검수] → '검수 전 후보 다시 보기'로 보면 앞서 골라 둔 다른 행이 고른 채 남아 목록에서 누른 숫자가 그 행으로 갔다 (2026-12-21 일곱째 리뷰 49번 — Test-Incident 14)
         private void ReplayRow(EventListItem it)
         {
+            EnsureRowShown(it);
             if (_eventItems.Contains(it))
             {
                 EventList.SelectedItem = it;
@@ -626,7 +648,7 @@ namespace DetectView
             if (_stripItem == null || ReviewStrip.Visibility != Visibility.Visible) return;
             if (e.Key == Key.Escape) { HideReviewStrip(); e.Handled = true; return; }
             if (Keyboard.FocusedElement is TextBox) return;
-            e.Handled = HandleReviewKey(_stripItem, e.Key);
+            e.Handled = HandleReviewKey(_stripItem, e.Key, e.IsRepeat);
         }
     }
 }

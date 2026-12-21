@@ -19,6 +19,8 @@ namespace DetectView
     ///   vlm-fake          VLM 설명이 진짜 Ollama 대신 0.6초 뒤 정해진 답을 낸다 — 단서 출동 차량·차로 위 사람·앞에 선 차, 설명에 받은 그림 크기
     ///   vlm-down          VLM 설명이 켜지기는 하지만 부를 때마다 0.1초 뒤 '연결 안 됨'으로 실패한다 (모델 미리 올리기·내리기도 곧바로 실패)
     ///   vlm-absent        VLM 설명을 켤 때의 확인이 'Ollama 가 꺼져 있음'으로 실패한다
+    ///   vlm-off-late      재생 루프가 VLM 이 켜진 것을 보고 유고 후보 그림을 떼기 직전에 [VLM 설명]을 끈다(프로세스당 한 번) — 끈 VLM 이 그 후보 행에 붙지 않는지
+    ///                     (Test-VlmAnnotation 7 — 2026-12-21 일곱째 리뷰 52번. 평소엔 켜짐을 본 순간과 그림을 떼는 사이의 틈)
     ///   vlm-main-gpu-9    진짜 Ollama 에 main_gpu 9(범위 밖)를 보낸다 — Ollama 가 500 을 내면 순번 없이 다시 불러 모델을 올리고 상태바를 바로잡는지.
     ///                     진짜 Ollama·모델이 있어야 해서 UI 테스트엔 없다(손으로 — docs/vlm-annotation.md '올릴 GPU')
     ///   trt-prep-fail     TensorRT 준비가 짝 모델 확인 2.5초 뒤 실패한다 — 그사이 다른 장치를 고른 뒤 앞 준비가 실패하는 길(Test-NpuSwitch)
@@ -34,6 +36,10 @@ namespace DetectView
     ///                     그사이 누른 [정밀 분석]의 결과를 그 프레임이 덮지 않는지(Test-FileDetectFault 8 — 평소엔 수 ms 틈이라 가끔만 걸렸다)
     ///   file-seek-late    파일 재생 루프가 기다리는 시크를 꺼내기 직전에 1초 쉰다 — [다시 보기]가 실어 둔 구간을 루프가 꺼내기 전에 다른 곳으로 옮기면
     ///                     그 구간이 새 시크에 실려 가지 않는지(Test-FileDetectFault 9 — 평소엔 한 프레임 남짓한 틈)
+    ///   replay-seek-late  다시 보기가 실린 시크를 파일에 건 직후(그 구간을 꺼내 보이기 전) 새 시크(같은 후보의 [다시 보기])를 3초까지 기다린다(프로세스당 한 번) —
+    ///                     새 다시 보기가 이어지는지(Test-FileDetectFault 9h — 2026-12-21 일곱째 리뷰 51번. 평소엔 한 프레임 남짓한 틈 — grab 으로 시크하는 VFR 파일은 수 초)
+    ///   analysis-stop-late 검출이 열 번 이어서 실패해 '분석 중단'을 UI 로 보내기 직전에 새 시크를 5초까지 기다린다(프로세스당 한 번) — 알림 전에 옮긴 자리에서
+    ///                     이어 분석하는지(Test-FileDetectFault 6 마 — 2026-12-21 일곱째 리뷰 53번. 평소엔 알림을 보내는 수 ms 틈)
     ///   file-loop-throw   파일 재생 루프가 영상 3.0초 이상인 첫 프레임에서 분석 단계 직전에 한 번 예외(검출 실패와 달리 루프가 받아 두지 않던 자리) —
     ///                     재생을 멈춘 것으로 되돌리고 사유를 알린 뒤, 다시 재생하면 이어 가는지(Test-FileDetectFault 10). 멈춘 채 옮긴 한 장에서 터지면
     ///                     [정밀 분석]이 화면에 나온 적 없는 그 한 장이 아니라 보이던 프레임을 분석하는지(Test-FileDetectFault 10b)
@@ -80,6 +86,11 @@ namespace DetectView
     ///                     다시 만들기 전에 FPS 칸에 '캡처 오류'가 뜨는지(Test-ScreenHud 2e — 화면에 다른 움직임이 있으면 결함 없이는 시간 초과가 끼지 않는다)
     ///   dxgi-map-once-static HUD 의 첫 매핑 2초 뒤 매핑이 한 번만 실패하고, 그 뒤로는 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼) — 새 화면이 없어도
     ///                     복사해 둔 화면을 다시 매핑해 '캡처 오류'에 머물지 않는지(Test-ScreenHud 2f — 2026-12-20 여섯째 리뷰 43번)
+    ///   dxgi-map-once-resize dxgi-map-once-static 과 같이 매핑이 한 번 실패하고 화면이 멈춘 것처럼 되며, 실패 뒤 첫 캡처에서 복제를 버려 다시 복제가 해상도가 바뀐 것처럼
+    ///                     복사해 둔 화면(스테이징)을 새로 만든다 — 매핑 실패가 남지 않아 '캡처 오류'에 머물지 않는지(Test-ScreenHud 2g — 2026-12-21 일곱째 리뷰 55번)
+    ///   dxgi-map-fail-window 프로세스의 첫 매핑 2초 뒤부터 14초까지 모든 DXGI 캡처의 매핑이 실패한다(GDI 로 넘어간 뒤 DXGI 로 돌아갈 수 있게) — dxgi-probe-pause 와 함께
+    ///   dxgi-probe-pause  GDI 에서 DXGI 로 돌아가기 전 확인이 화면을 받은 순간 일시정지한다(프로세스당 한 번) — 멈춘 동안 DXGI 로 바꾸지 않고 재개하면 바꾸는지
+    ///                     (Test-ScreenHud 2h — 2026-12-21 일곱째 리뷰 54번. 평소엔 확인하는 0.5초 안의 틈)
     ///   event-rows-2      이벤트 목록을 2행까지만 둔다(평소 2000) — 목록이 넘쳐 오래된 행이 빠져도 [CSV 저장]이 처음부터 쓰는지 짧은 영상으로(Test-ZoneEvents)
     ///   close-log         창을 닫을 때 정리(OnClosed)가 끝까지 돌았으면 종료 코드 77 — 재생 중에 닫아도 루프를 기다린 뒤의 정리가 도는지(Test-FileDetectFault)
     /// HUD·파일·SAHI 훅은 모두 [Conditional("DEBUG")] 라 Release 에선 부르는 코드째 컴파일되지 않는다 (환경 변수도 읽지 않음). HUD 훅은 HUD 캡처 루프 스레드에서만,
@@ -187,6 +198,51 @@ namespace DetectView
         {
 #if DEBUG
             if (Has("replay-vfr-reseek")) WaitUntil(newReplay, 3000);
+#endif
+        }
+
+        /// <summary>[재생 루프, _captureLock 안] 다시 보기가 실린 시크를 파일에 건 직후(그 구간을 꺼내 보이기 전) — replay-seek-late 면 새 시크(newSeek — 다른 [다시 보기])를
+        /// 3초까지 기다린다(프로세스당 한 번). grab 으로 시크하는 VFR 파일이 목표를 따라가는(수 초) 동안처럼 (MainWindow.Playback.cs ApplyPendingSeek)</summary>
+        [Conditional("DEBUG")]
+        public static void ReplaySeekLate(bool replaySeek, Func<bool> newSeek)
+        {
+#if DEBUG
+            if (!replaySeek || s_replaySeekLateDone || !Has("replay-seek-late")) return;
+            s_replaySeekLateDone = true;
+            WaitUntil(newSeek, 3000);
+#endif
+        }
+
+        /// <summary>[재생 루프] 검출이 이어서 실패해 '분석 중단'을 UI 로 보내기 직전 — analysis-stop-late 면 새 시크(newSeek)를 5초까지 기다린다(프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void AnalysisStopLate(Func<bool> newSeek)
+        {
+#if DEBUG
+            if (s_analysisStopLateDone || !Has("analysis-stop-late")) return;
+            s_analysisStopLateDone = true;
+            WaitUntil(newSeek, 5000);
+#endif
+        }
+
+        /// <summary>[재생 루프] VLM 이 켜진 것을 보고 유고 후보 그림을 떼기 직전 — vlm-off-late 면 그 순간 사용자가 [VLM 설명]을 끈 것처럼 turnOff 를 부른다(프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void VlmOffLate(Action turnOff)
+        {
+#if DEBUG
+            if (s_vlmOffDone || !Has("vlm-off-late")) return;
+            s_vlmOffDone = true;
+            turnOff();
+#endif
+        }
+
+        /// <summary>[HUD 루프] GDI 에서 DXGI 로 돌아가기 전 확인이 화면을 받았다 — dxgi-probe-pause 면 그 순간 사용자가 일시정지한 것처럼 pause 를 부른다(프로세스당 한 번)</summary>
+        [Conditional("DEBUG")]
+        public static void DxgiProbeGot(Action pause)
+        {
+#if DEBUG
+            if (s_probePauseDone || !Has("dxgi-probe-pause")) return;
+            s_probePauseDone = true;
+            pause();
 #endif
         }
 
@@ -423,7 +479,13 @@ namespace DetectView
         /// dxgi-map-fail-all: 프로세스의 첫 매핑 2초 뒤부터 모든 캡처에서 늘 참 — 다시 만든 캡처도 매핑만 실패한다(생성은 되고 새 화면도 받는다)</summary>
         public static bool DxgiMapFail(object capture)
         {
-            if (Has("dxgi-map-once-static"))
+            if (Has("dxgi-map-fail-window"))
+            {
+                if (s_mapFailFirst == 0) s_mapFailFirst = Stopwatch.GetTimestamp();
+                double ms = Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds;
+                return ms is >= 2000 and < 14000;
+            }
+            if (Has("dxgi-map-once-static") || Has("dxgi-map-once-resize"))
             {
                 if (s_mapFailFirst == 0) s_mapFailFirst = Stopwatch.GetTimestamp();
                 if (s_mapOnceDone || Stopwatch.GetElapsedTime(s_mapFailFirst).TotalMilliseconds < 2000) return false;
@@ -438,6 +500,15 @@ namespace DetectView
 
         /// <summary>[HUD 루프] dxgi-map-once-static: 그 한 번의 매핑 실패 뒤로 늘 참 — 부르는 쪽이 받은 화면을 새 화면으로 치지 않는다(화면이 멈춘 것처럼 — 새 화면 없이 돌아간다)</summary>
         public static bool DxgiStaticScreen() => s_mapOnceDone;
+
+        /// <summary>[HUD 루프] dxgi-map-once-resize: 그 한 번의 매핑 실패 뒤 처음 한 번 참 — 부르는 쪽이 복제를 버리고(접근 상실처럼) 다시 복제가 해상도가 바뀐 것처럼
+        /// 스테이징(복사해 둔 화면)을 새로 만든다(만들기는 된다). 그 뒤는 dxgi-map-once-static 처럼 멈춘 화면</summary>
+        public static bool DxgiResizeAfterMapFail()
+        {
+            if (!s_mapOnceDone || s_resizeDone || !Has("dxgi-map-once-resize")) return false;
+            s_resizeDone = true;
+            return true;
+        }
 
         private enum FakeVlmMode { Answer, Down, Absent }
 
@@ -501,6 +572,11 @@ namespace DetectView
         private static bool s_mapOnceDone;        // dxgi-map-once-static — 한 번 실패시켰다 (HUD 루프 스레드만)
         private static bool s_fileSeekDone;       // file-detect-seek — 프로세스당 한 번
         private static bool s_replayVfrDone;      // replay-vfr-reseek — 프로세스당 한 번
+        private static bool s_replaySeekLateDone; // replay-seek-late — 프로세스당 한 번
+        private static bool s_analysisStopLateDone; // analysis-stop-late — 프로세스당 한 번
+        private static bool s_vlmOffDone;         // vlm-off-late — 프로세스당 한 번
+        private static bool s_probePauseDone;     // dxgi-probe-pause — 프로세스당 한 번
+        private static bool s_resizeDone;         // dxgi-map-once-resize — 한 번 (HUD 루프 스레드만)
 #endif
     }
 }

@@ -7,7 +7,8 @@ using DetectView;
 //   돌발 여부(incident)가 다시 열어도 그대로인가 · 나란히 선 두 차가 검수 하나를 나눠 쓰지 않는가 · 읽지 못한 파일을 덮어쓰지 않는가 ·
 //   저장된 사용자 표시를 어느 프레임에서 되살리는가 · 그려 둔 박스(Det.Held)가 '같게 보인다'에서 갈리는가 ·
 //   다른 화면(뷰)의 같은 자리를 같은 후보로 보지 않는가 · 읽지 못했던 파일을 다시 읽어 이을 때도 그 프레임의 다른 차를 보는가 (2026-12-19 넷째 리뷰 27 · 28번) ·
-//   같은 새 검수를 나눠 쓰던 행 가운데 뒤 선언하고만 맞는 검수도 잇는가 · 앱이 모르는 역할의 앱 표시를 손으로 쓴 표시로 두는가 (2026-12-20 여섯째 리뷰 38 · 46번).
+//   같은 새 검수를 나눠 쓰던 행 가운데 뒤 선언하고만 맞는 검수도 잇는가 · 앱이 모르는 역할의 앱 표시를 손으로 쓴 표시로 두는가 (2026-12-20 여섯째 리뷰 38 · 46번) ·
+//   같은 추적 구간에서 끝난 옆 차의 검수를 잇지 않는가 · 다시 읽어 이을 때 같은 새 검수를 나눠 쓰던 다른 차가 저마다 제 검수를 받는가 (2026-12-21 일곱째 리뷰 47번).
 // 보지 않는 것: 화면 쪽 배선(선언돼 있는 후보의 번호 → 검수 사전 · 이 프레임의 다른 차 박스를 넘기는 것 · 고르기 직전 다시 읽기) — Test-Incident 가 본다
 static class ReviewCheck
 {
@@ -43,6 +44,8 @@ static class ReviewCheck
             RematchAfterReread(check);
             RematchSharedFresh(check);
             UnknownRole(check, dir);
+            OtherTrackSameSession(check);
+            RematchSplit(check);
         }
         finally { try { Directory.Delete(dir, recursive: true); } catch { } }
     }
@@ -329,13 +332,12 @@ static class ReviewCheck
         var freshA = Cand(boxA, 5200, null, track: 6);
         var freshB = Cand(boxB, 5400, null, track: 7);
         var swap = ReviewStore.Rematch([(evA, freshA, new[] { boxB }), (evB, freshB, new[] { boxA })], [markB]);
-        var a = swap.GetValueOrDefault(freshA);
-        var b = swap.GetValueOrDefault(freshB);
+        var a = swap[0];
+        var b = swap[1];
         var evB2 = Declared(B(0.361, 0.401), 5600, 15);
         var swap2 = ReviewStore.Rematch([(evB, freshB, new[] { boxA }), (evB2, freshB, new[] { boxA })], [markB]);
-        var b2 = swap2.GetValueOrDefault(freshB);
-        check(a == null && ReferenceEquals(b, markB) && ReferenceEquals(b2, markB),
-            $"17) 다시 읽은 B 의 검수는 먼저 선언된 옆 차 A 가 가져가지 않는다 — A→{Of(a)} · B→{Of(b)} · B 를 나눠 쓰던 두 행→{Of(b2)}");
+        check(a == null && ReferenceEquals(b, markB) && ReferenceEquals(swap2[0], markB) && ReferenceEquals(swap2[1], markB),
+            $"17) 다시 읽은 B 의 검수는 먼저 선언된 옆 차 A 가 가져가지 않는다 — A→{Of(a)} · B→{Of(b)} · B 를 나눠 쓰던 두 행→{Of(swap2[0])} · {Of(swap2[1])}");
         string Of(ReviewMark? m) => m == null ? "없음" : ReferenceEquals(m, markB) ? "B 의 검수" : "?";
     }
 
@@ -349,9 +351,9 @@ static class ReviewCheck
         var fresh = Cand(box1, 5400, null, track: 7);
         var mark = Cand(box2, 20400, "subject", track: 15);   // 뒤 선언 때 고른 검수 (from 15.4초 — 앞 선언과는 구간이 안 겹친다)
         var swap = ReviewStore.Rematch([(ev1, fresh, Array.Empty<NormBox>()), (ev2, fresh, Array.Empty<NormBox>())], [mark]);
-        var got = swap.GetValueOrDefault(fresh);
+        var got = swap[0];
         bool firstAlone = ReviewStore.SameCandidate(mark, ev1);
-        check(!firstAlone && ReferenceEquals(got, mark),
+        check(!firstAlone && ReferenceEquals(got, mark) && ReferenceEquals(swap[1], mark),
             $"18) 같은 새 검수를 나눠 쓰던 두 행 — 뒤 선언하고만 맞는 파일의 검수도 잇는다 (앞 선언과 같은 후보 {firstAlone}) → {(got == null ? "없음" : ReferenceEquals(got, mark) ? "그 검수" : "?")}");
     }
 
@@ -376,5 +378,42 @@ static class ReviewCheck
         bool verbatim = pending != null && pending["src"]?.GetValue<string>() == "candidate" && pending["track"]?.GetValue<int>() == 7 && pending["from"]?.GetValue<double>() == 0.4;
         check(read == 2 && roles && saved?.Count == 3 && verbatim,
             $"19) 모르는 역할(pending)의 앱 표시는 손으로 쓴 표시로 둔다 — 앱 표시로 읽은 수 {read} (role 없음 → subject · both 그대로 {roles}) · 저장한 표시 {saved?.Count} · pending 글자 그대로 {verbatim}");
+    }
+
+    // 20) 같은 추적 구간(추적기를 비운 뒤)에서 다른 번호의 후보가 받은 검수는 잇지 않는다 (2026-12-21 일곱째 리뷰 47번 — 예전엔 지금 선언돼 있는 후보의 것만 막아,
+    //     A 가 끝난 뒤 바로 옆에 선언된 B 가 A 의 검수를 이어 B 를 고르면 A 의 행도 바뀌었다). 구간이 바뀐 뒤(시크 — 새 번호)의 같은 차와 같은 번호는 그대로 잇는다
+    private static void OtherTrackSameSession(Action<bool, string> check)
+    {
+        NormBox boxA = B(0.30, 0.40), boxB = B(0.36, 0.40);
+        var markA = Cand(boxA, 5200, "normal", track: 6);
+        var evA = Declared(boxA, 5200, 6);
+        var rowsA = new[] { (evA, (ReviewMark?)markA) };
+        var evB = Declared(boxB, 9000, 7);                       // A 가 끝난 뒤 같은 구간(첫 번호 1)에서 옆 차
+        var heldB = ReviewStore.HeldByOtherTracks(evB, rowsA, sessionFirstTrack: 1);
+        var b = ReviewStore.PickFor(evB, [markA], busy: heldB.Contains);
+        var evA2 = Declared(B(0.302, 0.401), 9000, 15);          // 시크 뒤(첫 번호 12) 같은 차
+        var heldA2 = ReviewStore.HeldByOtherTracks(evA2, rowsA, sessionFirstTrack: 12);
+        var a2 = ReviewStore.PickFor(evA2, [markA], busy: heldA2.Contains);
+        var evA3 = Declared(boxA, 9000, 6);                      // 같은 구간에서 같은 번호로 다시 선 같은 차
+        var heldA3 = ReviewStore.HeldByOtherTracks(evA3, rowsA, sessionFirstTrack: 1);
+        var a3 = ReviewStore.PickFor(evA3, [markA], busy: heldA3.Contains);
+        check(b == null && ReferenceEquals(a2, markA) && ReferenceEquals(a3, markA),
+            $"20) 같은 추적 구간에서 끝난 옆 차 A 의 검수는 B 가 잇지 않는다 · 시크 뒤 새 번호의 A · 같은 번호의 A 는 잇는다 — B→{(b == null ? "없음(새 검수)" : "A 의 검수")} · 시크 뒤 A→{(a2 == null ? "없음" : "A 의 검수")} · 같은 번호 A→{(a3 == null ? "없음" : "A 의 검수")}");
+    }
+
+    // 21) 다시 읽어 이을 때 같은 새 검수를 나눠 쓰던 두 행이 서로 다른 읽은 표시를 고르면(시크 뒤 같은 자리에 선 옆 차가 앞 차의 새 검수를 이었다) 저마다 제 것을 받는다
+    //     (2026-12-21 일곱째 리뷰 47번 — 예전엔 묶음 전체에 가장 많이 겹친 하나를 줘, 두 행이 모두 A 의 검수를 받고 B 의 검수는 '검수 전'으로 남았다)
+    private static void RematchSplit(Action<bool, string> check)
+    {
+        NormBox boxA = B(0.30, 0.40), boxB = B(0.36, 0.40);
+        var markA = Cand(boxA, 5200, "normal", track: 6);
+        var markB = Cand(boxB, 5400, "subject", track: 15);
+        var evA = Declared(boxA, 5200, 6);
+        var evB = Declared(boxB, 5400, 15);
+        var fresh = Cand(boxA, 5200, null, track: 6);
+        var got = ReviewStore.Rematch([(evA, fresh, Array.Empty<NormBox>()), (evB, fresh, Array.Empty<NormBox>())], [markA, markB]);
+        check(ReferenceEquals(got[0], markA) && ReferenceEquals(got[1], markB),
+            $"21) 같은 새 검수를 나눠 쓰던 두 차가 다시 읽은 파일에서 저마다 다른 검수를 고르면 저마다 받는다 — A→{Of(got[0])} · B→{Of(got[1])}");
+        string Of(ReviewMark? m) => m == null ? "없음" : ReferenceEquals(m, markA) ? "A 의 검수" : ReferenceEquals(m, markB) ? "B 의 검수" : "?";
     }
 }

@@ -20,8 +20,6 @@ namespace DetectView
         private const double ReplayLeadMs = 2000;   // 멈추기 시작하기 이만큼 전부터
         private const double ReplayTailMs = 2000;   // 선언 이만큼 뒤까지
 
-        // UI → 재생 루프: 다음에 꺼낼 시크에 실린 다시 보기 구간 (참조 교체 — 루프가 ApplyPendingSeek 로 시크를 꺼낼 때 같이 꺼낸다 — 읽는 쪽이 다시 시크하라 하면 루프가 되건다)
-        private ReplayRange? _replayPending;
         private bool _replayActive;          // [UI] 다시 보기 중 (끝나거나 다른 곳으로 옮기면 내린다 — 루프가 알린다)
         private string? _replayNote;         // [UI] 상태바에 띄운 다시 보기 문구 — 그대로일 때만 걷는다
         private string _statusBeforeReplay = "";
@@ -51,7 +49,7 @@ namespace DetectView
                 e.Handled = true;
                 return;
             }
-            e.Handled = HandleReviewKey(it, e.Key);   // 검수 1 · 2 · 3 · 0 (MainWindow.Review.cs)
+            e.Handled = HandleReviewKey(it, e.Key, e.IsRepeat);   // 검수 1 · 2 · 3 · 0 (MainWindow.Review.cs)
         }
 
         // 행에서 다시 보기 — 끝나면 판정 줄이 그 행을 묻는다 (MainWindow.Review.cs)
@@ -72,9 +70,8 @@ namespace DetectView
             if (TestFaults.ReplayToEnd()) end = double.MaxValue;   // 시험용: 구간 끝을 영상 길이로 — 파일 끝에 닿아 끝나는 다시 보기 (DETECTVIEW_TEST_FAULTS=replay-to-end)
 #endif
             if (_durationMs > 0) end = Math.Min(end, _durationMs);
-            // 구간을 시크보다 먼저 놓는다 — 루프는 시크를 꺼낸 뒤에 이것을 꺼낸다 (거꾸로면 시크만 먼저 꺼내 다시 보기 없이 지나갈 수 있다)
-            Volatile.Write(ref _replayPending, new ReplayRange(start, end));
-            SeekToMs(start, replay: true);
+            // 구간은 시크 요청에 실어 한 번에 넘긴다 — 루프가 시크를 꺼낼 때 같이 꺼낸다 (MainWindow.Playback.cs SeekRequest)
+            SeekToMs(start, new ReplayRange(start, end));
             if (_durationMs > 0)
             {
                 _isPlaybackUpdatingSlider = true;
@@ -97,7 +94,7 @@ namespace DetectView
             // 시크를 꺼내지 않은 화면이 구간 끝에 멈춰 있었다 (2026-12-19 넷째 리뷰 30번)
             if (SeekPending)
             {
-                if (Volatile.Read(ref _replayPending) == null) OnReplayCancelled();
+                if (!ReplayQueued) OnReplayCancelled();
                 if (_isPlaying) _playSignal.Set();   // 루프가 내린 신호 — 재생 중이던 채로 잇는다
                 return;
             }

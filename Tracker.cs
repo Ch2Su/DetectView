@@ -103,6 +103,10 @@ namespace DetectView
         private int _nextId = 1;
         private double _lastMs = double.NegativeInfinity;
 
+        /// <summary>지금 추적 구간(마지막으로 비운 뒤 — <see cref="Reset"/> · 시각이 뒤로 감)에서 처음 줄 번호. 이 번호 이상인 트랙끼리만 '번호가 다르면 다른 물체'다
+        /// (검수 잇기 — ReviewStore.HeldByOtherTracks)</summary>
+        public int SessionFirstId { get; private set; } = 1;
+
         /// <summary>살아 있는 트랙 (이번 프레임에 안 보였어도 공백 허용 시간 안이면 포함).</summary>
         public IReadOnlyList<Track> Tracks => _tracks;
 
@@ -203,6 +207,7 @@ namespace DetectView
         {
             _tracks.Clear();
             _lastMs = double.NegativeInfinity;
+            SessionFirstId = _nextId;
         }
 
         /// <summary>한 프레임 안의 두 박스가 한 물체의 중복 출력인지 (이 추적기의 파라미터로 <see cref="DuplicateBoxes.IsDuplicate"/>).</summary>

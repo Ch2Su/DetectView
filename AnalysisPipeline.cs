@@ -46,8 +46,9 @@ namespace DetectView
     /// <param name="ShoulderIncidents">지금 선언된 갓길 정차 수</param>
     /// <param name="Fed">추적기에 넣었다 (화면이 움직이는 중 · 검은 끊김 · 검출 실패면 거짓)</param>
     /// <param name="ViewChanged">이 프레임에서 화면이 바뀌어 추적기를 비웠다</param>
+    /// <param name="TrackSession">지금 추적 구간의 첫 번호(<see cref="Tracker.SessionFirstId"/>) — 이 번호 이상인 후보끼리만 번호가 다르면 다른 차다(검수 잇기)</param>
     internal readonly record struct AnalysisStep(List<Det> Dets, List<Det> Tracked, List<ZoneEvent>? Events, List<ZoneEvent>? IncidentEvents,
-        SceneBadgeKind Badge, string BadgeText, int ViewNow, int LaneIncidents, int ShoulderIncidents, bool Fed, bool ViewChanged);
+        SceneBadgeKind Badge, string BadgeText, int ViewNow, int LaneIncidents, int ShoulderIncidents, bool Fed, bool ViewChanged, int TrackSession);
 
     /// <summary>
     /// 검출 뒤의 분석 단계 (2026-12-13 — 재생 루프 PlaybackLoop 에서 꺼냈다): 화면 전환 감지 → 화면 식별·자세 지켜보기(<see cref="ViewSession"/>) → 추적기 →
@@ -301,7 +302,7 @@ namespace DetectView
             if (events is { Count: 0 }) events = null;
 
             return new AnalysisStep(dets, tracked, events, incidentEvents, _badge, _badgeText, _session?.ViewNow ?? 0,
-                _incidents.ActiveCountOf(RoiKind.Lane), _incidents.ActiveCountOf(RoiKind.Shoulder), feed, changedNow);
+                _incidents.ActiveCountOf(RoiKind.Lane), _incidents.ActiveCountOf(RoiKind.Shoulder), feed, changedNow, _tracker.SessionFirstId);
         }
 
         /// <summary>

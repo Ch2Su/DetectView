@@ -31,12 +31,16 @@
 #          예전엔 누르기 직전에 다시 읽은 '검수 끝'을 뒤집어 빈 기록이 되고 파일이 지워졌다. 메뉴는 읽지 못한 채의 '검수 전'이라 누른 뜻은 '검수 끝')
 #      마) 잠근 채 다시 열고 잠금을 푼 뒤 '검수 전'으로 보이는 후보 행에 0 → 파일에 있던 그 후보의 검수를 지우지 않는다(다시 읽어 이은 것을 상태바에 알림 — 2026-12-20 여섯째 리뷰 37번.
 #          예전엔 누르기 직전에 다시 읽어 이은 검수를 곧바로 지웠다: 메뉴의 [검수 지우기]는 꺼져 있던 행이다)
+#      바) 마) 와 같은 꼴에서 그 후보를 다시 본 뒤(판정 줄 '이 후보는?') 0 을 누른 채 둔다 → 첫 0 은 이은 검수를 알리고 판정 줄도 그 검수로 바뀐다.
+#          눌린 채 이어 오는 0(키 반복)은 받지 않는다 (2026-12-21 일곱째 리뷰 48번 — 예전엔 판정 줄이 '이 후보는?'인 채 남고 반복된 0 이 방금 이은 검수를 지웠다)
 #   11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도(truck,heavy) CSV 의 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않았다)
 #   12) 다시 보는 구간이 파일 끝에 닿아 끝남(Debug 만 — 결함 replay-to-end 가 구간 끝을 영상 길이로): 끝 프레임은 영상 길이보다 앞이라 구간 끝에 못 닿고 끝에 닿는다 →
 #      보통 다시 보기 끝처럼 판정 줄이 그 후보를 묻고, 상태바 '다시 보기 끝 — 영상 끝 00:30.x 에서 멈춤 (재생하면 처음부터)', 다시 재생하면 처음부터
 #      (2026-12-18 둘째 리뷰 20번, 사용자 선택 — 예전엔 다시 보기를 그만둔 것으로 쳐 판정 줄 없이 '재생 완료'였다. 영상 끝 2초 안에 선언된 후보에서 난다)
 #   13) 목록에서 밀려난 사용자 표시 행(Debug 만 — 결함 event-rows-2 로 목록을 2행으로): 손으로 쓴 사용자 표시 셋(1 · 2 · 3초)을 재생이 지나 첫 행이 밀려난 뒤
 #      멈춰 1초로 옮기면 그 표시의 행이 다시 목록에 보인다 (2026-12-20 여섯째 리뷰 45번 — 예전엔 밀려난 행도 검수 행으로 남아 '이미 행이 있다'로 보고 다시 넣지 않았다)
+#   14) 목록에서 밀려난 후보를 [검수] → '검수 전 후보 다시 보기'로 다시 본 뒤 목록에서 1(Debug 만 — event-rows-2): 그 후보 행이 다시 목록에 보이고 골라져 '정상'이 그 후보에 간다
+#      (2026-12-21 일곱째 리뷰 49번 — 예전엔 밀려난 행은 고르지 못해, 골라 두었던 사용자 표시 행이 '정상'이 되고 후보는 검수 전으로 남았다)
 #   5) CSV: incident 행(Z1 · lane · 멈춤 5000ms 이상)과 incident_end 행 (다시 보기는 CSV 에도 안 쌓인다) · 사용자 표시는 user_mark 행
 #   6) 시크(2초): 그 위치에서 다시 세어 8초 안에 유고 후보가 다시 선언되고(그 행엔 고른 검수 '돌발'이 그대로 — 같은 후보를 자리·멈춘 구간으로 알아본다 ·
 #      저장된 사용자 표시는 재생이 지나면 다시 행으로), 선언 중에 다시 시크하면 '관찰 끊김 (시크)' 행
@@ -102,6 +106,12 @@ function Click-At([double]$X, [double]$Y) {
     $In::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
 }
 function Press-Key([byte]$Vk) { $In::keybd_event($Vk, 0, 0, [UIntPtr]::Zero); $In::keybd_event($Vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+# 누른 채 둔 키 — 떼기 전에 누름이 한 번 더 온다(WPF 는 그것을 키 반복 IsRepeat 로 받는다)
+function Hold-Key([byte]$Vk) {
+    $In::keybd_event($Vk, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
+    $In::keybd_event($Vk, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 80
+    $In::keybd_event($Vk, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
+}
 # 영상 칸(ZoneLayer 의 UIA 영역) 안에 프레임(test4 1280×720)이 Uniform 으로 가운데 놓인다 — 프레임 0~1 좌표 → 화면 좌표
 function Get-FrameMap($Layer, [double]$FrameW = 1280, [double]$FrameH = 720) {
     $r = $Layer.Current.BoundingRectangle
@@ -603,6 +613,38 @@ try {
         ($warned -and $shownE -and $null -ne $rowE -and $candE0.Count -ge 1 -and $candE1.Count -eq $candE0.Count -and $chipE -ne '검수 전' -and (NameOf $status) -like '*다시 읽어 지난 검수를 이었습니다*') `
         "잠긴 채 열림 $warned · 검수 전 칩 $shownE · 행 $($null -ne $rowE) · 후보 검수 $($candE0.Count) → $($candE1.Count) · 칩='$chipE' · 상태='$(NameOf $status)'"
 
+    # 바) 같은 꼴에서 후보를 다시 본 뒤 0 을 누른 채 둠 (2026-12-21 일곱째 리뷰 48번) — 첫 0 은 다시 읽어 이은 검수를 알리고(마) 판정 줄도 그 검수로 바뀐다.
+    #     눌린 채 이어 오는 0(키 반복)은 받지 않는다
+    $candF0 = @(Get-Marks (Read-Label) 'candidate' | Where-Object { $_.role })
+    $lock = [IO.File]::Open($labelFile, 'Open', 'ReadWrite', 'None')
+    try {
+        Open-VideoFile $root $Video
+        $warned = WaitFor { (NameOf $status) -like '*검수 파일을 읽지 못했습니다*그대로 두고*' } 10000
+    }
+    finally { $lock.Dispose() }
+    if (-not (ById $root 'EventList')) { Click (Need $root 'Btn_EventToggle') }
+    $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+    $listF = Need $root 'EventList'
+    $shownF = WaitFor { (Get-Chip (Find-Row $listF $candPat)) -eq '검수 전' } 15000
+    $rowF = Find-Row $listF $candPat
+    $replayF = if ($rowF) { $rowF.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+    if ($replayF) { Click $replayF }
+    $endedF = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 20000
+    $qF = ById $root 'Txt_ReviewQuestion'
+    $askF = $null -ne $qF -and (NameOf $qF) -match ' — 이 후보는\?$'
+    $null = $In::SetForegroundWindow($proc.MainWindowHandle); Start-Sleep -Milliseconds 300
+    $rowF = Find-Row $listF $candPat
+    if ($rowF) { $rowF.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $rowF.SetFocus(); Hold-Key 0x30 }
+    Start-Sleep -Milliseconds 700
+    $candF1 = @(Get-Marks (Read-Label) 'candidate' | Where-Object { $_.role })
+    $chipF = Get-Chip (Find-Row $listF $candPat)
+    $qF = ById $root 'Txt_ReviewQuestion'
+    $qTextF = if ($qF) { NameOf $qF } else { '' }
+    Check "바) 다시 본 '검수 전' 후보 행에 0 을 누른 채 둠 → 이은 검수를 지우지 않음 (키 반복은 받지 않음) · 판정 줄도 이은 검수로 바뀜" `
+        ($warned -and $shownF -and $endedF -and $askF -and $null -ne $rowF -and $candF0.Count -ge 1 -and $candF1.Count -eq $candF0.Count -and $chipF -ne '검수 전' `
+         -and $qTextF -ne '' -and $qTextF -notmatch '이 후보는\?$' -and (NameOf $status) -like '*다시 읽어 지난 검수를 이었습니다*') `
+        "잠긴 채 열림 $warned · 검수 전 칩 $shownF · 다시 보기 끝 $endedF (판정 줄이 물음 $askF) · 후보 검수 $($candF0.Count) → $($candF1.Count) · 칩='$chipF' · 판정 줄='$qTextF' · 상태='$(NameOf $status)'"
+
     # 11) 손으로 쓴 사용자 표시의 라벨에 쉼표가 있어도 CSV 열이 밀리지 않는다 (2026-12-18 리뷰 26번 — 예전엔 label 칸만 따옴표로 감싸지 않아
     #     'truck,heavy' 가 label 'truck' · zone 'heavy' 로 읽혔다). 새 하드 링크(구역 없음) 옆에 표시 하나뿐인 검수 파일을 써 두고 1초를 지나 저장한다
     $v11 = New-TestVideo $Video
@@ -696,6 +738,51 @@ try {
         $back = WaitFor { @(Get-LogItems $list13 | Where-Object { $_.Name -like '*✚*' -and $_.Ms -eq 1000 }).Count -eq 1 } 5000
         Check '13) 목록에서 밀려난 사용자 표시 행 → 표시한 프레임(1초)으로 옮기면 다시 목록에 보임' ($passed -and $evicted -and $back) `
             "3.5초 지남 $passed · 멈춘 때 ✚ 행 [$(($marks13 | ForEach-Object { $_.Name }) -join ' | ')] · 1초로 옮긴 뒤 [$((@(Get-LogItems $list13 | Where-Object { $_.Name -like '*✚*' }) | ForEach-Object { $_.Name }) -join ' | ')]"
+
+        # 14) 목록에서 밀려난 후보를 [검수] → '검수 전 후보 다시 보기'로 다시 본 뒤 목록에서 1 (2026-12-21 일곱째 리뷰 49번) — 같은 결함(목록 2행).
+        #     차로 구역이 있는 새 하드 링크 옆에 사용자 표시 둘(8.8 · 9.2초 — 돌발)을 써 두고 9.25초까지 재생하면 후보 행(선언 약 7초)이 밀려난다.
+        #     사용자 표시 행을 골라 둔 채 다시 보면 그 후보 행이 다시 목록에 보이고 골라져, 목록에서 누른 1(정상)이 그 후보에 간다
+        Stop-DetectView $proc; $proc = $null
+        $v14 = New-TestVideo $Video
+        $lf14 = "$v14.label.json"
+        '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+            Set-Content -Encoding utf8 "$v14.roi.json"
+        ('{ "marks": [ ' +
+            '{ "t": 8.8, "box": [0.10, 0.10, 0.20, 0.20], "role": "subject", "src": "manual", "label": "car" }, ' +
+            '{ "t": 9.2, "box": [0.30, 0.10, 0.40, 0.20], "role": "subject", "src": "manual", "label": "car" } ] }') | Set-Content -Encoding utf8 $lf14
+        $proc = Start-DetectView $ExeDir -Faults 'event-rows-2'
+        $root = $proc.Root
+        $play = Need $root 'Btn_PlayPause'
+        $status = Need $root 'Txt_Status'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $v14
+        $declared14 = WaitFor { $null -ne (ById $root 'Txt_EventIncident') } 15000
+        $passed14 = WaitFor { $range.Current.Value -gt 9250 } 10000 20
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $list14 = Need $root 'EventList'
+        $evicted14 = $null -eq (Find-Row $list14 $candPat)
+        $mark14 = Find-Row $list14 '✚'
+        $null = $In::SetForegroundWindow($proc.MainWindowHandle); Start-Sleep -Milliseconds 300
+        if ($mark14) { $mark14.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); $mark14.SetFocus() }
+        Click (Need $root 'Btn_Review')
+        $menu14 = Invoke-MenuItem 'Mnu_ReviewNext'
+        $ended14 = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 20000
+        # 목록에서 골라진 행에 키를 누른다(메뉴가 닫히며 포커스가 목록 밖으로 갔다)
+        $null = $In::SetForegroundWindow($proc.MainWindowHandle); Start-Sleep -Milliseconds 300
+        $sel14 = @($list14.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection())
+        $selName = if ($sel14.Count) { $sel14[0].Current.Name } else { '' }
+        if ($sel14.Count) { $sel14[0].SetFocus(); Press-Key 0x31 }
+        Start-Sleep -Milliseconds 700
+        $doc14 = if (Test-Path -LiteralPath $lf14) { Get-Content -Raw -Encoding utf8 $lf14 | ConvertFrom-Json } else { $null }
+        $candNormal = @(Get-Marks $doc14 'candidate' | Where-Object { $_.role -eq 'normal' })
+        $manual14 = @(Get-Marks $doc14 'manual')
+        Check '14) 밀려난 후보를 [검수] → 검수 전 후보 다시 보기 → 목록에서 1 → 그 후보가 정상 (골라 둔 사용자 표시 행은 그대로 돌발)' `
+            ($declared14 -and $passed14 -and $evicted14 -and $null -ne $mark14 -and $menu14 -and $ended14 -and $selName -match $candPat -and $candNormal.Count -eq 1 `
+             -and $manual14.Count -eq 2 -and @($manual14 | Where-Object { $_.role -eq 'subject' }).Count -eq 2) `
+            "선언 $declared14 · 9.25초 지남 $passed14 · 후보 행 밀려남 $evicted14 · 표시 행 $($null -ne $mark14) · 메뉴 $menu14 · 다시 보기 끝 $ended14 · 골라진 행='$selName' · 정상 후보 검수 $($candNormal.Count) · 사용자 표시 역할 [$(($manual14 | ForEach-Object { $_.role }) -join ', ')]"
     }
 }
 catch { Check '예외' $false (Format-Error $_) }

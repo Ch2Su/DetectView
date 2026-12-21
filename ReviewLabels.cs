@@ -216,8 +216,8 @@ namespace DetectView
         /// 나란히 선 두 차는 박스 IoU 가 0.5 를 넘고(같은 크기 트럭이 60px 어긋나면 0.54 — 중복 박스 필터는 둘 다 남긴다) 멈춘 구간도 겹쳐 '같은 후보'로 보인다.
         /// 예전엔 처음 맞는 검수를 그대로 이어, 한 차를 '정상'으로 고르면 옆 차의 행도 정상이 됐다(2026-12-18 리뷰 3번 · 셀프 테스트 ⑯). 그래서 둘을 뺀다:
         /// <list type="bullet">
-        /// <item>busy — 지금 선언돼 있는(끝 행이 아직 없는) 다른 번호의 후보가 쓰는 검수. 한 검수는 함께 선언돼 있는 후보 하나에만 붙는다.
-        /// 시크 뒤 다시 선언된 같은 차는 앞 선언이 '관찰 끊김 (시크)'로 끝난 뒤라 그대로 잇는다</item>
+        /// <item>busy — 지금 선언돼 있는(끝 행이 아직 없는) 다른 번호의 후보가 쓰는 검수, 그리고 같은 추적 구간에서 다른 번호의 후보가 받은 검수(<see cref="HeldByOtherTracks"/>).
+        /// 시크 뒤 다시 선언된 같은 차는 추적기를 비운 뒤라(새 구간) 그대로 잇는다</item>
         /// <item>others — 이 프레임의 다른 차량 박스. 검수의 박스가 그쪽과 더 많이 겹치면 그 차의 것이다(지난번에 한 차만 고른 파일을 다시 열었을 때,
         /// 아직 선언되지 않은 그 차 대신 옆 차가 먼저 선언되며 가져가지 않게)</item>
         /// </list>
@@ -240,27 +240,39 @@ namespace DetectView
         }
 
         /// <summary>
-        /// 열 때 읽지 못한 검수 파일을 다시 읽었을 때, 화면의 후보 행들이 달고 있던 '검수 전' 새 검수(fresh)를 바꿀 읽은 표시 — 같은 새 검수를 나눠 쓰던 행은 같은 것을, 읽은 표시 하나는 한 차에만
-        /// (MainWindow.Review.cs RetryUnreadReview). rows 는 로그 순서(선언 순)의 (선언 이벤트, 달고 있던 새 검수, 선언한 프레임의 다른 차량 박스). 없으면 그 값이 null
+        /// 새로 선언된 후보(ev)가 잇지 말아야 할 검수 — 같은 추적 구간(추적기를 비운 뒤로 — 번호가 sessionFirstTrack 이상)에서 다른 번호의 후보 행이 받은 검수.
+        /// 그 구간에선 번호가 바뀌면 다른 물체다(추적기는 비우기 전까지 같은 물체에 같은 번호를 준다). 예전엔 지금 선언돼 있는 후보가 쓰는 것만 막아,
+        /// 후보 A 가 끝난 뒤 바로 옆에 선언된 B 가 A 의 검수를 이어 B 를 고르면 A 의 행도 바뀌었다 (2026-12-21 일곱째 리뷰 47번 — 셀프 테스트 ⑯ 20).
+        /// 대가: 한 구간 안에서 추적이 끊겨 새 번호로 다시 선언된 같은 차도 새 검수를 받는다(파일엔 그 차의 후보 표시가 둘이 될 수 있다)
         /// </summary>
-        public static Dictionary<ReviewMark, ReviewMark?> Rematch(IEnumerable<(ZoneEvent Event, ReviewMark Fresh, IReadOnlyList<NormBox>? Others)> rows, IReadOnlyList<ReviewMark> marks)
+        public static HashSet<ReviewMark> HeldByOtherTracks(ZoneEvent ev, IEnumerable<(ZoneEvent Event, ReviewMark? Review)> rows, int sessionFirstTrack)
         {
-            var swap = new Dictionary<ReviewMark, ReviewMark?>();
-            // 같은 새 검수를 나눠 쓰는 행(시크 뒤 다시 선언된 같은 차)은 함께 본다 — 행마다 고른 것 가운데 그 행의 박스와 가장 많이 겹치는 것.
-            // 예전엔 첫 행의 선언만 보고 골라, 뒤 선언 때 고른 검수(멈춘 구간이 뒤 선언과만 겹친다)가 이어지지 않았다 (2026-12-20 여섯째 리뷰 38번 — 셀프 테스트 ⑯ 18)
-            foreach (var group in rows.GroupBy(r => r.Fresh, ReferenceEqualityComparer.Instance))
+            var held = new HashSet<ReviewMark>(ReferenceEqualityComparer.Instance);
+            foreach (var (e, r) in rows)
+                if (r != null && e.Kind == ZoneEventKind.Incident && e.TrackId != ev.TrackId && e.TrackId >= sessionFirstTrack) held.Add(r);
+            return held;
+        }
+
+        /// <summary>
+        /// 열 때 읽지 못한 검수 파일을 다시 읽었을 때, 화면의 후보 행들이 달고 있던 '검수 전' 새 검수(fresh)를 바꿀 읽은 표시 — 행마다 하나(rows 와 같은 순서, 바꿀 것이 없으면 null).
+        /// 읽은 표시 하나는 한 묶음에만 (MainWindow.Review.cs RetryUnreadReview). rows 는 로그 순서(선언 순)의 (선언 이벤트, 달고 있던 새 검수, 선언한 프레임의 다른 차량 박스)
+        /// </summary>
+        public static ReviewMark?[] Rematch(IReadOnlyList<(ZoneEvent Event, ReviewMark Fresh, IReadOnlyList<NormBox>? Others)> rows, IReadOnlyList<ReviewMark> marks)
+        {
+            var result = new ReviewMark?[rows.Count];
+            var taken = new HashSet<ReviewMark>(ReferenceEqualityComparer.Instance);
+            // 같은 새 검수를 나눠 쓰는 행은 함께 본다. 행마다 고른 읽은 표시가 하나뿐이면 모든 행이 그것을 받는다 — 시크 뒤 다시 선언된 같은 차는 뒤 선언하고만 맞는 검수도 잇는다
+            // (예전엔 첫 행의 선언만 보고 골라 그런 검수가 이어지지 않았다 — 2026-12-20 여섯째 리뷰 38번 · 셀프 테스트 ⑯ 18).
+            // 행마다 다른 표시를 고르면 그 행들은 다른 차다(시크 뒤 같은 자리에 선 옆 차가 앞 차의 새 검수를 이었다) — 저마다 고른 것을 받고 못 고른 행은 새 검수 그대로.
+            // 예전엔 묶음 전체에 가장 많이 겹친 하나를 줘, 다른 차의 행이 그 검수를 받고 제 표시는 '검수 전'으로 남았다 (2026-12-21 일곱째 리뷰 47번 — 셀프 테스트 ⑯ 21)
+            foreach (var group in Enumerable.Range(0, rows.Count).GroupBy(i => rows[i].Fresh, ReferenceEqualityComparer.Instance))
             {
-                ReviewMark? best = null;
-                double bestIou = 0;
-                foreach (var (ev, _, others) in group)
-                {
-                    if (PickFor(ev, marks, busy: m => swap.ContainsValue(m), others) is not { } m || ev.Box is not { } box) continue;
-                    double iou = m.Box!.Value.IoU(box);
-                    if (iou > bestIou) { best = m; bestIou = iou; }
-                }
-                swap[(ReviewMark)group.Key!] = best;
+                var picks = group.Select(i => (Row: i, Mark: PickFor(rows[i].Event, marks, busy: taken.Contains, rows[i].Others))).ToList();
+                var distinct = picks.Where(p => p.Mark != null).Select(p => p.Mark!).Distinct<ReviewMark>(ReferenceEqualityComparer.Instance).ToList();
+                foreach (var (row, mark) in picks) result[row] = distinct.Count == 1 ? distinct[0] : mark;
+                taken.UnionWith(distinct);
             }
-            return swap;
+            return result;
         }
 
         /// <summary>

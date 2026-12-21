@@ -519,6 +519,23 @@ internal static class PoseCheck
                   && id is { Outcome: ViewOutcome.New, ViewId: 2 },
                   $"깨진 기준 화면: 그림으로 안 풀리는 뷰를 가려냄(쓰레기 바이트 · 앞 300바이트 · 절반) — 걸러내지 않으면 같은 화면이 {id.Outcome} V{id.ViewId} 로 등록됨");
         }
+
+        // ----- 2026-12-21 일곱째 리뷰에서 확인한 실패 -----
+
+        // 32) 28 과 같은 꼴을 처음 화면과 견주는 확인(CheckAnchor)에서: 지켜보기를 범위 끝(5.9% 팬)에서 시작해 1.5초에 조금 더(0.57% — 가로 480 에서 2.7px) 밀려 범위(6%)를 넘음.
+        //     움직임이 서 있는 맞춤(1%) 안이라 ORB 로는 '서 있음'이고, 평소 수준을 처음 잡을 때 처음 화면과 SIFT 로 견줘 범위 밖으로 잰다. 그 움직임(2.7px)으로는 글자 짝(제자리)과
+        //     장면을 가르지 못한다(가르는 기준 3px) — 글자 짝은 '모름'(null)이어야 떠난 뷰의 기준 화면에 묻지 않는다. 예전엔 이 확인만 가르지 못한 것을 빈 목록('글자 없음')으로 넘겼다
+        //     (움직이는 중을 따라간 뒤의 판정 Follow 는 28 에서 고쳤다 — PickOverlay)
+        using (var reg = new ViewRegistry())
+        {
+            using (var first = Render(world, CX, CY, FW, 0, logo: true, plates: true)) reg.Identify(first);
+            double Cx(double t) => CX + 82 + (t >= 1500 ? 8 : 0);
+            var log = Drive(reg, t => Render(world, Cx(t), CY, FW, t, logo: true, plates: true), 12000);
+            var moved = log.FirstOrDefault(l => l.What == "Moved");
+            var ids = log.Where(l => l.What == "identify").ToList();
+            check(ids.Count >= 1 && ids[0].Id is { Outcome: ViewOutcome.Known, ViewId: 1 } && moved.What == "Moved" && moved.Step.Measured && moved.Ms <= 5000 && moved.Step.Overlay == null,
+                  $"범위 끝에서 시작해 조금 더 밀려 범위를 넘음 — 처음 화면과 견준 확인(가르지 못한 글자 짝은 모름): {Show(log)} · 글자 짝 {(moved.What != "Moved" ? "-" : moved.Step.Overlay == null ? "모름" : moved.Step.Overlay.Count.ToString())} · {Notes(log)}");
+        }
     }
 
     /// <summary>무늬가 가운데 가로 띠(화면 높이의 약 1/4)에만 있는 세상 — 나머지는 민무늬(역광으로 하늘·노면이 날아간 영상 꼴). 차는 Render 가 그린다</summary>

@@ -27,6 +27,8 @@
 #          예전엔 연속 실패 수와 첫 실패 위치를 시크 · 파일 끝에서 비우지 않아 열 번을 채우기 전에 멈추고 '분석 중단 — <끝 위치> 부터'로 끝으로 되돌아갔다)
 #      다) [화면 HUD]로 바꾸고 일시정지·재개 → 상태바에 옛 파일의 문구가 되살아나지 않는다 (2026-12-12 리뷰 — 예전엔 '분석 중단' 깃발이 소스를 바꿔도 남아
 #          HUD·카메라를 재개하면 상태바가 멈추기 전 파일의 문구로 덮이고 툴팁이 지워졌다)
+#      마) analysis-stop-late(앱을 새로 띄움): 열 번째 실패 뒤 루프가 '분석 중단'을 알리기 전에 2초로 옮긴다 → 옮긴 자리에서 이어 분석하고(멈추지 않음)
+#          상태바엔 실패 알림만 (2026-12-21 일곱째 리뷰 53번 — 예전엔 알림이 그 시크를 덮어 실패한 자리(5초)로 되돌리고 멈췄다. 평소엔 알림을 보내는 수 ms 틈)
 #   7) close-log(앱을 새로 띄움): 재생 중에 창을 닫으면(테스트의 다른 곳처럼 프로세스를 죽이지 않고 창 닫기로) 정리(OnClosed)가 끝까지 돌고 끝난다 — 종료 코드 77
 #      (2026-12-12 리뷰 — 예전엔 WPF 가 마지막 창이 닫힐 때 종료를 먼저 걸어, 정리가 재생 루프를 기다리는 사이 프로세스가 끝나 VLM 모델 내리기 등이 돌지 않았다)
 #   8) file-show-late(앱을 새로 띄움): 재생 중 [정밀 분석] — 루프가 '멈췄나'를 막 본 뒤 0.6초 늦게 내보내는 프레임이 SAHI 결과를 덮지 않는다:
@@ -41,6 +43,9 @@
 #   9g) stop-late(앱을 새로 띄움, test4 + 차로 구역): [정지]를 누르고 내리기가 끝나기 전에 유고 후보 칩의 '정상'을 고른다(저장은 임시 파일 자리의 폴더로 막음) →
 #      내리는 동안은 고르지 못해 '검수를 저장하지 못한 채 영상을 내렸습니다'가 남지 않는다 (2026-12-20 여섯째 리뷰 39번 — 예전엔 내리기 전 확인을 지난 뒤에도 고를 수 있어,
 #      저장이 막혀 있으면 고른 것을 묻지도 않고 버리고 그 알림만 남았다. 평소엔 재생 루프가 내려가는 수십 ms 틈)
+#   9h) replay-seek-late(앱을 새로 띄움, test4 + 차로 구역): [다시 보기]의 시크를 파일에 건 직후(그 구간을 꺼내 보이기 전) 같은 후보의 [다시 보기]를 다시 누른다 →
+#      새 다시 보기가 이어지고 그 구간 끝에서 판정 줄이 그 후보를 묻는다 (2026-12-21 일곱째 리뷰 51번 — 예전엔 시크와 구간을 따로 넘겨, 루프가 옛 시크에 새 구간을 실어
+#      보이고 새 시크는 구간 없이 꺼내 다시 보기를 그만둔 것으로 쳤다. 평소엔 한 프레임 남짓한 틈 — grab 으로 시크하는 VFR 파일은 수 초)
 #   10) file-loop-throw(앱을 새로 띄움): 3초 넘은 첫 프레임에서 루프가 받아 두지 않던 자리(분석 단계 직전)의 예외 → 재생을 멈춘 것으로 되돌리고(버튼 '재생')
 #      상태바에 '재생 중 오류로 멈췄습니다 …'(툴팁에 전문). 다시 재생하면 이어 가고 알림이 걷힌다 (2026-12-18 리뷰 11번 — 예전엔 루프가 조용히 끝나
 #      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
@@ -334,6 +339,26 @@ try {
     $st = NameOf $status
     Check '6) 분석 중단 뒤 HUD 로 바꿔 일시정지·재개 → 상태바는 HUD 문구 그대로 (옛 파일 문구 없음)' `
         ($ok -and $st -like '*캡처 *' -and $st -notlike '*파일:*' -and $st -notlike '*검출하지 못해*' -and $st -notlike '분석 중단*') "HUD 시작 때='$hudSt' · 재개 뒤='$st'"
+    # 마) 분석 중단을 알리기 직전에 옮긴 자리 (analysis-stop-late — 루프가 열 번째 실패를 보고 알림을 보내기 전에 새 시크를 5초까지 기다린다) →
+    #     옮긴 자리(2초)에서 이어 분석한다: 실패한 자리로 되돌아가 멈추지 않고 상태바에 실패 알림만 (2026-12-21 일곱째 리뷰 53번)
+    Stop-DetectView $proc
+    $proc = $null
+    $proc = Start-DetectView $ExeDir -Faults 'file-detect-stuck,analysis-stop-late'
+    $root = $proc.Root
+    $status = Need $root 'Txt_Status'
+    $play = Need $root 'Btn_PlayPause'
+    $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+    Open-VideoFile $root $Video
+    $reached = WaitFor { $range.Current.Value -ge 4800 } 15000
+    Start-Sleep -Milliseconds 1500   # 5초 뒤 열 번 실패하면(0.4초 남짓) 루프가 알림 앞에서 새 시크를 기다린다 — 실패한 프레임은 보이지 않아 슬라이더는 5초 앞에 선다
+    $range.SetValue(2000)
+    $warned = WaitFor { (NameOf $status) -like '*검출이 계속 실패*옮긴 자리*' } 3000 20
+    $warnSt = NameOf $status
+    Start-Sleep -Milliseconds 600
+    $v = $range.Current.Value
+    Check '6) 분석 중단을 알리기 직전에 2초로 옮김 → 옮긴 자리에서 이어 분석 (실패한 5초로 되돌아가 멈추지 않음 · 상태바에 실패 알림)' `
+        ($reached -and $warned -and $warnSt -like '*00:0[45].* 부터*' -and $v -ge 2000 -and $v -lt 4500 -and (NameOf $play) -eq '일시정지') `
+        "5초 닿음 $reached · 알림 $warned ('$warnSt') · 0.6초 뒤 위치 $([int]$v) ms · 버튼 $(NameOf $play) · 상태='$(NameOf $status)'"
 
     # 7) 재생 중에 창 닫기 — 정리가 끝까지 돌았으면 종료 코드 77 (close-log)
     Stop-DetectView $proc
@@ -571,6 +596,36 @@ try {
                 "후보 $declared · 칩 $($null -ne $chip) · 메뉴에서 고름 $picked · 정지 $stopped · 상태='$st'"
         }
         finally { Remove-Item -LiteralPath $block -Recurse -Force -ErrorAction SilentlyContinue }
+
+        # 9h) [다시 보기]의 시크를 파일에 건 직후(구간을 꺼내 보이기 전) 같은 후보의 [다시 보기]를 다시 누름 (replay-seek-late — 그 틈을 새 시크가 올 때까지 3초로 늘린다) →
+        #     새 다시 보기가 이어지고 그 구간 끝에서 판정 줄이 묻는다 (2026-12-21 일곱째 리뷰 51번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'replay-seek-late'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        $incItem = @((Need $root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+        $replayBtn = if ($incItem) { $incItem.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) } else { $null }
+        if ($replayBtn) { Click $replayBtn }
+        $startedA = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
+        Start-Sleep -Milliseconds 400   # 루프가 그 시크를 파일에 걸고, 구간을 꺼내기 전에 새 시크를 기다린다
+        if ($replayBtn) { Click $replayBtn }
+        $restarted = WaitFor { $range.Current.Value -gt 300 -and $range.Current.Value -lt 3000 } 6000 20
+        Start-Sleep -Milliseconds 800
+        $stB = NameOf $status
+        Check '9h) 다시 보기의 시크를 건 직후 누른 새 [다시 보기] → 그 다시 보기가 이어짐 (그만둔 것으로 치지 않음)' `
+            ($declared -and $null -ne $replayBtn -and $startedA -and $restarted -and $stB -like '다시 보기 — *' -and (NameOf $play) -eq '일시정지') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · A 시작 $startedA · B 재생 $restarted · 상태='$stB' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+        $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
+        $q = ById $root 'Txt_ReviewQuestion'
+        Check '9h) 새 다시 보기가 구간 끝에서 멈추면 판정 줄이 그 후보를 묻는다' ($ended -and (NameOf $play) -eq '재생' -and $null -ne $q -and (NameOf $q) -match ' — 이 후보는\?$') `
+            "상태='$(NameOf $status)' · 버튼 $(NameOf $play) · 판정 줄='$(if ($q) { NameOf $q })'"
     }
 
     # 10) 재생 루프가 받아 두지 않던 자리의 예외 (file-loop-throw — 3초 넘은 첫 프레임의 분석 단계 직전에 한 번) → 멈춘 것으로 되돌리고 사유를 알린다. 다시 재생하면 이어 간다

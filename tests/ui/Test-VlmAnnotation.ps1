@@ -10,6 +10,8 @@
 #   4) 끄면 '꺼짐' + 상태바 '모델을 내렸습니다'(내리기 결과를 본 뒤 — 끝난 행의 설명은 남는다). 비우고 시크해 다시 선언된 유고 후보 행엔 VLM 줄이 없다(ItemStatus 빈칸)
 #   5) vlm-down: 켜지지만 상태바에 '모델을 미리 올리지 못했습니다', 유고 후보 행은 '실패 — Ollama 연결 안 됨 …', 끄면 '모델을 내리지 못했습니다'
 #   6) vlm-absent: 켜기가 실패해 '꺼짐' 그대로, 상태바에 사유
+#   7) vlm-off-late: 재생 루프가 VLM 이 켜진 것을 보고 유고 후보 그림을 떼기 직전에 끈다 → 그 후보 행엔 VLM 줄이 없다 (2026-12-21 일곱째 리뷰 52번 —
+#      예전엔 끈 뒤의 세대 번호로 일을 만들어 끈 VLM 이 그 행을 '분석 중' → 설명까지 붙였다. 평소엔 켜짐을 본 순간과 그림을 떼는 사이의 틈)
 #   Release(배포본)엔 가짜 VLM 이 없어 1) 만 본다 — 진짜 Ollama 로는 손으로 본다(docs/vlm-annotation.md)
 #
 #   pwsh tests\ui\Test-VlmAnnotation.ps1                  # bin\Debug 빌드
@@ -157,6 +159,20 @@ try {
         Click $sess.Vlm
         $ok = WaitFor { (NameOf $sess.Status) -like 'VLM 설명을 켜지 못함*' } 3000
         Check '[vlm-absent] 켜지 못하고 꺼진 채, 상태바에 사유' ($ok -and (Status-Of $sess.Vlm) -eq '꺼짐' -and (NameOf $sess.Status) -like '*Ollama 가 꺼져 있음*') "상태='$(Status-Of $sess.Vlm)' · 상태바='$(NameOf $sess.Status)'"
+        Stop-DetectView $sess.Proc
+        $sess = $null
+
+        # 7) vlm-off-late — 루프가 VLM 이 켜진 것을 보고 그림을 떼기 직전에 끈다 (2026-12-21 일곱째 리뷰 52번)
+        $sess = Open-Session 'vlm-fake,vlm-off-late'
+        Click $sess.Vlm
+        $ok = WaitFor { (Status-Of $sess.Vlm) -eq '켜짐' } 3000
+        $rowOk = WaitFor { (Get-IncidentRows $sess.List).Count -ge 1 } 15000
+        $off = WaitFor { (Status-Of $sess.Vlm) -eq '꺼짐' } 3000
+        Start-Sleep -Milliseconds 2000   # 일이 남았다면 분석 중 → 설명(0.6초)까지 넉넉히
+        $rows = Get-IncidentRows $sess.List
+        Check '[vlm-off-late] 그림을 떼기 직전에 끈 VLM 은 그 후보에 붙지 않음 (꺼짐 · 행에 VLM 줄 없음)' `
+            ($ok -and $rowOk -and $off -and $rows.Count -ge 1 -and (Status-Of $rows[0]) -eq '' -and -not (Help-Of $rows[0])) `
+            "켜짐 $ok · 후보 행 $rowOk · 꺼짐 $off · 행 $($rows.Count)개 · 상태='$(if ($rows.Count) { Status-Of $rows[0] })' · 툴팁='$(if ($rows.Count) { Help-Of $rows[0] })'"
     }
 }
 catch { Check '예외' $false (Format-Error $_) }

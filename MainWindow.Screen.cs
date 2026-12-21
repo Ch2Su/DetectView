@@ -485,9 +485,9 @@ namespace DetectView
                         try { dxgi = new DxgiScreenCapture(mon.Device); }
                         catch (Exception ex) { Debug.WriteLine($"DXGI 다시 시도 실패 (GDI 로 계속): {ex.Message}"); }
                         // 장치까지 만들어 본 시도(D3D11CreateDevice 0.2초 — 그동안 이 루프가 멈춘다)는 간격을 늘린다(3·6·12·24·30초).
-                        // 회전처럼 장치 전에 걸러지면 몇 ms 라 3초 그대로. 되자마자 또 잃는 일이 되풀이돼도 30초에 한 번으로 준다
-                        if (Stopwatch.GetElapsedTime(dxgiRetryTicks).TotalMilliseconds > 50)
-                            dxgiRetryMs = Math.Min(30000, dxgiRetryMs * 2);
+                        // 회전처럼 장치 전에 걸러지면 몇 ms 라 3초 그대로. 되자마자 또 잃는 일이 되풀이돼도 30초에 한 번으로 준다.
+                        // 한 시도에 한 번만 늘린다 — 예전엔 아래 매핑 확인이 실패하면 또 두 배라 시도마다 네 배씩 벌어졌다(2026-12-21 일곱째 리뷰 54번)
+                        bool growRetry = Stopwatch.GetElapsedTime(dxgiRetryTicks).TotalMilliseconds > 50;
                         if (dxgi != null)
                         {
                             // 바꾸기 전에 화면을 한 번 받아 매핑이 되는지 본다 — 매핑만 실패하는 장치(매핑 실패로 GDI 로 온 경우)는 열기는 늘 돼서, 열리자마자 바꾸면
@@ -504,15 +504,28 @@ namespace DetectView
                                 {
                                     using var probe = dxgi.TryCapture(100);
                                     got = probe != null;
+                                    // 시험용: 확인이 화면을 받은 순간 사용자가 일시정지한 것처럼 (DETECTVIEW_TEST_FAULTS=dxgi-probe-pause)
+                                    if (got) TestFaults.DxgiProbeGot(() => Dispatcher.Invoke(() => { if (_isPlaying) Btn_PlayPause_Click(Btn_PlayPause, new RoutedEventArgs()); }));
                                     if (!got && dxgi.MapFailing) probeFail = "매핑 실패";
                                 }
                             }
                             catch (Exception ex) { probeFail = ex.Message; }
-                            if (probeFail != null)
+                            // 확인하는 사이(0.5초까지) 일시정지했거나 끝나는 중이면 바꾸지 않는다 — 바꾸면 멈춘 동안 캡처 방식이 바뀌고(상태바 · 추적기 비우기)
+                            // 이 반복이 받은 화면을 검출해 멈춘 화면 위의 박스가 바뀌었다. 간격은 늘리지 않는다 — 실패가 아니다(재개하면 평소 간격으로 다시 본다).
+                            // 확인 끝에 복제가 끊겼으면(Interruption) 매핑 실패처럼 바꾸지 않는다 (2026-12-21 일곱째 리뷰 54번 — Test-ScreenHud 2h, 결함 dxgi-probe-pause)
+                            bool held = probeFail == null && (ct.IsCancellationRequested || !_playSignal.IsSet);
+                            if (probeFail == null && !held && dxgi.Interruption is { } cut) probeFail = cut;
+                            if (held)
+                            {
+                                Debug.WriteLine("DXGI 다시 시도 — 확인하는 사이 일시정지 · 종료라 GDI 그대로");
+                                dxgi.Dispose();
+                                growRetry = false;
+                            }
+                            else if (probeFail != null)
                             {
                                 Debug.WriteLine($"DXGI 다시 시도 — 매핑이 안 돼 GDI 로 계속: {probeFail}");
                                 dxgi.Dispose();
-                                dxgiRetryMs = Math.Min(30000, dxgiRetryMs * 2);
+                                growRetry = true;
                             }
                             else
                             {
@@ -520,6 +533,7 @@ namespace DetectView
                                 probeFrame = got;   // 본 화면은 소비됐다 — 다음 반복이 마지막 화면으로 다시 받는다(멈춘 화면이면 새 화면이 안 온다)
                             }
                         }
+                        if (growRetry) dxgiRetryMs = Math.Min(30000, dxgiRetryMs * 2);
                     }
 
                     if (capturer == null)

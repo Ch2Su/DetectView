@@ -89,8 +89,7 @@ namespace DetectView
                 }
 
                 // 이전 파일의 시크 요청, 위의 슬라이더 초기화(Value=0)가 남긴 요청을 버린다
-                _pendingSeekMs = double.NaN;
-                _replayPending = null;   // 이전 파일에서 누른 다시 보기 (MainWindow.Replay.cs)
+                _pendingSeek = null;   // 이전 파일에서 누른 다시 보기의 구간도 같이 (MainWindow.Replay.cs)
                 _replayActive = false;
                 _replayNote = null;
                 _atEof = false;

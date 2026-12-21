@@ -61,7 +61,10 @@ namespace DetectView
         private bool _unmappedCopy;               // _staging 에 복사한 새 화면을 아직 매핑하지 못했다 (매핑 실패 — 새 화면 없이도 다시 매핑해 본다)
         private long _lastRecreateTicks;
         private long _unknownSinceTicks;          // UNSUPPORTED·모르는 실패가 처음 난 시각 (0 = 없음). 복제가 다시 살아 있으면 지운다
-        private long _mapFailSinceTicks;          // 매핑(Map)이 처음 실패한 시각 (0 = 없음). 매핑이 되면만 지운다 — 새 화면 · 시간 초과로는 지우지 않는다(OnMapFailure)
+#if DEBUG
+        private bool _fakeResize;                 // 시험용 dxgi-map-once-resize — 다음 다시 복제가 스테이징을 새로 만든다
+#endif
+        private long _mapFailSinceTicks;          // 매핑(Map)이 처음 실패한 시각 (0 = 없음). 매핑이 될 때와 복사해 둔 화면을 버릴 때만 지운다 — 새 화면 · 시간 초과로는 지우지 않는다(OnMapFailure)
         private string? _lostReason;              // 복제가 끊긴 이유 (Interruption 으로 내보낸다)
         private bool _disposed;
 
@@ -159,15 +162,21 @@ namespace DetectView
                     throw new DisplayRotatedException(desc.Rotation);
 
                 int w = (int)desc.ModeDescription.Width, h = (int)desc.ModeDescription.Height;
-                bool failStaging = false;
+                bool failStaging = false, resized = false;
 #if DEBUG
                 failStaging = TestFaults.DxgiStagingFail(this);   // 시험용: 크기가 바뀐 것처럼 새로 만들다 실패 (dxgi-redup-fail)
+                resized = _fakeResize;                            // 시험용: 크기가 바뀐 것처럼 새로 만든다 (dxgi-map-once-resize)
+                _fakeResize = false;
 #endif
-                if (_staging == null || w != Width || h != Height || failStaging)
+                if (_staging == null || w != Width || h != Height || failStaging || resized)
                 {
                     Unmap();
                     _staging?.Dispose();
                     _unmappedCopy = false;   // 복사해 둔 화면도 같이 사라진다 — 매핑을 다시 해 볼 것이 없다 (RetryMapAfterFailure)
+                    // 매핑 실패도 그 화면의 것이었다 — 지운다. 예전엔 남아(MapFailing 참) 다시 매핑해 볼 화면도 없이 멈춘 화면에선 새 화면도 오지 않아,
+                    // 해상도가 바뀐 뒤 '캡처 오류 (재시도 중)'에 머물렀다 (2026-12-21 일곱째 리뷰 55번 — Test-ScreenHud 2g, 결함 dxgi-map-once-resize).
+                    // 새 스테이징에서 또 실패하면 처음부터 다시 센다(3초 넘으면 다시 만든다 — OnMapFailure)
+                    _mapFailSinceTicks = 0;
                     _staging = null;   // 아래 만들기가 실패하면 다음 다시 복제가 새로 만든다 — 예전엔 해제한 것이 남아 크기가 그대로인 다음 다시 복제가 그것을 다시 썼다
                     var td = new Texture2DDescription
                     {
@@ -204,6 +213,8 @@ namespace DetectView
 #if DEBUG
             // 시험용: 접근 상실처럼 복제를 버린다 — 이어지는 다시 복제의 스테이징 만들기가 한 번 실패한다 (DETECTVIEW_TEST_FAULTS=dxgi-redup-fail)
             if (_duplication != null && TestFaults.DxgiDropDuplication(this)) { _duplication.Dispose(); _duplication = null; _lastRecreateTicks = 0; }
+            // 시험용: 매핑이 한 번 실패한 뒤 해상도가 바뀐 것처럼 다시 복제한다 — 스테이징을 새로 만든다 (DETECTVIEW_TEST_FAULTS=dxgi-map-once-resize)
+            if (_duplication != null && TestFaults.DxgiResizeAfterMapFail()) { _duplication.Dispose(); _duplication = null; _lastRecreateTicks = 0; _fakeResize = true; }
 #endif
 
             // 강제(재개·검출 재시도)면 새 화면을 기다리지 않고 마지막 화면을 곧바로 다시 준다. 예전엔 먼저 timeoutMs 동안 새 화면을 기다려,

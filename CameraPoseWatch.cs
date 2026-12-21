@@ -430,7 +430,11 @@ namespace DetectView
                 string reason = $"{why} → 이동 {shift * 100:0.0}% · 배율 {scale:0.000}";
                 if (follow && !taken) return (BeginMoving(probe, ms, Baseline(), true, ref taken, $"{reason} — 멈출 때까지 따라감"), true);
                 using (var before = Gray(_anchorGray!, ViewMatcher.BaseWidth)) KeepMovedBefore(before);
-                return (Moved(true, m.Explained, shift, scale, OverlayPoints(m), Baseline(), reason), true);
+                // 글자 짝도 PickOverlay 로 — 처음 화면과의 움직임이 작아(범위 끝에서 조금 더 밀림) 제자리 짝을 '글자'로 가르지 못하면 모름(null)이다.
+                // 예전엔 OverlayPoints 를 그대로 넘겨 가르지 못한 빈 목록이 '글자 없음'으로 읽혀, ViewSession 이 떠난 뷰의 기준 화면에 글자를 가리지 않은 채 물었다
+                // (2026-12-21 일곱째 리뷰 50번 — 셀프 테스트 ⑬ 32. 멈춘 뒤 판정(위 PickOverlay)과 같은 규칙)
+                var (_, overlay) = PickOverlay(m);
+                return (Moved(true, m.Explained, shift, scale, overlay, Baseline(), reason), true);
             }
             if (!taken) Rekey(frame, probe, pose, ms, ref taken);
             return (null, true);

@@ -32,6 +32,11 @@
 #                          (다섯째 리뷰 H1 — 예전엔 시간 초과가 캡처 오류 시각을 지워 1초 문턱에 못 닿았다)
 #       dxgi-map-once-static + 깜빡이는 창 → 첫 매핑 2초 뒤 매핑이 한 번 실패하고 그 뒤 화면이 멈춘 것처럼(받은 화면을 새 화면으로 안 친다) → 복사해 둔 화면을 다시 매핑해
 #                          '캡처 오류'에 머물지 않음 · 다시 만들지 않음 (2026-12-20 여섯째 리뷰 43번 — 예전엔 매핑을 새 화면이 올 때만 해 봐서 캡처 오류에 머물렀다)
+#       dxgi-map-once-resize + 깜빡이는 창 → 매핑이 한 번 실패한 뒤 해상도가 바뀐 것처럼 다시 복제하고(복사해 둔 화면을 새로 만든다) 화면이 멈춤 →
+#                          매핑 실패가 남지 않아 '캡처 오류'에 머물지 않음 · 다시 만들지 않음 (2026-12-21 일곱째 리뷰 55번 — 예전엔 복사해 둔 화면을 버려도
+#                          매핑 실패 시각이 남아, 다시 매핑해 볼 화면도 새 화면도 없이 캡처 오류에 머물렀다)
+#       dxgi-map-fail-window + dxgi-probe-pause + 깜빡이는 창 → 첫 매핑 2초 뒤부터 14초까지 모든 매핑이 실패해 GDI 로 간 뒤, DXGI 로 돌아가는 확인이 화면을 받은 순간
+#                          일시정지 → 멈춘 동안은 GDI 그대로, 다시 재생하면 DXGI 로 (2026-12-21 일곱째 리뷰 54번 — 예전엔 멈춘 뒤에도 DXGI 로 바꾸고 그 화면을 검출했다)
 #     깜빡이는 창: Start-ScreenBlinker(Common.ps1) — 따로 띄운 작은 창이 주 모니터 왼쪽 위에서 0.3초마다 색을 바꿔 새 화면을 만든다.
 #     일시정지·재개로 만들지 않는다 — 재개의 강제 갱신 길이 섞여 화면이 드물게 바뀌는 경우를 못 본다
 #       monitors-gone    → 파일 재생 중 [화면 HUD] 를 누르고 곧바로 [새로고침] 으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작 (영상이 있을 때만 — 2026-12-18 리뷰 24번)
@@ -594,6 +599,75 @@ else {
         }
     }
     catch { Check '결함: 매핑 한 번 실패 뒤 멈춘 화면 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
+
+    # (2g) 매핑이 한 번 실패한 뒤 해상도가 바뀐 것처럼 다시 복제하고 화면이 멈춤 (결함 dxgi-map-once-resize — 실패 뒤 첫 캡처에서 복제를 버리고, 다시 복제가
+    #      복사해 둔 화면(스테이징)을 새로 만든다) → 매핑 실패가 남지 않아 '캡처 오류'에 머물지 않는다 (2026-12-21 일곱째 리뷰 55번)
+    $fp = $null
+    $blink = $null
+    try {
+        $blink = Start-ScreenBlinker
+        $fp = Start-WithFault 'dxgi-map-once-resize'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fstatus = ById $froot 'Txt_Status'
+        $ffps = ById $froot 'Txt_InferenceFps'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: 매핑 실패 뒤 다시 복제한 멈춘 화면 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: 매핑 실패 뒤 다시 복제한 멈춘 화면' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            $seen = [System.Collections.Generic.List[string]]::new()
+            $errLate = $false
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            while ($watch.ElapsedMilliseconds -lt 9000) {
+                $t = NameOf $ffps
+                if ($seen.Count -eq 0 -or $seen[$seen.Count - 1] -ne $t) { $seen.Add($t) }
+                if ($watch.ElapsedMilliseconds -ge 5000 -and $t -eq '캡처 오류 (재시도 중)') { $errLate = $true }
+                Start-Sleep -Milliseconds 100
+            }
+            $d = Get-HudDiag $fcount
+            Check '결함: 매핑이 한 번 실패한 뒤 다시 복제해 복사해 둔 화면을 새로 만들고 화면이 멈춰도 — 캡처 오류에 머물지 않음 · 다시 만들지 않음 · DXGI 그대로' `
+                (-not $errLate -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
+                "늦은 캡처 오류 $errLate · FPS 칸=[$(($seen | Select-Object -Unique) -join ' / ')] · 진단='$(if ($d) { $d.Text })' · 상태='$(NameOf $fstatus)'"
+        }
+    }
+    catch { Check '결함: 매핑 실패 뒤 다시 복제한 멈춘 화면 (예외)' $false (Format-Error $_) }
+    finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
+
+    # (2h) GDI 에서 DXGI 로 돌아가는 확인이 화면을 받은 순간 일시정지 (결함 dxgi-map-fail-window — 첫 매핑 2초 뒤부터 14초까지 모든 매핑이 실패 · dxgi-probe-pause) →
+    #      멈춘 동안은 DXGI 로 바꾸지 않고(상태바 GDI 그대로), 다시 재생하면 DXGI 로 돌아간다 (2026-12-21 일곱째 리뷰 54번)
+    $fp = $null
+    $blink = $null
+    try {
+        $blink = Start-ScreenBlinker
+        $fp = Start-WithFault 'dxgi-map-fail-window,dxgi-probe-pause'
+        $froot = $fp.Root
+        Move-MainToPrimary $froot
+        $fstatus = ById $froot 'Txt_Status'
+        $fplay = ById $froot 'Btn_PlayPause'
+        $fcount = ById $froot 'Txt_DetectionCount'
+        Click (ById $froot 'Btn_Screen')
+        $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
+        $s0 = NameOf $fstatus
+        if (-not $ok) { Check '결함: DXGI 로 돌아가는 확인 중 일시정지 → HUD 시작' $false "상태='$s0'" }
+        elseif ($s0 -notlike '*캡처 DXGI*') { Note '결함: DXGI 로 돌아가는 확인 중 일시정지' "처음 캡처가 DXGI 가 아니라 건너뜀 (주입은 DXGI 캡처에만 걸린다) — '$s0'" }
+        else {
+            $gdi = WaitFor { (NameOf $fstatus) -like '*캡처 GDI (*' } 25000
+            $paused = $gdi -and (WaitFor { (NameOf $fplay) -eq '재생' } 30000)
+            Start-Sleep -Milliseconds 1500
+            $stPaused = NameOf $fstatus
+            Check '결함: GDI 에서 DXGI 로 돌아가는 확인 중 일시정지 → 멈춘 동안은 GDI 그대로 (DXGI 로 바꾸지 않음)' `
+                ($gdi -and $paused -and $stPaused -like '*캡처 GDI*' -and -not $fp.HasExited) `
+                "GDI $gdi · 일시정지 $paused · 상태='$stPaused' · 진단='$($fcount.Current.HelpText)'"
+            if ($paused) { Click $fplay }
+            $back = $paused -and (WaitFor { (NameOf $fstatus) -like '*캡처 DXGI*' } 20000)
+            Check '결함: 다시 재생하면 DXGI 로 돌아감' ($back -and -not $fp.HasExited) "상태='$(NameOf $fstatus)' · 진단='$($fcount.Current.HelpText)'"
+        }
+    }
+    catch { Check '결함: DXGI 로 돌아가는 확인 중 일시정지 (예외)' $false (Format-Error $_) }
     finally { Stop-DetectView $fp; Stop-ScreenBlinker $blink }
 
     # (3) 검출 예외가 이어짐 → FPS 칸에 사유 → 풀리면 FPS/대기로 (이슈 #1 — 예전엔 Debug 출력뿐이라 박스·FPS 가 마지막 값에 멈췄다)

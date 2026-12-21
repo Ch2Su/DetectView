@@ -17,7 +17,7 @@ namespace DetectView
     /// 2026-12-13 재생 루프(MainWindow.Playback.cs)와 파일 열기(MainWindow.File.cs)에서 꺼냈다 — WPF 를 모르고, 실험 도구 TrackerCheck 도 같은 것을 쓴다(시크 셀프 테스트 ⑮ · tracks).
     /// 까닭·실측은 docs/playback.md 'VFR 판정 · 시크 전략' · 'AV1'.
     /// 락이 없다 — <see cref="Seek"/>·<see cref="Read"/>·Dispose 는 부르는 쪽이 한 번에 하나만 부른다(앱은 _captureLock 안에서).
-    /// 시크 '요청'을 꺼내는 일(_pendingSeekMs · _stepping 의 순서 — SAHI 와의 짝맞춤)은 재생 루프에 남아 있다. 여기는 꺼낸 목표로 가는 일만 한다
+    /// 시크 '요청'을 꺼내는 일(_pendingSeek · _stepping 의 순서 — SAHI 와의 짝맞춤)은 재생 루프에 남아 있다. 여기는 꺼낸 목표로 가는 일만 한다
     /// </summary>
     public sealed class VideoFileReader : IDisposable
     {

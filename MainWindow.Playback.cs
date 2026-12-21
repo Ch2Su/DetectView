@@ -19,9 +19,12 @@ namespace DetectView
 
         // 파일 길이(ms) — 슬라이더·시간 표시용 (UI 스레드 전용). 0 = 아직 모름(길이 분석 중) 또는 파일이 아님
         private double _durationMs;
-        // 슬라이더가 요청한 시크 위치(ms). NaN=요청 없음.
-        // 시크 1회가 100ms 이상 걸리므로 UI 스레드는 값만 기록하고, 재생 루프가 최신 요청 1건만 적용한다
-        private double _pendingSeekMs = double.NaN;
+        // 시크 요청 — 목표 위치와 [다시 보기]가 실은 구간(없으면 null)을 한 묶음으로 (참조 교체). null = 요청 없음.
+        // 시크 1회가 100ms 이상 걸리므로 UI 스레드는 요청만 기록하고, 재생 루프가 최신 요청 1건만 적용한다.
+        // 예전엔 위치(_pendingSeekMs)와 구간(_replayPending)을 따로 넘겨, 루프가 시크를 파일에 건 뒤 구간을 꺼내기 전에 온 새 [다시 보기]의 구간이
+        // 옛 시크에 실려 가고 새 시크는 구간 없이 꺼내져 다시 보기를 그만둔 것으로 쳤다 (2026-12-21 일곱째 리뷰 51번 — Test-FileDetectFault 9h, 결함 replay-seek-late)
+        private sealed record SeekRequest(double Ms, ReplayRange? Replay);
+        private SeekRequest? _pendingSeek;
         private bool _isUserDraggingSlider;
         private bool _isPlaybackUpdatingSlider;
         // 파일 끝까지 재생해 멈춘 상태 (UI 스레드 전용). 이 상태에서 재생을 누르면 처음부터 다시 튼다
@@ -81,8 +84,7 @@ namespace DetectView
                 // 그 파일로 가려던 시크 요청(다시 보기 구간 포함)도 같이 버린다 — 예전엔 파일을 열 때(OpenVideoFile)만 비워서
                 // 시크 직후 카메라·HUD 로 바꾸면 꺼낼 루프가 없는 요청이 다음 파일을 열 때까지 남았다(읽는 곳이 모두 파일 모드를 봐서 해는 없었다).
                 // 꺼내는 쪽(ApplyPendingSeek)과 같은 _captureLock 안이라, 내린 파일에 시크를 거는 틈도 없다
-                Interlocked.Exchange(ref _pendingSeekMs, double.NaN);
-                Volatile.Write(ref _replayPending, null);
+                Interlocked.Exchange(ref _pendingSeek, null);
             }
             lock (_lastFrameLock)
             {
@@ -93,13 +95,14 @@ namespace DetectView
 
         // 시크 요청만 기록한다 (실제 시크는 재생 루프의 ApplyPendingSeek).
         // 드래그 중 요청이 여러 번 와도 마지막 값만 남으므로 UI 가 막히지 않는다.
-        // replay: [다시 보기]가 구간(_replayPending)을 실어 건 시크인가. 그 밖의 시크(슬라이더 · 끝 뒤 처음부터 · 분석 중단의 되돌리기)는 루프가 아직 꺼내지 않은 구간을 걷는다 —
+        // replay: [다시 보기]가 이 시크에 싣는 구간. 그 밖의 시크(슬라이더 · 끝 뒤 처음부터 · 분석 중단의 되돌리기)는 요청을 통째로 바꿔 루프가 아직 꺼내지 않은 구간을 걷는다 —
         // 예전엔 [다시 보기] 직후 루프가 그 시크를 꺼내기 전에 다른 곳으로 옮기면 구간이 새 시크에 실려 가, 옮긴 자리에서 '다시 보기 끝'으로 멈추거나 그 자리부터 구간 끝까지
         // 이벤트를 로그에 쌓지 않았다(2026-12-18 리뷰 10번 — Test-FileDetectFault 9). 루프가 이미 꺼낸 구간은 루프가 다음 시크에서 그만두고 알린다
-        private void SeekToMs(double ms, bool replay = false)
+        private void SeekToMs(double ms, ReplayRange? replay = null)
         {
             if (_file == null || _mode != SourceMode.File) return;
-            if (!replay && Interlocked.Exchange(ref _replayPending, null) != null) OnReplayCancelled();
+            var prev = Interlocked.Exchange(ref _pendingSeek, new SeekRequest(Math.Max(0, ms), replay));
+            if (replay == null && prev?.Replay != null) OnReplayCancelled();
             if (_atEof)
             {
                 _atEof = false;   // 사용자가 위치를 옮겼으면 재생 시 그 위치부터 튼다
@@ -107,11 +110,22 @@ namespace DetectView
                 Txt_Status.Text = $"파일: {System.IO.Path.GetFileName(_filePath)}";
                 if (_endFailNote != null) { _endFailNote = null; Txt_Status.ToolTip = null; }
             }
-            Interlocked.Exchange(ref _pendingSeekMs, Math.Max(0, ms));
         }
 
         // 슬라이더가 요청한 시크가 아직 적용되지 않았는지 (재생 루프·UI 어느 쪽에서 읽어도 된다)
-        private bool SeekPending => !double.IsNaN(Volatile.Read(ref _pendingSeekMs));
+        private bool SeekPending => Volatile.Read(ref _pendingSeek) != null;
+
+        // 아직 꺼내지 않은 시크에 [다시 보기]의 구간이 실려 있다 — 루프가 다시 보기를 그만둔 알림을 보내려는데 이것이 참이면 알림은 그 새 다시 보기의 것이라 두고
+        // 다음 반복이 그것을 시작한다 (2026-12-19 다섯째 리뷰 MH2)
+        private bool ReplayQueued => Volatile.Read(ref _pendingSeek)?.Replay != null;
+
+        // [UI] 아직 꺼내지 않은 시크에서 다시 보기 구간만 걷는다(시크는 그대로) — 걷었으면 참. 꺼내는 쪽(루프)과 겨루니 바꾸기 전 값과 견줘 바꾼다
+        private bool DropQueuedReplay()
+        {
+            while (Volatile.Read(ref _pendingSeek) is { Replay: not null } q)
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _pendingSeek, q with { Replay = null }, q), q)) return true;
+            return false;
+        }
 
         // [UI] 일시정지 중이면 지금 시크 위치의 프레임을 한 장 디코딩·검출해 보이게 한다 (파일 전용).
         // 예전엔 일시정지 중 시크하면 요청만 쌓이고 화면은 그대로라, 그 상태로 SAHI 를 누르면 슬라이더 위치가 아닌 옛 프레임을 분석했다
@@ -141,16 +155,18 @@ namespace DetectView
 
         // [재생 루프, _captureLock 안에서 호출] 대기 중인 시크 요청을 꺼내 파일에 건다 (어떻게 가는지 — 프레임 시크 · grab 따라가기 · 다시 열기 — 는 VideoFileReader.Seek).
         // 시크를 걸었으면 true (재생 시계를 새 위치에 다시 맞춰야 한다)
-        private bool ApplyPendingSeek(VideoFileReader file)
+        private SeekRequest? ApplyPendingSeek(VideoFileReader file)
         {
-            if (!SeekPending) return false;
+            if (!SeekPending) return null;
             // 요청을 꺼내기 전에 '보일 프레임을 만드는 중'으로 표시한다. 꺼낸 뒤 세우면 그 틈에 SAHI 가 시크 대기도 처리 중도 없는 것으로 보고
-            // 시크 전 프레임을 분석했다. 루프 맨 위에서 다시 내린다 (꺼내는 쪽은 이 루프뿐이라 아래 Exchange 는 NaN 이 아니다)
+            // 시크 전 프레임을 분석했다. 루프 맨 위에서 다시 내린다 (꺼내는 쪽은 이 루프뿐이라 아래 Exchange 는 null 이 아니다)
             _stepping = true;
-            double ms = Interlocked.Exchange(ref _pendingSeekMs, double.NaN);
-            if (double.IsNaN(ms)) return false;
-            file.Seek(ms);
-            return true;
+            var req = Interlocked.Exchange(ref _pendingSeek, null);
+            if (req == null) return null;
+            file.Seek(req.Ms);
+            // 시험용: 시크를 건 뒤 그 프레임을 보이기 전 틈을 늘린다 — 그사이 새 [다시 보기]가 온다 (DETECTVIEW_TEST_FAULTS=replay-seek-late)
+            TestFaults.ReplaySeekLate(req.Replay != null, () => SeekPending);
+            return req;
         }
 
         // [재생 루프] 프레임을 보일 시각까지 기다린다. 취소되면 false.
@@ -254,12 +270,12 @@ namespace DetectView
             }
             // 시크에 실려 온 다시 보기 구간(replayArm)을 보이지 못하고 버렸다 — UI 에 그만뒀다고 알린다. 예전엔 grab 시크를 따라가는 사이 다른 곳으로 옮기면(superseded)
             // 구간만 버리고 알리지 않아, 상태바엔 '다시 보기 — … 로그에 쌓지 않음'이 남은 채 평소대로 기록됐고 재생 버튼으로도 걷히지 않았다(2026-12-19 셋째 리뷰를 보다 찾음 —
-            // Test-FileDetectFault 9b). 그새 새 [다시 보기]가 구간을 실었으면(_replayPending — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 그것의 것이라 두고
+            // Test-FileDetectFault 9b). 그새 새 [다시 보기]가 구간을 실었으면(시크 요청에 실린 구간 — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 그것의 것이라 두고
             async Task DropReplayArmAsync()
             {
                 if (replayArm == null) return;
                 replayArm = null;
-                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
+                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && !ReplayQueued) OnReplayCancelled(); });
             }
             // 프레임을 읽어 검출 · 분석 · 표시하는 본 루프 — 정지 · 종료(취소)와 캡처 유실에서만 끝난다. 예상 못 한 예외는 아래에서 받아 멈춘 것으로 되돌린 뒤 다시 들어온다
             async Task RunFramesAsync()
@@ -321,14 +337,14 @@ namespace DetectView
                         {
                             TestFaults.FileSeek(SeekPending);   // 시험용: 시크를 꺼내기 전에 쉰다 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-seek-late 일 때만)
                             TestFaults.HoldFirstRead(anyFrame, () => SeekPending);   // 시험용: 첫 프레임 전에 시크를 기다린다 (DETECTVIEW_TEST_FAULTS=vfr-reseek-late)
-                            if (ApplyPendingSeek(file))
+                            if (ApplyPendingSeek(file) is { } req)
                             {
                                 mediaOriginMs = double.NaN; seeked = true; resetTracker = true;
                                 // 연속 검출 실패는 이어 재생한 프레임끼리만 센다 — 옮긴 자리에서 새로 센다(파일 끝도 — 아래 EOF). 예전엔 끝에서 몇 번 실패한 뒤 옮겨 재생하면
                                 // 그 수에 이어 세어 열 번을 채우기 전에 멈추고, 첫 실패 위치(옮기기 전 자리)로 되돌아갔다 (2026-12-18 — Test-FileDetectFault 6 라)
                                 inferFails = 0;
                                 var prevArm = replayArm;
-                                replayArm = Interlocked.Exchange(ref _replayPending, null);   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
+                                replayArm = req.Replay;   // 다시 보기([다시 보기] 버튼)가 실린 시크인가 — 이 프레임을 보일 때 시작한다
                                 if (prevArm != null && replayArm == null) armDropped = prevArm;
                             }
                             // 한 장 보기인데 꺼낼 시크가 없으면 앞 반복이 이미 꺼내 보인 시크에 남은 요청이다 (요청은 시크를 걸 때만 한다 —
@@ -360,13 +376,10 @@ namespace DetectView
                                     // 그새 사용자가 다른 곳으로 옮겼으면 그 시크가 이긴다 — 비어 있을 때만 건다(예전엔 덮어써 사용자가 옮긴 자리가 사라졌다 — 2026-12-19 셋째 리뷰).
                                     // 그땐 옛 목표로 가던 이 프레임을 버리고(superseded) 실려 온 다시 보기도 그만둔다
                                     TestFaults.VfrReseekLate(() => !_playSignal.IsSet);   // 시험용: 이 틈에 일시정지 · [정밀 분석]이 오게 (DETECTVIEW_TEST_FAULTS=vfr-reseek-late)
-                                    TestFaults.ReplayVfrReseekLate(() => Volatile.Read(ref _replayPending) != null && SeekPending);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (replay-vfr-reseek)
-                                    // 실려 온 다시 보기는 구간을 시크보다 먼저 놓는다 — StartReplay 와 같은 순서. 거꾸로면 그 사이 UI 가 '시크가 기다리는데 구간이 없다'로 읽어
-                                    // (끝 알림 · 다시 보기 끝 알림의 SeekPending 확인) 다시 보기를 그만둔 것으로 알릴 수 있었다 (2026-12-19 다섯째 리뷰 LM6)
-                                    // 그새 새 [다시 보기]가 구간을 놓았으면 덮지 않는다 — 덮으면 아래(사용자 시크가 이긴 쪽)에서 그 구간이 거둬지고 그만둔 알림이 새 다시 보기를 걷어,
-                                    // 다시 보기 없이 이어 재생했다 (2026-12-20 여섯째 리뷰 41번 — LM6 이 들인 회귀, Test-FileDetectFault 9f 결함 replay-vfr-reseek)
-                                    if (replayArm != null) Interlocked.CompareExchange(ref _replayPending, replayArm, null);
-                                    if (double.IsNaN(Interlocked.CompareExchange(ref _pendingSeekMs, read.ReseekMs, double.NaN)))
+                                    TestFaults.ReplayVfrReseekLate(() => ReplayQueued);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (replay-vfr-reseek)
+                                    // 실려 온 다시 보기는 구간을 다시 거는 시크에 같이 싣는다 — 한 요청이라 그사이 UI 가 '시크가 기다리는데 구간이 없다'로 읽을 틈(다섯째 리뷰 LM6)도,
+                                    // 그새 새 [다시 보기]가 놓은 구간을 덮을 틈(여섯째 리뷰 41번 — Test-FileDetectFault 9f)도 없다
+                                    if (Interlocked.CompareExchange(ref _pendingSeek, new SeekRequest(read.ReseekMs, replayArm), null) == null)
                                     {
                                         // 멈춰 있으면 한 장 보기도 다시 건다 — 멈춘 채 옮긴 시크(step)만이 아니다: 재생 중 옮긴 시크를 꺼낸 뒤 이 프레임을 읽는 사이 일시정지 · [정밀 분석]이 오면
                                         // 누를 때 시크 대기가 없어 그쪽은 한 장 보기를 걸지 않는다. 예전엔 여기서 step 만 봐서 루프가 시크만 다시 걸어 둔 채 멈춰, 화면은 옮기기 전에 머물고
@@ -374,13 +387,12 @@ namespace DetectView
                                         // 재생 신호를 본다(_isPlaying 이 아니라): 멈추는 쪽은 신호를 내린(Reset — 원자 연산) 뒤 시크 대기를 보고, 여기는 시크를 건(CompareExchange) 뒤 신호를 본다 —
                                         // 둘 중 하나는 꼭 상대를 봐서 한 장 보기가 빠지지 않는다(둘 다 걸어도 한 번이다)
                                         if (step || !_playSignal.IsSet) Interlocked.Exchange(ref _stepRequest, 1);
-                                        replayArm = null;   // 다시 보기도 다시 시크할 때 같이 (위에서 놓았다)
+                                        replayArm = null;   // 다시 보기는 다시 거는 시크에 실었다 — 그 시크를 꺼낼 때 다시 꺼낸다
                                         reseek = true;
                                     }
                                     else
                                     {
-                                        // 사용자가 옮긴 시크가 이겼다 — 먼저 놓아 둔 구간을 거둔다(그새 새 [다시 보기]가 놓은 구간이면 그대로). 실려 온 다시 보기는 아래 superseded 가 그만둔다
-                                        if (replayArm != null) Interlocked.CompareExchange(ref _replayPending, null, replayArm);
+                                        // 사용자가 옮긴 시크(또는 새 [다시 보기])가 이겼다 — 실려 온 다시 보기는 아래 superseded 가 그만둔다
                                         superseded = true;
                                     }
                                 }
@@ -389,7 +401,7 @@ namespace DetectView
                     }
 
                     if (captureGone) break;
-                    if (armDropped != null) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
+                    if (armDropped != null) await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && !ReplayQueued) OnReplayCancelled(); });
                     if (vfrFound)
                     {
                         vfrFound = false;
@@ -435,10 +447,10 @@ namespace DetectView
                             replay = null;
                             if (resetTracker)
                             {
-                                // 그새 새 [다시 보기]가 구간을 실었으면(_replayPending — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 두고 다음 반복이 그것을 시작한다 —
+                                // 그새 새 [다시 보기]가 구간을 실었으면(시크 요청에 실린 구간 — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 두고 다음 반복이 그것을 시작한다 —
                                 // 예전엔 여기서 그만둔 알림이 새 다시 보기의 알림과 판정 줄 대상(_replayItem)을 지웠다 (2026-12-19 다섯째 리뷰 MH2 — Test-FileDetectFault 9e)
-                                TestFaults.ReplayCancelLate(() => Volatile.Read(ref _replayPending) != null);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (DETECTVIEW_TEST_FAULTS=replay-cancel-late)
-                                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
+                                TestFaults.ReplayCancelLate(() => ReplayQueued);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (DETECTVIEW_TEST_FAULTS=replay-cancel-late)
+                                await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && !ReplayQueued) OnReplayCancelled(); });
                             }
                             else replayAtEnd = true;
                         }
@@ -496,11 +508,14 @@ namespace DetectView
                             }
                             if (inferFails >= InferFailLimit)
                             {
-                                if (!isCamera) skippedFrames -= inferFails;   // 이 열 장은 그 자리로 되돌려 다시 분석한다 — 건너뛴 것이 아니다
+                                int failed = inferFails;
                                 inferFails = 0;
                                 double at = inferFailFromMs;
                                 string why = ex.Message;
-                                await Dispatcher.InvokeAsync(() => OnAnalysisStopped(at, why));
+                                TestFaults.AnalysisStopLate(() => SeekPending);   // 시험용: 알림을 보내기 전 틈을 늘린다 (DETECTVIEW_TEST_FAULTS=analysis-stop-late)
+                                bool stopped = await Dispatcher.InvokeAsync(() => OnAnalysisStopped(at, why));
+                                // 멈췄으면 이 열 장은 그 자리로 되돌려 다시 분석한다 — 건너뛴 것이 아니다. 알리기 전에 사용자가 옮겨 멈추지 않았으면 건너뛴 장으로 남는다
+                                if (stopped && !isCamera) skippedFrames -= failed;
                                 continue;
                             }
                             // 재생 중 프레임은 그대로 건너뛴다 — 곧 다음 프레임이 오고, 한 프레임만 박스 없이 보이면 깜박인다
@@ -620,15 +635,22 @@ namespace DetectView
                     List<ZoneEvent>? frameEvents = analysis.Events;
                     // VLM 설명: 유고 후보가 나온 이 프레임의 그림 영역만 떼어 둔다 — 행을 넣는 디스패치 뒤에 큐에 넣고 기다리지 않는다
                     // (다시 보는 동안의 선언은 로그에 없다 — 붙일 행이 없다)
+                    // 세대 번호는 켜짐을 보기 전에 읽는다 — 끄는 쪽은 _vlmOn 을 내린 뒤 세대를 올리니, 켜짐을 본 뒤 끈 것이면 이 번호가 옛 세대라 일이 버려진다.
+                    // 예전엔 켜짐을 본 뒤 그림을 떼면서 읽어, 그 사이 끄면 새 세대로 일을 만들어 끈 VLM 이 그 행에 '분석 중' → 설명까지 붙였다
+                    // (2026-12-21 일곱째 리뷰 52번 — Test-VlmAnnotation 7, 결함 vlm-off-late)
+                    int vlmEpoch = Volatile.Read(ref _vlmEpoch);
                     if (analysis.IncidentEvents != null && _vlmOn && replay == null)
                     {
-                        try { vlmJobs = PrepareVlmJobs(shown, analysis.IncidentEvents, analysis.Tracked); }
+                        // 시험용: 켜진 것을 본 직후 사용자가 끈 것처럼 (DETECTVIEW_TEST_FAULTS=vlm-off-late)
+                        TestFaults.VlmOffLate(() => Dispatcher.Invoke(() => { if (_vlmOn) Btn_EventVlm_Click(Btn_EventVlm, new System.Windows.RoutedEventArgs()); }));
+                        try { vlmJobs = PrepareVlmJobs(shown, analysis.IncidentEvents, analysis.Tracked, vlmEpoch); }
                         catch (Exception ex) { Debug.WriteLine($"VLM 그림 오류: {ex.Message}"); }
                     }
                     var badgeNow = analysis.Badge;
                     string badgeTextNow = analysis.BadgeText;
                     int viewShow = analysis.ViewNow;
                     int incidentNow = analysis.LaneIncidents, shoulderNow = analysis.ShoulderIncidents;
+                    int trackSessionNow = analysis.TrackSession;
                     bool replayingNow = replay != null;
 
                     try
@@ -652,6 +674,7 @@ namespace DetectView
                             // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs). 뷰를 바꾼 **뒤에** — 행의 구역은 보이는 구역(이 프레임의 뷰)에서
                             // 찾는다. 예전엔 앞에서 불러, 다른 화면에서 옮겨 오면 떠나온 화면의 구역으로 찾아 행에 구역이 비었다 (2026-12-18 리뷰 19번 — Test-Incident 9a-2)
                             if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);
+                            _trackSessionFirst = trackSessionNow;   // 이 프레임의 행에 검수를 이을 때 쓴다 (AttachReviewTo)
                             if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
                             ShowIncidentCount(incidentNow, shoulderNow);
                             if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
@@ -699,10 +722,10 @@ namespace DetectView
                     }
                     if (replayCancelled)
                     {
-                        // 그새 새 [다시 보기]가 구간을 실었으면(_replayPending — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 두고 다음 반복이 그것을 시작한다 —
+                        // 그새 새 [다시 보기]가 구간을 실었으면(시크 요청에 실린 구간 — 루프가 이 디스패치를 기다리니 아직 안 꺼냈다) 알림은 두고 다음 반복이 그것을 시작한다 —
                         // 예전엔 옮긴 프레임을 처리하는 사이 누른 새 다시 보기의 알림과 판정 줄 대상(_replayItem)을 이 알림이 지웠다 (2026-12-19 다섯째 리뷰 MH2 — Test-FileDetectFault 9d)
-                        TestFaults.ReplayCancelLate(() => Volatile.Read(ref _replayPending) != null);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (DETECTVIEW_TEST_FAULTS=replay-cancel-late)
-                        await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && Volatile.Read(ref _replayPending) == null) OnReplayCancelled(); });
+                        TestFaults.ReplayCancelLate(() => ReplayQueued);   // 시험용: 이 틈에 새 [다시 보기]가 오게 (DETECTVIEW_TEST_FAULTS=replay-cancel-late)
+                        await Dispatcher.InvokeAsync(() => { if (!ct.IsCancellationRequested && !ReplayQueued) OnReplayCancelled(); });
                     }
                 }
             }
@@ -778,7 +801,7 @@ namespace DetectView
             if (SeekPending)
             {
                 // 다시 보던 구간이 끝에 닿은 채 옮겼으면 그 다시 보기는 그만둔 것이다 — 옮긴 것이 다른 후보의 [다시 보기]면 그 다시 보기가 시작된다
-                if (replayEnded && Volatile.Read(ref _replayPending) == null) OnReplayCancelled();
+                if (replayEnded && !ReplayQueued) OnReplayCancelled();
                 return false;
             }
             OnVideoEnded();
@@ -814,17 +837,26 @@ namespace DetectView
         private string _statusBeforeAnalysisStop = "";
 
         // [UI] 재생 루프가 검출이 계속 실패해 멈춰 달라고 했다. 파일은 실패가 시작된 위치로 되돌리고(멈춘 채 시크 — 그 위치 한 장 보기)
-        // 상태바에 그 위치와 사유를 띄운다. 다시 재생하면 그 구간부터 분석한다 — 그사이 장치를 바꾸거나(추론 장치) 일시적인 실패였다면 이어 간다
-        private void OnAnalysisStopped(double atMs, string why)
+        // 상태바에 그 위치와 사유를 띄운다. 다시 재생하면 그 구간부터 분석한다 — 그사이 장치를 바꾸거나(추론 장치) 일시적인 실패였다면 이어 간다.
+        // 멈췄으면 참. 루프가 열 번째 실패를 본 뒤 이 알림 전에 사용자가 옮겼으면(시크가 기다린다) 멈추지 않는다 — 그 시크를 꺼내 옮긴 자리에서 이어 분석하고
+        // 상태바엔 실패만 알린다. 예전엔 그 시크를 덮어써 실패한 자리로 되돌리고 멈춰, 사용자가 옮긴 자리가 사라졌다
+        // (2026-12-21 일곱째 리뷰 53번 — Test-FileDetectFault 6 마, 결함 analysis-stop-late. OnVideoEnded 의 SeekPending 확인과 같은 꼴)
+        private bool OnAnalysisStopped(double atMs, string why)
         {
-            if (_mode is not (SourceMode.File or SourceMode.Camera)) return;
+            if (_mode is not (SourceMode.File or SourceMode.Camera)) return false;
+            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
+            if (_mode == SourceMode.File && SeekPending)
+            {
+                Txt_Status.Text = $"검출이 계속 실패했습니다 ({FormatTime(Math.Max(0, atMs), Math.Max(_durationMs, atMs) >= 3_600_000, tenths: true)} 부터): {shortWhy} — 옮긴 자리에서 다시 분석합니다";
+                Txt_Status.ToolTip = why;
+                return false;
+            }
             _analysisStops++;   // 그사이 돌던 [정밀 분석]이 옛 프레임의 결과로 덮지 않게 (MainWindow.Sahi.cs)
             _playSignal.Reset();
             _isPlaying = false;
             if (!_analysisStopped) _statusBeforeAnalysisStop = Txt_Status.Text;
             _analysisStopped = true;
             Btn_PlayPause.Content = "재생";
-            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
             if (_mode == SourceMode.File)
             {
                 Txt_Status.Text = $"분석 중단 — {FormatTime(Math.Max(0, atMs), Math.Max(_durationMs, atMs) >= 3_600_000, tenths: true)} 부터 검출이 계속 실패했습니다: {shortWhy}";
@@ -838,6 +870,7 @@ namespace DetectView
             else Txt_Status.Text = $"분석 중단 — 검출이 계속 실패했습니다: {shortWhy}";
             Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
             UpdateRoiUi();   // 멈췄다 — 파일이면 구역을 편집할 수 있다
+            return true;
         }
 
         private int _analysisStops;   // '분석 중단'을 알린 수 (UI 스레드만) — [정밀 분석]이 분석하는 사이 왔는지 본다
@@ -881,7 +914,7 @@ namespace DetectView
         private void OnPlaybackFault(string why, bool wasReplay)
         {
             // 루프가 아직 꺼내지 않은 다시 보기 구간도 걷는다 — 남기면 다음 재생이 그 시크와 함께 꺼내 알림 없이 다시 보기를 시작했다 (2026-12-19 셋째 리뷰)
-            if (Interlocked.Exchange(ref _replayPending, null) != null) wasReplay = true;
+            if (DropQueuedReplay()) wasReplay = true;
             if (wasReplay || _replayActive) OnReplayCancelled();
             // 루프가 이미 내렸지만 이 알림이 오기 전에 재생을 눌렀을 수 있다 — 버튼을 '재생'으로 두는 이상 신호도 내린다(어긋나면 버튼은 멈춤인데 루프가 돈다)
             _playSignal.Reset();
