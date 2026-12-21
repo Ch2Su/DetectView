@@ -21,7 +21,7 @@ dotnet publish DetectView.csproj -c Release -r win-x64 --self-contained true -p:
   docs/ui-design.md '박스 그리기'): `DetectView.exe` **148,253,419 바이트**(141.4 MB).
   임시 폴더로 만들어 exe 만 옮겼고 배포 폴더의 모델·짝은 그대로다(MD5 `A828ADCA…` · `70E5D956…` · `CFEDE35C…` — 옮기기 앞뒤로 같음).
   띄우면 2.9초에 `(DirectML)`, 6.4초에 `(TensorRT · FP16)`(새 exe 의 첫 실행은 3.5 · 8.3초 — 다른 작업이 GPU 를 쓰기 시작한 때라 앞 판과 견줄 값은 아니다) · 모듈 `onnxruntime.dll` 1.30.1(23.1 MB) · `DirectML.dll` 1.15.4(17.8 MB).
-  **`Run-All -ExeDir publish` 는 아직 안 돌렸다**(GPU 를 다른 작업이 써서 사용자가 미룸 — 같은 코드의 Debug `Run-All` 은 612 모두 통과). 스마트 앱 컨트롤에 막히지 않았다
+  `Run-All -ExeDir publish` 385 항목 모두 통과(12-22 0시 — GPU 를 쓰던 다른 작업이 끝난 뒤. 같은 코드의 Debug `Run-All` 은 612 모두 통과). 스마트 앱 컨트롤에 막히지 않았다
 - 2026-12-21 — `65ce1f5` (`b7a4595` 에 여섯째 리뷰(`7e15753` — 권장 4건과 방어 묶음) · 일곱째 리뷰(`63eb1fe` — 권장 5건과 방어 묶음) ·
   Gemini 12-20 밤 교차 검증의 남은 둘(`65ce1f5`)을 더한 판 — 다시 읽어 이은 검수 지키기 · 시크와 다시 보기 구간 한 묶음 · 옮긴 뒤의 분석 중단 · DXGI 재시도 확인 중 일시정지 ·
   다시 보기 뒤 옛 실패 알림 등. docs/testing.md '최근 통과 기록'): `DetectView.exe` **148,253,360 바이트**(141.4 MB).
