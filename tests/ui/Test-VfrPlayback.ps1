@@ -12,6 +12,8 @@
 #     (2026-12-19 셋째 리뷰 — 예전엔 줄어든 최댓값에 따라 준 슬라이더 값을 사용자가 옮긴 것으로 받아 끝 자리로 시크했다)
 #   - (Debug 만) 길이를 모르는 동안 멈추면 시각 칸이 멈춘 프레임 시각이고, 길이 분석이 멈춘 뒤에 끝나도(결함 scan-late) 시각 칸 · 슬라이더가 그 자리다
 #     (2026-12-19 넷째 리뷰 33번 — 예전엔 둘 다 00:00.0 이었다: 길이를 모르는 동안 슬라이더는 0~1 이라 그 값을 읽었다)
+#   - (Debug 만) 길이 분석이 다른 알림(재생 중 오류 — 결함 file-loop-throw)이 상태바를 덮고 있는 사이에 끝나면(결함 scan-late) 그 알림이 걷힐 때 '분석 중(재생 가능)'이
+#     되살아나지 않고 파일 이름이다 (2026-12-24 코드 리뷰 7번 — 예전엔 떠 있는 글자만 바꿔, 받아 둔 '앞 문구'가 되돌아와 끝난 분석이 계속되는 것처럼 남았다)
 #   - (Debug 만) 재생 중 옮긴 곳에서 VFR 로 드러나 grab 으로 다시 시크하는 사이 일시정지 · [정밀 분석]을 누르면(결함 vfr-reseek-late) 목표 자리의 프레임을 보이고 분석한다
 #     (2026-12-19 다섯째 리뷰 MH3 — 예전엔 다시 시크에 한 장 보기를 멈춘 채 옮겼을 때만 다시 걸어, 화면이 옮기기 전에 머물고 [정밀 분석]은 10초 기다리다 그만뒀다)
 #   - (Debug 만) 멈춘 채 옮긴 한 장을 읽는 사이 길이 다시 재기가 끝나도(결함 step-read-late) 슬라이더가 옛 프레임 자리로 돌아가지 않는지
@@ -314,6 +316,32 @@ try {
         Check '길이 분석이 멈춘 뒤 끝남 → 시각 칸 · 슬라이더가 멈춘 프레임 자리 (00:03.x / 00:19.9)' `
             ($scanned -and $t1ms -gt 0 -and $t2 -match '^00:0[34]\.\d / 00:(19\.9|20\.0)$' -and $t2.Substring(0, 7) -eq $t1.Substring(0, 7) -and [Math]::Abs($v - $t1ms) -lt 150 -and (NameOf $play) -eq '재생') `
             ('길이 {0} ({1:N0} ms) · 시각=''{2}'' (멈췄을 때 ''{3}'') · 슬라이더 {4:N0} ms · 버튼 {5}' -f $scanned, $range.Current.Maximum, $t2, $t1, $v, (NameOf $play))
+
+        # ---- 길이 분석이 다른 알림 아래에서 끝남 (Debug 만 — file-loop-throw 가 3초에서 재생을 멈추며 상태바를 오류 알림으로 덮고, scan-late 가 분석을 멈춘 뒤 1초에 끝낸다) ----
+        # 오류 알림은 덮은 문구('분석 중(재생 가능)')를 받아 두었다가 다시 재생할 때 되돌린다 — 분석이 끝나면 그것도 바뀌어 있어야 한다 (2026-12-24 코드 리뷰 7번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'scan-late,file-loop-throw'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        $video6b = New-TestVideo (Join-Path $PSScriptRoot 'media\vfr60_nodur.webm')
+        $name6b = Split-Path $video6b -Leaf
+        Open-VideoFile $root $video6b
+        $analyzing = WaitFor { (NameOf $status) -eq "분석 중(재생 가능): $name6b" } 5000 20
+        $faulted = WaitFor { (NameOf $status) -like '재생 중 오류로 멈췄습니다*' } 15000 20
+        $unknown = $range.Current.Maximum -le 1   # 아직 길이를 모른다 — 알림이 '분석 중' 문구를 덮었다
+        $scanned = WaitFor { [Math]::Abs($range.Current.Maximum - 20000) -lt 300 } 15000
+        Start-Sleep -Milliseconds 300
+        $kept = (NameOf $status) -like '재생 중 오류로 멈췄습니다*'
+        Click $play
+        $null = WaitFor { (NameOf $status) -notlike '재생 중 오류*' } 5000 20
+        Start-Sleep -Milliseconds 700
+        $st = NameOf $status
+        Check '길이 분석이 오류 알림 아래에서 끝남 → 다시 재생해 알림이 걷히면 파일 이름 (끝난 분석의 진행 문구가 되살아나지 않음)' `
+            ($analyzing -and $faulted -and $unknown -and $scanned -and $kept -and $st -eq "파일: $name6b" -and (NameOf $play) -eq '일시정지') `
+            "분석 중 $analyzing · 오류 알림 $faulted (그때 길이 모름 $unknown) · 분석 끝 $scanned · 알림 그대로 $kept · 다시 재생 뒤 상태='$st' · 버튼 $(NameOf $play)"
 
         # ---- 재생 중 옮긴 곳에서 VFR 로 드러나 다시 시크하는 사이 일시정지 · [정밀 분석] (Debug 만 — 결함 vfr-reseek-late 가 첫 프레임 전에 시크를 기다리고,
         #      다시 시크를 걸기 직전에 멈추기를 1.5초까지 기다린다. 평소엔 그 한 프레임을 읽는 사이) ----

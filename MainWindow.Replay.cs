@@ -81,10 +81,6 @@ namespace DetectView
             _replayActive = true;
             if (!_isPlaying) Btn_PlayPause_Click(Btn_PlayPause, new RoutedEventArgs());   // 멈춰 있었으면 재생 (끝·분석 중단 처리도 그 길로)
             bool hours = Math.Max(_durationMs, end) >= 3_600_000;
-            // 검출하지 못한 한 장 · 재생 중 오류의 알림(사유는 툴팁)이 떠 있으면 먼저 걷는다 — 다시 보기는 그 자리를 떠나 다시 검출하며 재생한다.
-            // 안 걷으면 다시 보기 알림이 실패 알림을 '앞 문구'로 받아 두었다가 끝난 뒤 이어 재생할 때 되돌려, 옛 실패 알림이 툴팁과 함께 재생 내내 남았다
-            // (다시 보는 동안 검출한 프레임의 ClearFrameFailNote 는 상태바가 다시 보기 알림이라 툴팁을 못 걷는다 — 2026-12-21 Gemini 12-20 밤 6번, Test-FileDetectFault 5b)
-            ClearFrameFailNote();
             ShowReplayNote($"다시 보기 — {FormatTime(start, hours, true)} ~ {FormatTime(end, hours, true)} (이 동안의 이벤트는 로그에 쌓지 않음)");
             return true;
         }
@@ -136,15 +132,23 @@ namespace DetectView
 
         private void ShowReplayNote(string s)
         {
+            // 실패 알림(검출하지 못한 한 장 · 재생 중 오류 · 계속 실패하는 사이 옮김)이 떠 있으면 먼저 걷는다 — 다시 보기는 그 자리를 떠나 다시 검출하며 재생한다.
+            // 안 걷으면 다시 보기 알림이 실패 알림을 '앞 문구'로 받아 두었다가 끝난 뒤 이어 재생할 때 되돌려, 옛 실패 알림이 재생 내내 남았다
+            // (2026-12-21 Gemini 12-20 밤 6번, Test-FileDetectFault 5b)
+            ClearFrameFailNote();
             if (_replayNote == null || Txt_Status.Text != _replayNote) _statusBeforeReplay = Txt_Status.Text;
             _replayNote = s;
             Txt_Status.Text = s;
         }
 
-        // 다시 보기 문구가 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다)
+        // 다시 보기 문구가 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다).
+        // 실패 알림이 이 문구를 덮고 '앞 문구'로 받아 두었으면 그것도 그 전 문구로 바꾼다 — 예전엔 떠 있는 글자만 봐서, 실패 알림이 걷힐 때 끝났거나 그만둔 다시 보기 문구
+        // ('… 에서 멈춤' · '이 동안의 이벤트는 로그에 쌓지 않음')가 되살아나 기록하며 재생하는 내내 남았다 (2026-12-24 코드 리뷰 4번 — Test-FileDetectFault 5c · 5d)
         private void ClearReplayNote()
         {
-            if (_replayNote != null && Txt_Status.Text == _replayNote) Txt_Status.Text = _statusBeforeReplay;
+            if (_replayNote == null) return;
+            if (Txt_Status.Text == _replayNote) Txt_Status.Text = _statusBeforeReplay;
+            if (_statusBeforeFrameFail == _replayNote) _statusBeforeFrameFail = _statusBeforeReplay;
             _replayNote = null;
         }
     }

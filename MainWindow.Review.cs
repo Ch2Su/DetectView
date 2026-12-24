@@ -23,7 +23,7 @@ namespace DetectView
     /// <item>[검수] 버튼 메뉴: 놓친 사고 표시 · 검수 전 후보 다시 보기 · 검수 끝(표시 안 한 차는 모두 '아님'). 시안의 머리줄 [놓친 사고 표시] 버튼은 창이 가장 좁을 때(900px)
     /// 머리줄에 들어가지 않아 이 메뉴로 옮겼다</item>
     /// </list>
-    /// 같은 차는 시크 뒤 다시 선언되면(번호가 바뀐다) 같은 검수를 나눠 쓴다 — 박스 IoU · 멈춘 구간으로 알아본다(<see cref="ReviewStore.SameCandidate"/>).
+    /// 같은 차는 시크 뒤 다시 선언되면(번호가 바뀐다) 같은 검수를 나눠 쓴다 — 어느 후보가 어느 검수를 받는지는 <see cref="ReviewLinks"/> 가 정하고 기억한다(박스 IoU · 멈춘 구간 · 번호).
     /// UI 스레드에서만 쓴다
     /// </summary>
     public partial class MainWindow
@@ -38,12 +38,9 @@ namespace DetectView
         // 다음에 고를 때 · [검수] → 다시 저장 · 영상을 내릴 때 · 창을 닫을 때 다시 쓴다(파일은 늘 통째로 쓰니 한 번 성공하면 앞의 것도 다 들어간다).
         // 예전엔 상태바 한 줄뿐이라 칩·진행률이 저장된 것과 같았고 다음 문구에 덮였다 (2026-12-13 UI/UX 리뷰 P1)
         private string? _reviewSaveError;
-        // 지금 선언돼 있는 유고 후보(끝 행이 아직 없는 것)의 추적 번호 → 그 행의 검수. 나란히 선 다른 차가 같은 검수를 나눠 쓰지 않게 본다(ReviewStore.PickFor 의 busy).
-        // [비우기]로 행이 사라져도 후보는 선언된 채라 그대로 둔다 — 영상을 열 때 · 내릴 때만 비운다
-        private readonly Dictionary<int, ReviewMark> _openCandidates = [];
-        // [UI] 보이는 프레임의 추적 구간 첫 번호(Tracker.SessionFirstId — 재생 루프가 행을 넣는 디스패치에서 넘긴다). 이 번호 이상인 후보끼리는 번호가 다르면 다른 차다 —
-        // 같은 구간에서 다른 번호의 후보가 받은 검수는 잇지 않는다 (ReviewStore.HeldByOtherTracks — 2026-12-21 일곱째 리뷰 47번)
-        private int _trackSessionFirst = 1;
+        // 어느 후보가 어느 검수를 받았는지 (이 영상에서 선언된 후보 모두) — 나란히 선 다른 차가 같은 검수를 나눠 쓰지 않게, 같은 차는 다시 선언돼도 잇게 한다.
+        // 화면의 행(_reviewRows)과 따로라 [비우기]로 행이 사라져도 남는다 — 영상을 열 때 · 내릴 때만 비운다
+        private readonly ReviewLinks _reviewLinks = new();
 
         // ---------- 열기 · 내리기 ----------
 
@@ -54,7 +51,7 @@ namespace DetectView
         {
             string path = ReviewStore.PathFor(videoPath);
             string? warn = null;
-            _openCandidates.Clear();
+            _reviewLinks.Clear();
             try { _review = ReviewStore.Load(path); }
             catch (Exception ex)   // 검수는 부가 기능 — 못 읽어도 영상 열기를 막지 않는다
             {
@@ -74,7 +71,7 @@ namespace DetectView
             if (_review != null && FlushReview() is { } why)
                 AddDropNote($"검수를 저장하지 못한 채 영상을 내렸습니다 ({Path.GetFileName(_review.FilePath)}): {why}");
             _review = null;
-            _openCandidates.Clear();
+            _reviewLinks.Clear();
             _reviewSaveError = null;
             _shownFrameMs = double.NaN;
             _replayItem = null;
@@ -85,41 +82,19 @@ namespace DetectView
 
         // ---------- 로그 행에 검수 잇기 (MainWindow.Events.cs 가 부른다) ----------
 
-        // 새 행이 로그에 들어왔다. 유고 후보면 같은 후보(시크 뒤 다시 선언된 것 · 지난번에 고른 것)의 검수를 잇고, 없으면 검수 전인 새 검수를 단다(고르기 전엔 파일에 안 쓴다)
+        // 새 행이 로그에 들어왔다. 유고 후보면 같은 후보(시크 · 다시 보기 뒤 다시 선언된 것 · 지난번에 고른 것)의 검수를 잇고, 없으면 검수 전인 새 검수를 단다(고르기 전엔 파일에 안 쓴다).
+        // 고르는 규칙은 ReviewLinks.Declared — 같은 디스패치에서 먼저 불린 NoteShownFrame 이 이 프레임의 차량을 넘겨 두었다
         private void AttachReviewTo(EventListItem item)
         {
-            if (item.Event.Kind == ZoneEventKind.IncidentEnd) _openCandidates.Remove(item.Event.TrackId);   // 그 후보가 끝났다 — 다시 선언되는 같은 차가 검수를 이을 수 있다
             if (!item.Reviewable) return;
             _reviewRows.Add(item);
             if (item.Review != null) return;   // 사용자 표시 — 만들 때 달았다
             var e = item.Event;
             if (e.Kind != ZoneEventKind.Incident || e.Box == null) return;   // 자리를 모르면 기록할 수 없다 (칩은 '검수 전'으로 남고 누르면 사유)
-            // 이 프레임의 다른 차량 박스 (FrameBoxes 는 같은 디스패치에서 이 프레임의 박스로 바뀐 뒤다 — 재생 루프)
-            double fw = FrameBoxes.FrameWidth, fh = FrameBoxes.FrameHeight;
-            NormBox[] others = fw >= 1 && fh >= 1
-                ? FrameBoxes.Dets.Where(d => d.TrackId > 0 && d.TrackId != e.TrackId && DuplicateBoxes.GroupOf(d.Label) == "vehicle").Select(d => NormBox.Of(d, fw, fh)).ToArray()
-                : [];
-            item.OtherBoxes = others;   // 열 때 읽지 못한 파일을 다시 읽어 이을 때도 같은 것으로 고른다 (RetryUnreadReview)
-            // 같은 추적 구간에서 다른 번호의 후보가 받은 검수도 잇지 않는다 — 끝난 후보 옆에 선언된 차가 그 검수를 이어 한쪽을 고르면 다른 쪽 행도 바뀌었다
-            // (2026-12-21 일곱째 리뷰 47번). 선언돼 있는 후보의 것(_openCandidates)도 그대로 본다 — 다시 보는 동안 끝난 후보는 끝 행 없이 구간이 바뀔 수 있다
-            var held = ReviewStore.HeldByOtherTracks(e, _reviewRows.Select(r => (r.Event, r.Review)), _trackSessionFirst);
-            var m = ReviewStore.PickFor(e, _reviewRows.Select(r => r.Review).Concat(_review?.Marks ?? []),
-                                        busy: r => held.Contains(r) || _openCandidates.Any(kv => kv.Key != e.TrackId && ReferenceEquals(kv.Value, r)), others)
-                 ?? new ReviewMark
-                 {
-                     Src = ReviewMark.SrcCandidate,
-                     Ms = e.Ms,
-                     FromMs = Math.Max(0, e.Ms - e.DwellMs),
-                     Box = e.Box,
-                     Track = e.TrackId,
-                     Label = e.Label,
-                     View = e.View,
-                 };
-            item.AttachReview(m);
-            _openCandidates[e.TrackId] = m;
+            item.AttachReview(_reviewLinks.Declared(e, _review?.Marks ?? []));
         }
 
-        // 로그를 비웠다 (소스 전환 · [비우기]) — 기록(파일)은 그대로
+        // 로그를 비웠다 (소스 전환 · [비우기]) — 기록(파일)과 어느 후보가 어느 검수를 받았는지의 기억(_reviewLinks)은 그대로
         private void ForgetReviewRows()
         {
             _reviewRows.Clear();
@@ -143,21 +118,12 @@ namespace DetectView
                 return;
             }
             _review = again;
-            // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로 (같은 새 검수를 나눠 쓰던 행은 같은 것을 받고, 읽은 표시 하나는 한 차에만).
-            // 선언할 때처럼 그 프레임의 다른 차 박스도 본다 — 예전엔 여기서만 빼고 골라, 옆 차 B 만 고른 파일을 먼저 선언된 A 가 가져갔다(A 를 고르면 B 의 기록이 덮였다 — 넷째 리뷰 28번)
-            // 행마다 받은 것으로 바꾼다 — 같은 새 검수를 나눠 쓰던 행이라도 다른 차면 저마다 다른 것을 받는다(일곱째 리뷰 47번 — ReviewStore.Rematch)
-            var rows = _reviewRows.Where(r => r.Event.Kind == ZoneEventKind.Incident && r.Review is { Role: null }).ToList();
-            var kept = ReviewStore.Rematch(rows.Select(r => (r.Event, r.Review!, r.OtherBoxes)).ToList(), again.Marks);
-            var openBefore = new Dictionary<int, ReviewMark>(_openCandidates);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                if (kept[i] is not { } k) continue;
-                var fresh = rows[i].Review;
-                rows[i].AttachReview(k);
-                // 선언돼 있는 그 후보가 이 행의 새 검수를 들고 있으면 같이 (같은 새 검수를 다른 번호가 들고 있으면 그 번호의 행이 바꾼다)
-                int track = rows[i].Event.TrackId;
-                if (openBefore.TryGetValue(track, out var open) && ReferenceEquals(open, fresh)) _openCandidates[track] = k;
-            }
+            // 행들은 '검수 전'인 새 검수를 달고 있다 — 읽은 기록에 같은 후보가 있으면 그것으로. 고르는 규칙은 선언할 때와 같다(ReviewLinks.Reread → ReviewStore.Rematch):
+            // 선언한 프레임의 다른 차 박스를 보고(넷째 리뷰 28번 — 예전엔 옆 차 B 만 고른 파일을 먼저 선언된 A 가 가져갔다), 읽은 표시 하나는 한 차에만, 같은 새 검수를 나눠 쓰던
+            // 행이라도 다른 차면 저마다 다른 것을(일곱째 리뷰 47번), [비우기]로 행이 사라진 후보도 함께 본다(2026-12-24 코드 리뷰 3번)
+            var changed = _reviewLinks.Reread(again.Marks);
+            foreach (var r in _reviewRows)
+                if (changed.TryGetValue(r.Event, out var m)) r.AttachReview(m);
             UpdateReviewUi();
             // 판정 줄도 다시 그린다 — 다시 본 후보의 행이 지난 검수를 이었으면 '이 후보는?'이 아니다 (일곱째 리뷰 48번 — 예전엔 행만 바뀌고 판정 줄은 물음으로 남았다)
             RefreshReviewStrip();
@@ -394,7 +360,8 @@ namespace DetectView
 
         private void Btn_ReviewClose_Click(object sender, RoutedEventArgs e) => HideReviewStrip();
 
-        // 검수 전인 유고 후보 가운데 afterMs 뒤 첫 것 (없으면 처음부터 — except 는 빼고). 같은 검수를 나눠 쓰는 행은 처음 것 하나로
+        // 검수 전인 유고 후보 가운데 afterMs 뒤 첫 것 (없으면 처음부터 — except 는 빼고). 같은 검수를 나눠 쓰는 행은 처음 것 하나로.
+        // 한 프레임에 함께 선언된 후보는 시각이 같아 번호로 가른다 — except(지금 판정 줄의 후보)가 있으면 그 번호 뒤부터 (ReviewStore.NextAfter)
         private EventListItem? NextUnreviewed(double afterMs, EventListItem? except)
         {
             var seen = new HashSet<ReviewMark>();
@@ -402,8 +369,8 @@ namespace DetectView
             foreach (var r in _reviewRows)
                 if (r.Event.Kind == ZoneEventKind.Incident && r.Review is { Role: null } m && seen.Add(m) && !ReferenceEquals(m, except?.Review))
                     cands.Add(r);
-            cands.Sort((a, b) => a.Event.Ms.CompareTo(b.Event.Ms));
-            return cands.FirstOrDefault(r => r.Event.Ms > afterMs) ?? cands.FirstOrDefault();
+            int next = ReviewStore.NextAfter(cands.Select(r => (r.Event.Ms, r.Event.TrackId)).ToList(), afterMs, except?.Event.TrackId ?? int.MaxValue);
+            return next < 0 ? null : cands[next];
         }
 
         // 그 행을 골라 보이고 다시 본다. 목록에서 밀려난 행(로그 · 검수 행엔 남아 있다)이면 먼저 목록 맨 위에 되살린다 — 예전엔 보이는 행일 때만 골라,
@@ -623,14 +590,16 @@ namespace DetectView
             if (_eventItems.Count > s_maxEventRows) _eventItems.RemoveAt(_eventItems.Count - 1);
         }
 
-        // [UI] 재생 루프가 프레임을 내보냈다 (같은 디스패치) — 화면의 시각을 기억하고, 저장된 사용자 표시를 재생이 지나면 그 행을 로그에 넣는다
+        // [UI] 재생 루프가 프레임을 내보냈다 (같은 디스패치, 이 프레임의 이벤트를 로그에 넣기 앞) — 화면의 시각을 기억하고, 보이는 차량을 검수 잇기(ReviewLinks)에 넘기고
+        // (다시 보는 동안도 — 고른 후보의 멈춘 구간이 다시 보이는 때다. trackSession = Tracker.SessionFirstId), 저장된 사용자 표시를 재생이 지나면 그 행을 로그에 넣는다
         // (유고 후보가 다시 선언되는 것처럼 — 다시 열어 재생하면 지난번 표시가 보인다). 다시 보는 동안은 로그에 쌓지 않는다(다시 보기와 같은 규칙).
         // jumped = 이 프레임이 시크로 온 것(재생 루프가 실제로 건 시크 — 한 장 보기 포함): 건너뛴 구간의 표시는 넣지 않고 이 프레임에 찍은 표시만 넣는다(ReviewStore.ManualMarksDue).
         // 예전엔 앞 프레임과의 시간 차(1.5초)로 시크를 짐작해, 프레임 간격이 긴 영상(화면 녹화)에선 지나간 표시가 빠지고 옮겨 간 프레임 · 첫 프레임의 표시는 안 보였다(2026-12-18 리뷰 9번)
-        private void NoteShownFrame(double posMs, bool replaying, bool jumped)
+        private void NoteShownFrame(double posMs, int view, int trackSession, bool replaying, bool jumped)
         {
             double prev = _shownFrameMs;
             _shownFrameMs = posMs;
+            _reviewLinks.Shown(posMs, view, trackSession, FrameBoxes.Dets, FrameBoxes.FrameWidth, FrameBoxes.FrameHeight, _review?.Marks ?? []);
             if (_review == null || replaying) return;
             foreach (var m in _review.ManualMarksDue(prev, posMs, jumped).ToList())
             {

@@ -102,9 +102,9 @@ static int PoseSelfOnly()
 
 static int Usage()
 {
-    Console.WriteLine("사용법: detect [nearest] | track [이름=값 ...] [noreset] [noframe] | selftest | gpu | dedup [Every=N] | sahi [Every=N] [영상@초 ...] | render <영상> <x,y,w,h|full> <배율> <초...> | " +
+    Console.WriteLine("사용법: detect [nearest] | track [이름=값 ...] [noreset] [noframe] | selftest | gpu | scene [영상 ...] | views | mkrevisit [출력.mp4] | dedup [Every=N] | sahi [Every=N] [Variant=nmm] [영상@초 ...] | render <영상> <x,y,w,h|full> <배율> <초...> | " +
                       "testsplit <데이터셋> <출력 폴더> <이름=모델.onnx> ... | inputbench [반복] | vlm <프레임.png> <x1> <y1> <x2> <y2> <출력 앞부분> | " +
-                      "pose <영상> <기준초> <초...> | poseseries <영상> [간격초] [특징점] | posewatch <영상> [시작초] [끝초] [first=초] [@초 ...] | poseself | pixelrule <장면.jsonl> <판정.jsonl> | tracks <영상> <출력.jsonl> [From=초] [To=초] | frame <영상> <출력.png> <초> | readseek <영상> [초 ...]");
+                      "pose <영상> <기준초> <초...> | poseseries <영상> [간격초] [특징점] | posewatch <영상> [시작초] [끝초] [first=초] [@초 ...] | poseself | pixelrule <장면.jsonl> <판정.jsonl> | tracks <영상> <출력.jsonl> [From=초] [To=초] [Model=경로.onnx] [Gpu=순번] | frame <영상> <출력.png> <초> | readseek <영상> [초 ...]");
     return 2;
 }
 
@@ -205,7 +205,8 @@ Yolo OpenModel(Action<string> log, bool nearest = false, string? model = null, i
 {
     string modelPath = model ?? Path.Combine(repo, "best.onnx");
     var all = GpuAdapters.Enumerate();
-    var best = (gpu is int g ? all.FirstOrDefault(a => a.Index == g) : GpuAdapters.Best(all))
+    // Adapter 는 구조체라 그냥 FirstOrDefault 면 못 찾아도 null 이 아니라 빈 값이다 — 아래 '없음'이 안 나오고 엉뚱하게 '장치를 찾지 못함'으로 끝났다 (2026-12-24 코드 리뷰 15번)
+    var best = (gpu is int g ? all.Where(a => a.Index == g).Select(a => (GpuAdapters.Adapter?)a).FirstOrDefault() : GpuAdapters.Best(all))
                ?? throw new InvalidOperationException(gpu is int no ? $"GPU {no} 이 없음" : "GPU 어댑터 없음");
     string gpuName = gpu is int shown ? $"{best.Name} (GPU {shown})" : best.Name;
     var device = WindowsMlExecutionProvider.FindDmlDevice(best)   // 본 앱 CreateGpuYolo 와 같은 장 (LUID)

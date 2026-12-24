@@ -106,9 +106,8 @@ namespace DetectView
             if (_atEof)
             {
                 _atEof = false;   // 사용자가 위치를 옮겼으면 재생 시 그 위치부터 튼다
-                // '재생 완료'도 되돌린다 — 예전엔 그 위치부터 재생하는 내내 남았다. 끝 알림의 사유(툴팁)도 같이
+                // '재생 완료'도 되돌린다 — 예전엔 그 위치부터 재생하는 내내 남았다. 끝 알림의 사유(툴팁)는 글자가 바뀌며 비워진다(생성자)
                 Txt_Status.Text = $"파일: {System.IO.Path.GetFileName(_filePath)}";
-                if (_endFailNote != null) { _endFailNote = null; Txt_Status.ToolTip = null; }
             }
         }
 
@@ -627,7 +626,7 @@ namespace DetectView
                         resetTracker = false;
                     }
                     bool zonesChanged = Interlocked.Exchange(ref _zoneEventsReset, 0) == 1;   // 구역을 읽었거나 고쳤다
-                    if (!isCamera) TestFaults.FileLoop(posMs);   // 시험용: 루프가 받아 두지 않는 자리의 예외 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-loop-throw 일 때만)
+                    if (!isCamera) TestFaults.FileLoop(posMs, () => SeekPending);   // 시험용: 루프가 받아 두지 않는 자리의 예외 (Debug 빌드 + DETECTVIEW_TEST_FAULTS=file-loop-throw 일 때만)
                     // 검출에 실패한 한 장(detectFailWhy)도 같은 길로 — 추적기·감지기에만 넣지 않는다(빈 목록은 '없다'가 아니라 '못 봤다')
                     var analysis = pipeline.Step(new AnalysisInput(shown, dets, posMs, isCamera ? clock.Elapsed.TotalMilliseconds : posMs, _zoneShapes,
                         Restart: restart, ZonesChanged: zonesChanged, Quiet: replay != null, Detected: detectFailWhy == null));
@@ -673,11 +672,11 @@ namespace DetectView
                             if (views != null) ShowCurrentView(viewShow);   // 구역 패널·그림이 이 뷰의 구역으로 — 프레임과 같은 디스패치에서
                             // 검수: 보이는 프레임의 시각 · 저장된 사용자 표시를 지나면 그 행 (MainWindow.Review.cs). 뷰를 바꾼 **뒤에** — 행의 구역은 보이는 구역(이 프레임의 뷰)에서
                             // 찾는다. 예전엔 앞에서 불러, 다른 화면에서 옮겨 오면 떠나온 화면의 구역으로 찾아 행에 구역이 비었다 (2026-12-18 리뷰 19번 — Test-Incident 9a-2)
-                            if (!isCamera) NoteShownFrame(posMs, replayingNow, jumped: restart);
-                            _trackSessionFirst = trackSessionNow;   // 이 프레임의 행에 검수를 이을 때 쓴다 (AttachReviewTo)
+                            // 이 프레임의 이벤트 행보다 앞에 — 후보 행에 검수를 이을 때(AttachReviewTo) 이 프레임의 차량 · 추적 구간을 쓴다
+                            if (!isCamera) NoteShownFrame(posMs, viewShow, trackSessionNow, replayingNow, jumped: restart);
                             if (frameEvents != null) AddZoneEvents(frameEvents, vlmJobs);   // 이벤트 로그 — 이 프레임과 같은 디스패치에서 (VLM 에 보낼 행은 '분석 중')
                             ShowIncidentCount(incidentNow, shoulderNow);
-                            if (detectFailWhy == null) ClearFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장의 알림을 걷는다
+                            if (detectFailWhy == null) ExpireFrameFailNote();   // 검출한 프레임이 나왔다 — 앞서 박스 없이 보인 한 장 등의 알림을 걷는다
 
                             // 시크가 대기 중이면 이 프레임은 이전 위치의 것 → 진행 표시를 되돌리지 않는다
                             if (_mode == SourceMode.File && !_isUserDraggingSlider && !SeekPending)
@@ -789,9 +788,6 @@ namespace DetectView
         // 길이를 모르는 동안 슬라이더는 0~1 이라 값이 0·1 에 붙어 있어, 예전엔 멈추거나 끝에 닿으면 시각 칸이 00:00.0 이었다 (2026-12-19 넷째 리뷰 33번)
         private double PausedTimeMs() => _durationMs > 0 || double.IsNaN(_shownFrameMs) ? VideoSlider.Value : _shownFrameMs;
 
-        // 끝에 닿으며 상태바에 띄운 '검출 실패로 건너뜀' 알림 (UI 스레드 전용) — 그대로 떠 있는 동안 그 사유 전문인 툴팁을 지우지 않는다(FailNoteShowing)
-        private string? _endFailNote;
-
         // [UI] 파일 끝에 닿았다. skipped: 이번 재생에서 검출 실패로 건너뛴 프레임 수(처음 실패 skipFromMs · 마지막 사유 skipWhy — 툴팁) — 있으면 '재생 완료' 뒤에 붙인다
         // (2026-12-18 둘째 리뷰 18번). replayEnded: 다시 보던 구간이 끝에 닿아 끝났다 — 보통 다시 보기 끝처럼 판정 줄을 띄운다(20번 — MainWindow.Replay.cs).
         // 거짓을 돌려주면 끝을 알리지 않은 것이다: 루프가 끝을 읽은 뒤 이 알림이 오기 전에 사용자가 옮겼다(새 시크가 기다린다) — 루프는 그 시크를 꺼내 이어 재생한다.
@@ -810,16 +806,7 @@ namespace DetectView
                 : "";
             if (replayEnded) OnReplayEndedAtEnd(skipNote);
             else Txt_Status.Text += skipNote;
-            if (skipped > 0)
-            {
-                _endFailNote = Txt_Status.Text;
-                Txt_Status.ToolTip = skipWhy;   // 마지막 실패 사유의 전문 (UIA HelpText)
-            }
-            else if (_endFailNote != null)
-            {
-                _endFailNote = null;
-                Txt_Status.ToolTip = null;
-            }
+            if (skipped > 0) Txt_Status.ToolTip = skipWhy;   // 마지막 실패 사유의 전문 (UIA HelpText)
             return true;
         }
 
@@ -840,15 +827,17 @@ namespace DetectView
         // 상태바에 그 위치와 사유를 띄운다. 다시 재생하면 그 구간부터 분석한다 — 그사이 장치를 바꾸거나(추론 장치) 일시적인 실패였다면 이어 간다.
         // 멈췄으면 참. 루프가 열 번째 실패를 본 뒤 이 알림 전에 사용자가 옮겼으면(시크가 기다린다) 멈추지 않는다 — 그 시크를 꺼내 옮긴 자리에서 이어 분석하고
         // 상태바엔 실패만 알린다. 예전엔 그 시크를 덮어써 실패한 자리로 되돌리고 멈춰, 사용자가 옮긴 자리가 사라졌다
-        // (2026-12-21 일곱째 리뷰 53번 — Test-FileDetectFault 6 마, 결함 analysis-stop-late. OnVideoEnded 의 SeekPending 확인과 같은 꼴)
+        // (2026-12-21 일곱째 리뷰 53번 — Test-FileDetectFault 6 마, 결함 analysis-stop-late. OnVideoEnded 의 SeekPending 확인과 같은 꼴).
+        // 그 알림도 실패 알림의 자리를 쓴다(ShowFailNote) — 처음엔 글자만 써서 옮긴 자리에서 정상으로 검출돼도 파일 끝까지 남고 새 [다시 보기] 알림까지 덮었다.
+        // 옮긴 자리의 첫 프레임은 곧(수십 ms) 나오니 읽을 시간은 둔 뒤 걷는다 (2026-12-24 코드 리뷰 1번)
         private bool OnAnalysisStopped(double atMs, string why)
         {
             if (_mode is not (SourceMode.File or SourceMode.Camera)) return false;
-            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
+            string shortWhy = ShortWhy(why);
             if (_mode == SourceMode.File && SeekPending)
             {
-                Txt_Status.Text = $"검출이 계속 실패했습니다 ({FormatTime(Math.Max(0, atMs), Math.Max(_durationMs, atMs) >= 3_600_000, tenths: true)} 부터): {shortWhy} — 옮긴 자리에서 다시 분석합니다";
-                Txt_Status.ToolTip = why;
+                ShowFailNote($"검출이 계속 실패했습니다 ({FormatTime(Math.Max(0, atMs), Math.Max(_durationMs, atMs) >= 3_600_000, tenths: true)} 부터): {shortWhy} — 옮긴 자리에서 다시 분석합니다",
+                             why, holdMs: FailNoteHoldMs);
                 return false;
             }
             _analysisStops++;   // 그사이 돌던 [정밀 분석]이 옛 프레임의 결과로 덮지 않게 (MainWindow.Sahi.cs)
@@ -875,9 +864,27 @@ namespace DetectView
 
         private int _analysisStops;   // '분석 중단'을 알린 수 (UI 스레드만) — [정밀 분석]이 분석하는 사이 왔는지 본다
 
-        // 멈춘 채 옮긴 한 장의 검출이 실패해 박스 없이 보인 프레임의 상태바 알림 — 다음에 검출한 프레임이 걷는다 (ClearFrameFailNote)
+        // 상태바의 실패 알림 (UI 스레드 전용) — 검출하지 못해 박스 없이 보인 한 장 · 재생 중 오류 · 계속 실패하는 사이 옮김. 다음에 검출한 프레임이 걷어 앞 문구로
+        // 되돌린다(ExpireFrameFailNote). 실패를 알리고 재생이 이어지는 자리를 더할 땐 글자만 쓰지 말고 ShowFailNote 로 — 글자만 쓰면 걷을 곳이 없어 남는다.
+        // '분석 중단'은 따로다(_analysisStopped — 다시 재생할 때 걷는다)
         private string? _frameFailNote;
         private string _statusBeforeFrameFail = "";
+        private const int FailNoteHoldMs = 3000;   // 재생이 이어지는 알림을 검출한 프레임이 나와도 두는 시간 — 바로 걷으면 읽을 틈이 없다
+        private long _failNoteHoldUntil;           // 이때(Environment.TickCount64)까지는 두고, 0 이면 다음 프레임이 걷는다
+        private bool _failNoteKeepOnce;            // 다음에 보일 프레임 하나는 걷지 않는다 — 재생 오류로 멈추며 보이는 옮긴 자리의 한 장 (OnPlaybackFault)
+
+        private static string ShortWhy(string why) => why.Length > 160 ? why[..160] + "…" : why;
+
+        // [UI] 실패 알림을 띄운다 — why 는 잘린 사유의 전문(툴팁 · UIA HelpText). 걷을 때 되돌릴 앞 문구는 실패 알림이 이미 떠 있으면 처음 것 그대로 둔다
+        private void ShowFailNote(string note, string why, int holdMs = 0, bool keepOnce = false)
+        {
+            if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
+            _frameFailNote = note;
+            _failNoteHoldUntil = holdMs > 0 ? Environment.TickCount64 + holdMs : 0;
+            _failNoteKeepOnce = keepOnce;
+            Txt_Status.Text = note;
+            Txt_Status.ToolTip = why;
+        }
 
         // [UI] 검출에 실패한 한 장 보기 프레임을 박스 없이 보였다 — 영상·뷰·구역·유고 표시·시각은 재생 루프가 검출한 프레임과 같은 디스패치에서 바꾸고
         // 여기선 검출 수 칸과 상태바 알림만 (2026-12-01 — 예전 ShowUndetectedFrame 은 그림·시각만 바꿔 뷰·구역 표시가 옮기기 전 화면의 것으로 남았다)
@@ -885,32 +892,37 @@ namespace DetectView
         {
             Txt_DetectionCount.Text = "검출 실패";
             if (_analysisStopped) return;   // '분석 중단' 알림(그 알림이 되돌린 위치의 한 장이 또 실패한 것)을 덮지 않는다
-            if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
-            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
-            _frameFailNote = $"{FormatTime(Math.Max(0, posMs), Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)} 프레임을 검출하지 못해 박스 없이 보입니다: {shortWhy}";
-            Txt_Status.Text = _frameFailNote;
-            Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
+            ShowFailNote($"{FormatTime(Math.Max(0, posMs), Math.Max(_durationMs, posMs) >= 3_600_000, tenths: true)} 프레임을 검출하지 못해 박스 없이 보입니다: {ShortWhy(why)}", why);
         }
 
-        // [UI] 상태바에 실패 알림(분석 중단 · 검출하지 못한 한 장)이 아직 떠 있는가 — 그 사유 전문인 툴팁을 ApplyModeToUi 가 지우지 않게
-        private bool FailNoteShowing() =>
-            (_analysisStopped && Txt_Status.Text.StartsWith("분석 중단", StringComparison.Ordinal)) || (_frameFailNote != null && Txt_Status.Text == _frameFailNote)
-            || (_endFailNote != null && Txt_Status.Text == _endFailNote);
+        // [UI] 검출한 프레임이 화면에 나왔다 — 실패 알림을 걷는다. 단 읽을 시간을 준 알림(FailNoteHoldMs)과 재생 오류로 멈추며 보인 한 장에서는 둔다
+        private void ExpireFrameFailNote()
+        {
+            bool keep = _failNoteKeepOnce || Environment.TickCount64 < _failNoteHoldUntil;
+            _failNoteKeepOnce = false;
+            if (!keep) ClearFrameFailNote();
+        }
 
-        // [UI] 검출한 프레임이 나왔다 — 위 알림이 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다)
+        // [UI] 실패 알림을 걷는다 — 아직 상태바에 그대로면 그 전 문구로 되돌린다 (그사이 다른 문구로 바뀌었으면 건드리지 않는다). 툴팁은 글자가 바뀌며 비워진다(생성자)
         private void ClearFrameFailNote()
         {
             if (_frameFailNote == null) return;
-            if (Txt_Status.Text == _frameFailNote)
-            {
-                Txt_Status.Text = _statusBeforeFrameFail;
-                Txt_Status.ToolTip = null;
-            }
+            if (Txt_Status.Text == _frameFailNote) Txt_Status.Text = _statusBeforeFrameFail;
             _frameFailNote = null;
         }
 
+        // [UI] 진행 문구(from — '분석 중(재생 가능)' · '모델을 내리는 중…')의 일이 끝났다. 상태바에 그대로 떠 있으면 to 로 바꾸고, 다시 보기 · 실패 알림이 걷힐 때 되돌리려고
+        // 받아 둔 '앞 문구'에 든 것도 바꾼다 — 예전엔 떠 있는 글자만 바꿔, 그 알림이 걷히면 끝난 일의 진행 문구가 되살아나 남았다 (2026-12-24 코드 리뷰 7번 —
+        // Test-VfrPlayback 결함 scan-late). 그 밖의 문구가 떠 있으면 덮지 않는다
+        private void FinishStatus(string from, string to)
+        {
+            if (Txt_Status.Text == from) Txt_Status.Text = to;
+            if (_statusBeforeReplay == from) _statusBeforeReplay = to;
+            if (_statusBeforeFrameFail == from) _statusBeforeFrameFail = to;
+        }
+
         // [UI] 재생 루프가 예상 못 한 예외를 받았다 — 루프는 살아서 대기로 돌아가 있다. 재생을 멈춘 것으로 되돌리고 사유를 알린다(전문은 툴팁).
-        // 알림은 검출하지 못한 한 장의 것과 같은 자리를 쓴다 — 다음에 검출한 프레임이 나오면 걷혀 앞 문구로 돌아온다(ClearFrameFailNote)
+        // 알림은 검출하지 못한 한 장의 것과 같은 자리를 쓴다 — 다음에 검출한 프레임이 나오면 걷혀 앞 문구로 돌아온다(ExpireFrameFailNote)
         private void OnPlaybackFault(string why, bool wasReplay)
         {
             // 루프가 아직 꺼내지 않은 다시 보기 구간도 걷는다 — 남기면 다음 재생이 그 시크와 함께 꺼내 알림 없이 다시 보기를 시작했다 (2026-12-19 셋째 리뷰)
@@ -920,11 +932,11 @@ namespace DetectView
             _playSignal.Reset();
             _isPlaying = false;
             Btn_PlayPause.Content = "재생";
-            if (_frameFailNote == null || Txt_Status.Text != _frameFailNote) _statusBeforeFrameFail = Txt_Status.Text;
-            string shortWhy = why.Length > 160 ? why[..160] + "…" : why;
-            _frameFailNote = $"재생 중 오류로 멈췄습니다: {shortWhy} — 재생을 누르면 이어서 봅니다";
-            Txt_Status.Text = _frameFailNote;
-            Txt_Status.ToolTip = why;   // 잘린 사유의 전문 (UIA HelpText)
+            // 오류가 난 순간 옮겨 둔 시크를 루프가 아직 꺼내지 않았으면 그 위치의 한 장을 보인다 — 일시정지 버튼과 같다. 예전엔 슬라이더 · 시각은 새 자리인데 화면은 옛 프레임에
+            // 멈춰 있고 놓친 사고 표시도 막혔다(2026-12-24 코드 리뷰 5번 — Test-FileDetectFault 10c, 결함 file-loop-seek). 그 한 장이 방금 띄운 알림을 걷지 않게 한 번 넘긴다
+            bool step = SeekPending;
+            if (step) RequestStepFrame();
+            ShowFailNote($"재생 중 오류로 멈췄습니다: {ShortWhy(why)} — 재생을 누르면 이어서 봅니다", why, keepOnce: step);
             UpdateRoiUi();   // 멈췄다 — 파일이면 구역을 편집할 수 있다
         }
 

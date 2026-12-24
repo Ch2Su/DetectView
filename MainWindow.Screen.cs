@@ -295,6 +295,9 @@ namespace DetectView
         {
             string s = $"오버레이 박스 {_hudOverlayBoxes} · 재개 재검출 {Volatile.Read(ref _hudResumeRedetects)} · " +
                        $"캡처 재연결 {Volatile.Read(ref _hudRecreates)} · 받은 화면 {Volatile.Read(ref _hudFramesReceived)} · 최장 박스 지연 {Volatile.Read(ref _hudMaxLagMs)} ms";
+#if DEBUG
+            s += TestFaults.HudNote;   // 화면에 흔적이 안 남는 시험용 결함이 정말 걸렸는지 (Test-ScreenHud 2b)
+#endif
             if (s == _hudDiagShown) return;
             _hudDiagShown = s;
             AutomationProperties.SetHelpText(Txt_DetectionCount, s);
@@ -550,6 +553,9 @@ namespace DetectView
                     long frameTs;
                     bool detecting = false;
                     bool resumed = Interlocked.Exchange(ref _hudForceRefresh, 0) == 1;
+                    // 멈춘 동안의 트랙은 재개하자마자 비운다 — 검출이 된 뒤에 비우면, 재개한 첫 화면의 검출이 실패할 때 요청은 이미 꺼냈고 다시 검출할 땐(retryLast) 재개가 아니라서
+                    // 영영 안 비워졌다: 멈추기 전의 번호 · 정지가 그 자리의 다른 물체에 이어졌다 (2026-12-24 코드 리뷰 12번). 화면이 아직 없어 요청을 되돌려 놓은 반복마다 비우지만 이미 비어 있다
+                    if (resumed) tracker.Reset();
                     bool retryDue = retryLast &&
                                     Stopwatch.GetElapsedTime(detectFailTicks).TotalMilliseconds >= DetectRetryDelayMs(detectFailures);
                     // 재개·검출 재시도는 새 화면을 기다리지 않고 마지막 화면을 다시 받아 검출한다. 캡처가 끊긴 동안엔 미룬다 — 끊김을 FPS 칸에
@@ -666,7 +672,6 @@ namespace DetectView
                     // 정지 화면이 오래 이어졌다 새 화면이 와도 트랙이 만료되지 않게 시계는 HudTrackStepCapMs 로 자른다.
                     // 추적기가 실패해도 박스는 번호 없이 그대로 간다
                     long nowTicks = Stopwatch.GetTimestamp();
-                    if (resumed) tracker.Reset();
                     if (trackTicks != 0)
                         trackMs += Math.Min(Stopwatch.GetElapsedTime(trackTicks, nowTicks).TotalMilliseconds, HudTrackStepCapMs);
                     trackTicks = nowTicks;

@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -365,6 +366,7 @@ def sheet(a) -> None:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(errors="replace")   # 파일 · 파이프로 넘기면 cp949 라 도움말의 '—' 에서 멈췄다 (2026-12-24 코드 리뷰 13번 — `sheet -h`)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("make")

@@ -95,7 +95,6 @@ namespace DetectView
                 _atEof = false;
                 _analysisStopped = false;
                 _frameFailNote = null;
-                _endFailNote = null;
 
                 // 영상 옆 구역 파일(<영상>.roi.json)을 읽는다 (재생 시작 전에 — 시작하면 편집이 꺼진다). 못 읽으면 사유를 상태바에
                 string? roiWarning = LoadRoi(path, file.FrameWidth, file.FrameHeight);
@@ -205,9 +204,7 @@ namespace DetectView
 
         // 길이 분석이 끝났을 때의 상태 문구 — 분석이 띄운 '분석 중…' 문구일 때만 바꾼다. 그사이 뜬 다른 알림은 그대로 둔다:
         // 예전엔 늘 덮어써서, 메타데이터를 못 믿는 영상(VFR)을 열 때 구역 파일을 읽지 못한 사유(LoadRoi)가 분석이 끝나는 0.1초~수 초 뒤 사라졌다 (2026-11-25 Gemini 리뷰 6-6)
-        private void SetStatusAfterAnalysis(string shortName, string text)
-        {
-            if (Txt_Status.Text == AnalyzingStatus(shortName)) Txt_Status.Text = text;
-        }
+        // 다시 보기 · 실패 알림이 그 문구를 덮고 있으면 걷힐 때 되돌릴 문구를 바꿔 둔다 (FinishStatus)
+        private void SetStatusAfterAnalysis(string shortName, string text) => FinishStatus(AnalyzingStatus(shortName), text);
     }
 }

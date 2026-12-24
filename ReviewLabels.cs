@@ -203,21 +203,27 @@ namespace DetectView
         /// </summary>
         public static bool SameCandidate(ReviewMark m, ZoneEvent ev)
         {
-            if (m.Src != ReviewMark.SrcCandidate || m.Box is not { } a || ev.Box is not { } b || a.IoU(b) < 0.5) return false;
-            if (m.View > 0 && ev.View > 0 && m.View != ev.View) return false;
-            const double SlackMs = 2000;
-            double mFrom = m.FromMs >= 0 ? m.FromMs : m.Ms - 5000;
-            double eFrom = ev.Ms - ev.DwellMs;
-            return mFrom <= ev.Ms + SlackMs && eFrom <= m.Ms + SlackMs;
+            const double SlackMs = 2000;   // 늘리지 말 것 — 다시 보기 뒤 이어 재생하면 서 있던 차가 모두 그때부터 새로 세어, 옆 차까지 이 여유에 든다 (2026-12-24 코드 리뷰 2번 — ReviewLinks)
+            return SameSpot(m, ev) && StopFrom(m) <= ev.Ms + SlackMs && ev.Ms - ev.DwellMs <= m.Ms + SlackMs;
         }
+
+        /// <summary>같은 자리인가 — 유고 후보의 검수이고 박스가 반 넘게 겹치며(IoU ≥ 0.5) 같은 화면이다. 멈춘 구간은 보지 않는다</summary>
+        internal static bool SameSpot(ReviewMark m, ZoneEvent ev) =>
+            m.Src == ReviewMark.SrcCandidate && m.Box is { } a && ev.Box is { } b && a.IoU(b) >= 0.5 && SameView(m, ev.View);
+
+        /// <summary>검수의 화면(뷰)이 이 화면인가 — 어느 한쪽 번호를 모르면(0) 같은 것으로 본다</summary>
+        internal static bool SameView(ReviewMark m, int view) => m.View <= 0 || view <= 0 || m.View == view;
+
+        /// <summary>검수의 차가 멈추기 시작한 때 (ms) — 적혀 있지 않은 옛 표시는 선언 5초 전</summary>
+        internal static double StopFrom(ReviewMark m) => m.FromMs >= 0 ? m.FromMs : m.Ms - 5000;
 
         /// <summary>
         /// 새로 선언된 후보(ev)에 이을 검수를 고른다 — pool(화면의 행들이 쓰는 검수 · 파일의 표시) 가운데 같은 후보(<see cref="SameCandidate"/>)이고 박스가 가장 많이 겹치는 것. 없으면 null(새 검수를 단다).
         /// 나란히 선 두 차는 박스 IoU 가 0.5 를 넘고(같은 크기 트럭이 60px 어긋나면 0.54 — 중복 박스 필터는 둘 다 남긴다) 멈춘 구간도 겹쳐 '같은 후보'로 보인다.
         /// 예전엔 처음 맞는 검수를 그대로 이어, 한 차를 '정상'으로 고르면 옆 차의 행도 정상이 됐다(2026-12-18 리뷰 3번 · 셀프 테스트 ⑯). 그래서 둘을 뺀다:
         /// <list type="bullet">
-        /// <item>busy — 지금 선언돼 있는(끝 행이 아직 없는) 다른 번호의 후보가 쓰는 검수, 그리고 같은 추적 구간에서 다른 번호의 후보가 받은 검수(<see cref="HeldByOtherTracks"/>).
-        /// 시크 뒤 다시 선언된 같은 차는 추적기를 비운 뒤라(새 구간) 그대로 잇는다</item>
+        /// <item>busy — 다른 차의 것으로 아는 검수: 같은 추적 구간에서 다른 번호의 후보가 받은 것(<see cref="HeldByOtherTracks"/>)과 그 시각에 다른 번호가 그 자리에 서 있던 것
+        /// (<see cref="ReviewLinks"/> 가 정한다). 시크 뒤 다시 선언된 같은 차는 추적기를 비운 뒤라(새 구간) 그대로 잇는다</item>
         /// <item>others — 이 프레임의 다른 차량 박스. 검수의 박스가 그쪽과 더 많이 겹치면 그 차의 것이다(지난번에 한 차만 고른 파일을 다시 열었을 때,
         /// 아직 선언되지 않은 그 차 대신 옆 차가 먼저 선언되며 가져가지 않게)</item>
         /// </list>
@@ -240,7 +246,7 @@ namespace DetectView
         }
 
         /// <summary>
-        /// 새로 선언된 후보(ev)가 잇지 말아야 할 검수 — 같은 추적 구간(추적기를 비운 뒤로 — 번호가 sessionFirstTrack 이상)에서 다른 번호의 후보 행이 받은 검수.
+        /// 새로 선언된 후보(ev)가 잇지 말아야 할 검수 — 같은 추적 구간(추적기를 비운 뒤로 — 번호가 sessionFirstTrack 이상)에서 다른 번호의 후보가 받은 검수(rows — <see cref="ReviewLinks"/>).
         /// 그 구간에선 번호가 바뀌면 다른 물체다(추적기는 비우기 전까지 같은 물체에 같은 번호를 준다). 예전엔 지금 선언돼 있는 후보가 쓰는 것만 막아,
         /// 후보 A 가 끝난 뒤 바로 옆에 선언된 B 가 A 의 검수를 이어 B 를 고르면 A 의 행도 바뀌었다 (2026-12-21 일곱째 리뷰 47번 — 셀프 테스트 ⑯ 20).
         /// 대가: 한 구간 안에서 추적이 끊겨 새 번호로 다시 선언된 같은 차도 새 검수를 받는다(파일엔 그 차의 후보 표시가 둘이 될 수 있다)
@@ -254,8 +260,8 @@ namespace DetectView
         }
 
         /// <summary>
-        /// 열 때 읽지 못한 검수 파일을 다시 읽었을 때, 화면의 후보 행들이 달고 있던 '검수 전' 새 검수(fresh)를 바꿀 읽은 표시 — 행마다 하나(rows 와 같은 순서, 바꿀 것이 없으면 null).
-        /// 읽은 표시 하나는 한 묶음에만 (MainWindow.Review.cs RetryUnreadReview). rows 는 로그 순서(선언 순)의 (선언 이벤트, 달고 있던 새 검수, 선언한 프레임의 다른 차량 박스)
+        /// 열 때 읽지 못한 검수 파일을 다시 읽었을 때, 후보들이 달고 있던 '검수 전' 새 검수(fresh)를 바꿀 읽은 표시 — 행마다 하나(rows 와 같은 순서, 바꿀 것이 없으면 null).
+        /// 읽은 표시 하나는 한 묶음에만 (<see cref="ReviewLinks.Reread"/>). rows 는 선언 순의 (선언 이벤트, 달고 있던 새 검수, 선언한 프레임의 다른 차량 박스)
         /// </summary>
         public static ReviewMark?[] Rematch(IReadOnlyList<(ZoneEvent Event, ReviewMark Fresh, IReadOnlyList<NormBox>? Others)> rows, IReadOnlyList<ReviewMark> marks)
         {
@@ -273,6 +279,23 @@ namespace DetectView
                 taken.UnionWith(distinct);
             }
             return result;
+        }
+
+        /// <summary>
+        /// 검수 전 후보들(선언 시각 · 추적 번호) 가운데 (afterMs, afterTrack) 다음 것의 자리 — 뒤에 없으면 처음 것, 비었으면 −1. 순서는 선언 시각, 같으면 번호다.
+        /// 영상 첫머리 · 옮긴 자리 · 화면이 바뀐 직후부터 서 있던 차들은 한 프레임에 함께 선언돼 시각이 같다 — 예전엔 시각만 견줘(그보다 큰 것) 함께 선언된 둘째부터를
+        /// 건너뛰어, 고르지 않고 [다음 후보 ›]만 누르면 끝내 나오지 않았다 (2026-12-24 코드 리뷰 6번 — 셀프 테스트 ⑯ 28).
+        /// '크거나 같은 것'으로만 바꾸면 같은 시각의 둘 사이만 오간다 — 번호까지 견줘야 한다
+        /// </summary>
+        public static int NextAfter(IReadOnlyList<(double Ms, int Track)> cands, double afterMs, int afterTrack)
+        {
+            int next = -1, first = -1;
+            for (int i = 0; i < cands.Count; i++)
+            {
+                if (first < 0 || cands[i].CompareTo(cands[first]) < 0) first = i;
+                if (cands[i].CompareTo((afterMs, afterTrack)) > 0 && (next < 0 || cands[i].CompareTo(cands[next]) < 0)) next = i;
+            }
+            return next >= 0 ? next : first;
         }
 
         /// <summary>
@@ -376,5 +399,197 @@ namespace DetectView
         };
 
         public static string FormatSeconds(double ms) => (ms / 1000).ToString("0.0", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>
+    /// 어느 유고 후보(선언)에 어느 검수를 이었는지 — 순수(WPF 없음, 셀프 테스트 ⑯ 22~27). 화면의 로그 행이 아니라 여기에 따로 기억한다: [비우기]로 행을 지워도 추적은 이어지고 고른 검수는
+    /// 파일에 남아 있어, 행만 보고 고르면 그 뒤 바로 옆에 선언된 다른 차가 그 검수를 이었다 — 그 차를 고르면 앞 차의 기록이 덮였다 (2026-12-24 코드 리뷰 3번).
+    /// 새로 선언된 후보에 이을 검수(<see cref="Declared"/>)는 이 차례로 고른다:
+    /// <list type="number">
+    /// <item>그 검수의 차로 이미 아는 번호 — 같은 추적 구간(추적기를 비운 뒤)에서 이 번호가 받았거나, 검수의 멈춘 구간을 다시 보이는 동안 이 번호가 그 자리에 서 있었다. 그 뒤 떠난 적이 없으면
+    /// 시간이 얼마나 지났든 같은 멈춤이다. 다시 보기를 끝내고 이어 재생하거나 구역을 고치면 번호는 그대로인 채 5초를 새로 세어 다시 선언하는데, 멈춘 구간만 견주면
+    /// (<see cref="ReviewStore.SameCandidate"/>) 겹치지 않아 방금 고른 차가 '검수 전'으로 또 나왔다 (2026-12-24 코드 리뷰 2번)</item>
+    /// <item>자리 · 멈춘 구간이 겹치는 검수(<see cref="ReviewStore.PickFor"/>). 다른 차의 것으로 아는 검수는 뺀다: 같은 구간에서 다른 번호가 받은 것(<see cref="ReviewStore.HeldByOtherTracks"/>) ·
+    /// 그 시각에 함께 보이던 다른 번호가 그 자리에 서 있던 것(<see cref="OtherStoodThere"/>) · 이 프레임에서 다른 차의 박스에 더 겹치는 것</item>
+    /// <item>없으면 새 검수('검수 전')</item>
+    /// </list>
+    /// 부르는 차례: 보이는 프레임마다 <see cref="Shown"/>, 그 프레임에서 선언된 후보마다 <see cref="Declared"/> (MainWindow.Review.cs). 한 스레드(UI)에서만 쓴다
+    /// </summary>
+    internal sealed class ReviewLinks
+    {
+        /// <summary>
+        /// 서 있는 차의 박스가 검수의 박스와 이만큼 겹치면 그 검수의 자리에 선 것이다. 검수의 시각은 영상 시각이라 그때를 다시 보이면 같은 프레임 · 거의 같은 박스가 나온다 —
+        /// 나란히 선 옆 차(IoU 0.54 쯤)와 갈리게 '같은 자리'(0.5)보다 높게 둔다
+        /// </summary>
+        private const double StandIou = 0.8;
+        /// <summary>선언 뒤 이만큼(ms)까지도 누가 그 자리에 서 있는지 본다 — 멈춘 구간을 건너뛰어 그 뒤로 옮겨 왔을 때 옆 차에게 주지 않는 데만 쓴다</summary>
+        private const double AfterMs = 5000;
+        // 섰던 차가 떠난 것 · 오래 못 본 것은 유고 규칙이 후보를 끝내는 시간(GraceMs · DeclaredLostMs)과 같게 본다
+        private static readonly IncidentOptions s_rule = new();
+
+        private sealed class Link(ZoneEvent e, ReviewMark mark, NormBox[] others)
+        {
+            public readonly ZoneEvent Event = e;
+            public ReviewMark Mark = mark;
+            public readonly NormBox[] Others = others;   // 선언한 프레임의 다른 차량 박스
+        }
+
+        // 한 번호가 이 추적 구간에서 보인 동안 (영상 시각 ms)
+        private sealed class Sight
+        {
+            public double First, Last;
+            public bool Stood;                                // 선 적이 있다 — 떠남은 섰던 차에만 있다 (막 보이기 시작한 차는 아직 판정 전이라 '움직임'으로 나온다)
+            public double MovingSince = -1;                   // 섰다가 움직이기 시작한 때 (서 있으면 −1)
+            public double LeftMs = double.NegativeInfinity;   // 섰던 자리를 떠난(또는 오래 못 본) 마지막 때 — 그 앞에 서 있던 자리의 검수는 '이미 아는 번호'로 잇지 않는다
+        }
+
+        private sealed class Stay { public int Frames; public double LastMs; }
+
+        // 검수 하나의 자리에 서 있던 번호들
+        private sealed class Spot
+        {
+            public readonly Dictionary<int, Stay> During = [];   // 멈춘 구간(멈추기 시작 ~ 선언)을 보이는 동안
+            public readonly Dictionary<int, Stay> After = [];    // 선언 뒤 AfterMs 까지
+        }
+
+        private readonly List<Link> _links = [];   // 이 영상에서 선언된 후보 모두 (선언 순) — [비우기]로 행이 사라진 것도
+        // 아래는 지금 추적 구간의 것 — 추적기를 비우면 번호가 새로 붙으니 같이 비운다
+        private int _firstTrack = 1;
+        private readonly Dictionary<int, Sight> _sights = [];
+        private readonly Dictionary<ReviewMark, Spot> _spots = new(ReferenceEqualityComparer.Instance);
+        private readonly List<(int Track, NormBox Box)> _now = [];   // 방금 보인 프레임의 차량
+
+        /// <summary>영상을 열거나 내렸다 — 번호가 1부터 다시 시작하므로 남기면 안 된다</summary>
+        public void Clear()
+        {
+            _links.Clear();
+            _firstTrack = 1;
+            _sights.Clear();
+            _spots.Clear();
+            _now.Clear();
+        }
+
+        /// <summary>
+        /// 프레임 하나가 화면에 나왔다 — 다시 보는 동안도 부른다(고른 후보의 멈춘 구간이 다시 보이는 때가 그때다). firstTrack = 그 프레임의 추적 구간 첫 번호(<see cref="Tracker.SessionFirstId"/>),
+        /// dets = 화면에 그린 박스(frameW × frameH 픽셀 기준), marks = 파일의 표시(<see cref="ReviewStore.Marks"/>)
+        /// </summary>
+        public void Shown(double ms, int view, int firstTrack, IReadOnlyList<Det> dets, double frameW, double frameH, IReadOnlyList<ReviewMark> marks)
+        {
+            if (firstTrack != _firstTrack)
+            {
+                _firstTrack = firstTrack;
+                _sights.Clear();
+                _spots.Clear();
+            }
+            _now.Clear();
+            if (frameW < 1 || frameH < 1) return;
+            var standing = new List<(int Track, NormBox Box)>();
+            foreach (var d in dets)
+            {
+                if (d.TrackId <= 0 || DuplicateBoxes.GroupOf(d.Label) != "vehicle") continue;
+                var box = NormBox.Of(d, frameW, frameH);
+                _now.Add((d.TrackId, box));
+                if (d.Held) continue;   // 검출 없이 잠깐 그려 둔 박스 — 자리는 알지만(_now) 본 것은 아니다
+                Note(d.TrackId, ms, d.Stationary);
+                if (d.Stationary) standing.Add((d.TrackId, box));
+            }
+            if (standing.Count == 0) return;
+            foreach (var m in _links.Select(l => l.Mark).Concat(marks))
+            {
+                if (ms < ReviewStore.StopFrom(m) - 1 || ms > m.Ms + AfterMs) continue;   // 파일의 시각은 ms 로 반올림돼 있다 — 1 ms 여유
+                if (m.Src != ReviewMark.SrcCandidate || m.Box is not { } at || !ReviewStore.SameView(m, view)) continue;
+                var (track, iou) = standing.Select(v => (v.Track, IoU: at.IoU(v.Box))).MaxBy(v => v.IoU);   // 한 프레임에 하나 — 가장 겹치는 차
+                if (iou < StandIou) continue;
+                if (!_spots.TryGetValue(m, out var spot)) _spots[m] = spot = new Spot();
+                var stays = ms <= m.Ms + 1 ? spot.During : spot.After;
+                if (!stays.TryGetValue(track, out var stay)) stays[track] = stay = new Stay();
+                else if (stay.LastMs == ms) continue;   // 여러 후보가 나눠 쓰거나 파일에도 있는 검수 — 이 프레임은 이미 셌다
+                stay.Frames++;
+                stay.LastMs = ms;
+            }
+        }
+
+        private void Note(int track, double ms, bool still)
+        {
+            if (!_sights.TryGetValue(track, out var s)) _sights[track] = s = new Sight { First = ms };
+            else if (ms - s.Last >= s_rule.DeclaredLostMs) s.LeftMs = ms;   // 오래 못 봤다 — 추적기는 10초까지 같은 번호로 잇지만 그사이 다른 차가 섰을 수 있다
+            s.Last = ms;
+            if (still)
+            {
+                s.Stood = true;
+                s.MovingSince = -1;
+            }
+            else if (s.Stood)
+            {
+                if (s.MovingSince < 0) s.MovingSince = ms;
+                if (ms - s.MovingSince >= s_rule.GraceMs) s.LeftMs = ms;
+            }
+        }
+
+        /// <summary>방금 보인 프레임(<see cref="Shown"/>)에서 후보가 선언됐다 — 이을 검수를 골라 기억하고 돌려준다. 박스가 없는 이벤트로는 부르지 않는다. marks = 파일의 표시</summary>
+        public ReviewMark Declared(ZoneEvent e, IReadOnlyList<ReviewMark> marks)
+        {
+            var others = _now.Where(v => v.Track != e.TrackId).Select(v => v.Box).ToArray();
+            var pool = _links.Select(l => l.Mark).Concat(marks).ToList();
+            var held = ReviewStore.HeldByOtherTracks(e, _links.Select(l => (l.Event, (ReviewMark?)l.Mark)), _firstTrack);
+            bool Busy(ReviewMark m) => held.Contains(m) || OtherStoodThere(m, e.TrackId);
+            var mark = pool.Where(m => SameStop(m, e) && !Busy(m)).MaxBy(m => m.Ms)
+                ?? ReviewStore.PickFor(e, pool, Busy, others)
+                ?? new ReviewMark
+                {
+                    Src = ReviewMark.SrcCandidate,
+                    Ms = e.Ms,
+                    FromMs = Math.Max(0, e.Ms - e.DwellMs),
+                    Box = e.Box,
+                    Track = e.TrackId,
+                    Label = e.Label,
+                    View = e.View,
+                };
+            _links.Add(new Link(e, mark, others));
+            return mark;
+        }
+
+        // 이 번호가 그 검수의 차이고 그 뒤 떠난 적이 없다 — 이 번호가 이미 받았거나(번호는 한 영상에서 다시 쓰이지 않는다) 멈춘 구간에 그 자리에 서 있었다.
+        // 자리도 본다: 가려졌다 나오며 번호가 옆 차로 옮겨 붙었으면 다른 차다
+        private bool SameStop(ReviewMark m, ZoneEvent e)
+        {
+            if (!ReviewStore.SameSpot(m, e)) return false;
+            double left = _sights.TryGetValue(e.TrackId, out var s) ? s.LeftMs : double.NegativeInfinity;
+            return _links.Any(l => ReferenceEquals(l.Mark, m) && l.Event.TrackId == e.TrackId && l.Event.Ms > left)
+                || (_spots.TryGetValue(m, out var spot) && spot.During.TryGetValue(e.TrackId, out var stay) && stay.LastMs > left);
+        }
+
+        // 그 검수의 자리에 서 있던 차가 따로 있다 — 이 번호보다 오래(프레임 수로) 서 있었고 둘이 함께 보인 적이 있는 번호. 시크하면 번호가 새로 붙어 고른 차가 다시 선언되기 전에
+        // 떠나면 이것으로만 안다(예전엔 옆 차가 그 검수를 이었다 — 2026-12-24 코드 리뷰 3번). 함께 보인 적이 없으면 추적이 끊겨 번호가 바뀐 같은 차일 수 있어 막지 않는다
+        private bool OtherStoodThere(ReviewMark m, int track)
+        {
+            if (!_spots.TryGetValue(m, out var spot)) return false;
+            var stays = spot.During.Count > 0 ? spot.During : spot.After;
+            int mine = stays.TryGetValue(track, out var own) ? own.Frames : 0;
+            return stays.Any(kv => kv.Key != track && kv.Value.Frames > mine && SeenTogether(kv.Key, track));
+        }
+
+        private bool SeenTogether(int a, int b) =>
+            _sights.TryGetValue(a, out var x) && _sights.TryGetValue(b, out var y) && x.First <= y.Last && y.First <= x.Last;
+
+        /// <summary>
+        /// 열 때 읽지 못한 검수 파일을 이제 읽었다(marks). 후보들이 달고 있던 '검수 전' 새 검수를 읽은 표시로 바꾸고(<see cref="ReviewStore.Rematch"/>) 바뀐 것만 (선언 이벤트 → 받은 검수)로 돌려준다.
+        /// [비우기]로 행이 사라진 후보도 함께 본다 — 빼면 남은 옆 차의 행이 그 후보의 검수를 가져간다 (2026-12-24 코드 리뷰 3번)
+        /// </summary>
+        public Dictionary<ZoneEvent, ReviewMark> Reread(IReadOnlyList<ReviewMark> marks)
+        {
+            var changed = new Dictionary<ZoneEvent, ReviewMark>(ReferenceEqualityComparer.Instance);
+            var fresh = _links.Where(l => l.Mark.Role == null).ToList();
+            var got = ReviewStore.Rematch(fresh.Select(l => (l.Event, l.Mark, (IReadOnlyList<NormBox>?)l.Others)).ToList(), marks);
+            // 새 검수의 자리에 서 있던 번호의 기억도 옮긴다 — 안 옮기면 다시 보고 고른 뒤 이어 재생할 때 같은 차가 또 '검수 전'이다. 나눠 쓰던 후보들이 서로 다른 표시를 받았으면 누구의 것인지 몰라 두고 간다
+            foreach (var group in Enumerable.Range(0, fresh.Count).GroupBy<int, ReviewMark>(i => fresh[i].Mark, ReferenceEqualityComparer.Instance).ToList())
+            {
+                var kept = group.Select(i => got[i]).OfType<ReviewMark>().Distinct<ReviewMark>(ReferenceEqualityComparer.Instance).ToList();
+                if (kept.Count == 1 && _spots.Remove(group.Key, out var spot)) _spots[kept[0]] = spot;
+            }
+            for (int i = 0; i < fresh.Count; i++)
+                if (got[i] is { } m) changed[fresh[i].Event] = fresh[i].Mark = m;
+            return changed;
+        }
     }
 }

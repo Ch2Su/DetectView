@@ -111,9 +111,6 @@ namespace DetectView
         /// <summary>이 행이 가리키는 검수 — 같은 차를 가리키는 행(시크 뒤 다시 선언된 후보)끼리 같은 객체를 나눠 쓴다. 고른 값(Role)은 그 객체에 있다</summary>
         public ReviewMark? Review { get; private set; }
 
-        /// <summary>유고 후보를 선언한 프레임의 다른 차량 박스 (프레임 0~1) — 검수를 고를 때 그 차의 것을 가져가지 않게(<see cref="ReviewStore.PickFor"/>). 열 때 읽지 못한 파일을 다시 읽어 이을 때도 쓴다</summary>
-        public IReadOnlyList<NormBox>? OtherBoxes { get; set; }
-
         public Visibility ReviewVisibility => Reviewable ? Visibility.Visible : Visibility.Collapsed;
 
         /// <summary>칩 글자 — "검수 전" · "정상" · "돌발" · "돌발 · 출동" · "보류" (UIA 이름이라 UI 테스트가 읽는다). 저장이 실패한 채면 앞에 "⚠ "</summary>

@@ -51,9 +51,10 @@
 #   - HUD 대상은 기본 선택인 주 모니터. 메인 창을 주 모니터로 옮겨 둔다 — DXGI 는 화면이 바뀔 때만 프레임을 주고 갓 만든 복제의
 #     첫 프레임은 검은 화면이라, 메인 창이 다른 모니터에 있으면 쉬는 PC 에선 HUD 가 화면을 한 장도 못 받을 수 있다
 #   - 항목 수 (PASS/FAIL 줄): 결함 없는 실행 DXGI 25 · GDI(그래픽 설정 안내) 24 · GDI(그 밖) 22, 일시정지 전 박스가 있으면 각각 +6
-#     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입이 더해진다(결함마다 띄울 때의 '모델 로드' 1 포함) — 생성 실패 4 ·
-#     복제 상실 6(첫 캡처가 GDI 면 1) · 다시 복제 실패 2(GDI 면 1) · 매핑 실패 4(GDI 면 1) · 다시 만든 캡처도 매핑 실패 4(GDI 면 1) · 드문 새 화면 사이 매핑 실패 2(GDI 면 1) ·
-#     매핑 한 번 실패 뒤 멈춘 화면 2(GDI 면 1) · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 57
+#     (박스·범례·추적 번호 지움과 다시 그림), 정지 전 범례가 있으면 +2. Debug 빌드는 결함 주입 40 이 더해진다(결함마다 띄울 때의 '모델 로드' 1 포함. 첫 캡처가 GDI 면 DXGI 결함은 그 1 뿐이다) —
+#     생성 실패 4 · 복제 상실 6 · 다시 복제 실패 2 · 매핑 실패 4 · 다시 만든 캡처도 매핑 실패 5 · 드문 새 화면 사이 매핑 실패 2 · 매핑 한 번 실패 뒤 멈춘 화면 2 · 그 뒤 다시 복제한 화면 2 ·
+#     DXGI 로 돌아가는 확인 중 일시정지 3 · 잠깐 실패한 뒤 다시 매핑한 화면 2 · 검출 예외 4 · 모니터 목록 바뀜 4(영상이 있을 때만). 예: Debug·DXGI·박스 없음 = 65
+#   - 결함을 건 검사는 결함이 정말 걸렸는지도 본다(진단 값 · FPS 칸 '대기' · 빈 모니터 목록) — 안 걸리면 앱이 멀쩡해 그냥 통과한다 (2026-12-24 코드 리뷰 14번)
 #
 #   pwsh tests\ui\Test-ScreenHud.ps1
 #   pwsh tests\ui\Test-ScreenHud.ps1 -ExeDir publish
@@ -405,7 +406,8 @@ else {
             $got = WaitFor { ($d = Get-HudDiag $fcount) -and $f0 -and $d.Frames -gt $f0.Frames } 3000
             $d = Get-HudDiag $fcount
             Check '결함: 다시 복제 실패 → 같은 캡처로 다시 복제해 화면을 줌 (캡처 새로 만들기 없음)' `
-                ($got -and -not $fp.HasExited -and (NameOf $fstatus) -like '*캡처 DXGI*' -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $ffps) -match 'FPS|대기') `
+                ($got -and -not $fp.HasExited -and (NameOf $fstatus) -like '*캡처 DXGI*' -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $ffps) -match 'FPS|대기' -and
+                    $d.Text -like '*시험용 결함: 스테이징 만들기 실패*') `
                 "상태='$(NameOf $fstatus)' 전='$($f0.Text)' 후='$($fcount.Current.HelpText)' FPS='$(NameOf $ffps)'"
         }
     }
@@ -572,7 +574,9 @@ else {
     # (2f) 매핑이 한 번만 실패한 뒤 화면이 멈춤 (결함 dxgi-map-once-static — 첫 매핑 2초 뒤 한 번 실패, 그 뒤로 받은 화면은 새 화면이 아니다) → 새 화면이 없어도
     #      복사해 둔 화면을 다시 매핑해 '캡처 오류'에 머물지 않는다 — 다시 만들 일도 없다 (2026-12-20 여섯째 리뷰 43번 — 예전엔 매핑을 새 화면이 올 때만 해 봐서
     #      한 번 실패한 뒤 화면이 멈추면 실패가 지워지지 않아 FPS 칸이 '캡처 오류 (재시도 중)'에 머물렀다. 다시 만드는 유예 시계도 매핑을 해 볼 때만 가서 그대로였다).
-    #      새 화면은 깜빡이는 창이 만들어(첫 매핑 · 실패할 매핑) 결함이 그 뒤를 멈춘 화면으로 바꾼다
+    #      새 화면은 깜빡이는 창이 만들어(첫 매핑 · 실패할 매핑) 결함이 그 뒤를 멈춘 화면으로 바꾼다.
+    #      결함이 정말 걸렸는지는 창이 깜빡이는데도 '대기'로 끝난 것(새 화면을 버렸다)과 그 전에 받은 화면 수로 본다 — 안 걸리면 'N FPS' 다.
+    #      예전엔 둘을 안 봐서 결함이 안 걸려도 통과했다 (2g 도 같다 — 2026-12-24 코드 리뷰 14번)
     $fp = $null
     $blink = $null
     try {
@@ -601,7 +605,7 @@ else {
             }
             $d = Get-HudDiag $fcount
             Check '결함: 매핑이 한 번 실패한 뒤 화면이 멈춰도 복사해 둔 화면을 다시 매핑 — 캡처 오류에 머물지 않음 · 다시 만들지 않음 · DXGI 그대로' `
-                (-not $errLate -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
+                (-not $errLate -and $null -ne $d -and (NameOf $ffps) -like '대기*' -and $d.Frames -ge 3 -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
                 "늦은 캡처 오류 $errLate · FPS 칸=[$(($seen | Select-Object -Unique) -join ' / ')] · 진단='$(if ($d) { $d.Text })' · 상태='$(NameOf $fstatus)'"
         }
     }
@@ -617,10 +621,10 @@ else {
         $fp = Start-WithFault 'dxgi-map-once-resize'
         $froot = $fp.Root
         Move-MainToPrimary $froot
-        $fstatus = ById $froot 'Txt_Status'
-        $ffps = ById $froot 'Txt_InferenceFps'
-        $fcount = ById $froot 'Txt_DetectionCount'
-        Click (ById $froot 'Btn_Screen')
+        $fstatus = Need $froot 'Txt_Status'
+        $ffps = Need $froot 'Txt_InferenceFps'
+        $fcount = Need $froot 'Txt_DetectionCount'
+        Click (Need $froot 'Btn_Screen')
         $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
         $s0 = NameOf $fstatus
         if (-not $ok) { Check '결함: 매핑 실패 뒤 다시 복제한 멈춘 화면 → HUD 시작' $false "상태='$s0'" }
@@ -637,7 +641,7 @@ else {
             }
             $d = Get-HudDiag $fcount
             Check '결함: 매핑이 한 번 실패한 뒤 다시 복제해 복사해 둔 화면을 새로 만들고 화면이 멈춰도 — 캡처 오류에 머물지 않음 · 다시 만들지 않음 · DXGI 그대로' `
-                (-not $errLate -and $null -ne $d -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
+                (-not $errLate -and $null -ne $d -and (NameOf $ffps) -like '대기*' -and $d.Frames -ge 3 -and $d.Recreate -eq 0 -and (NameOf $fstatus) -like '*캡처 DXGI*' -and -not $fp.HasExited) `
                 "늦은 캡처 오류 $errLate · FPS 칸=[$(($seen | Select-Object -Unique) -join ' / ')] · 진단='$(if ($d) { $d.Text })' · 상태='$(NameOf $fstatus)'"
         }
     }
@@ -653,10 +657,10 @@ else {
         $fp = Start-WithFault 'dxgi-map-fail-window,dxgi-probe-pause'
         $froot = $fp.Root
         Move-MainToPrimary $froot
-        $fstatus = ById $froot 'Txt_Status'
-        $fplay = ById $froot 'Btn_PlayPause'
-        $fcount = ById $froot 'Txt_DetectionCount'
-        Click (ById $froot 'Btn_Screen')
+        $fstatus = Need $froot 'Txt_Status'
+        $fplay = Need $froot 'Btn_PlayPause'
+        $fcount = Need $froot 'Txt_DetectionCount'
+        Click (Need $froot 'Btn_Screen')
         $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
         $s0 = NameOf $fstatus
         if (-not $ok) { Check '결함: DXGI 로 돌아가는 확인 중 일시정지 → HUD 시작' $false "상태='$s0'" }
@@ -687,10 +691,10 @@ else {
         $fp = Start-WithFault 'dxgi-map-retry-late'
         $froot = $fp.Root
         Move-MainToPrimary $froot
-        $fstatus = ById $froot 'Txt_Status'
-        $ffps = ById $froot 'Txt_InferenceFps'
-        $fcount = ById $froot 'Txt_DetectionCount'
-        Click (ById $froot 'Btn_Screen')
+        $fstatus = Need $froot 'Txt_Status'
+        $ffps = Need $froot 'Txt_InferenceFps'
+        $fcount = Need $froot 'Txt_DetectionCount'
+        Click (Need $froot 'Btn_Screen')
         $ok = WaitFor { (NameOf $fstatus) -like '*캡처 *' } 10000
         $s0 = NameOf $fstatus
         if (-not $ok) { Check '결함: 매핑이 잠깐 실패한 뒤 다시 매핑한 화면 → HUD 시작' $false "상태='$s0'" }
@@ -763,8 +767,10 @@ else {
             Click (ById $froot 'Btn_RefreshCameras')
             $null = WaitFor { $fp.HasExited -or (NameOf $fstatus) -like '*캡처 *' } 10000
             $alive = -not $fp.HasExited
+            # 목록이 정말 비었는지 — 비지 않았으면(결함이 안 걸림) 주 모니터가 다시 골라져 있다 (2026-12-24 코드 리뷰 14번)
+            $emptied = $alive -and @((Need $froot 'MonitorSelector').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection() | Where-Object { $_ }).Count -eq 0
             $st = if ($alive) { NameOf $fstatus } else { "앱이 꺼짐 (종료 코드 $($fp.ExitCode))" }
-            Check '결함: HUD 시작 중 [새로고침]으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작' ($playing -and $alive -and $st -like '*캡처 *') "재생 $playing · 상태='$st'"
+            Check '결함: HUD 시작 중 [새로고침]으로 모니터 목록이 비어도 앱이 꺼지지 않고 누른 때의 모니터로 시작' ($playing -and $alive -and $emptied -and $st -like '*캡처 *') "재생 $playing · 목록 비었음 $emptied · 상태='$st'"
         }
         catch { Check '결함: HUD 시작 중 모니터 목록 바뀜 (예외)' $false (Format-Error $_) }
         finally { Stop-DetectView $fp }

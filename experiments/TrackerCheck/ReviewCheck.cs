@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DetectView;
+using OpenCvSharp;
 
 // ⑯ 검수 기록 · 기록 파일 지키기 (ReviewLabels.cs · Roi.cs RecordFile — 2026-12-18 전체 코드 리뷰 1·3·4·8·9번).
 // 검수는 화면(MainWindow.Review.cs)에서만 닿아 예전엔 UI 테스트(Test-Incident)로만 봤다 — 파일 꼴과 '같은 후보 알아보기'는 화면 없이 볼 수 있어 여기서 본다:
@@ -8,8 +9,10 @@ using DetectView;
 //   저장된 사용자 표시를 어느 프레임에서 되살리는가 · 그려 둔 박스(Det.Held)가 '같게 보인다'에서 갈리는가 ·
 //   다른 화면(뷰)의 같은 자리를 같은 후보로 보지 않는가 · 읽지 못했던 파일을 다시 읽어 이을 때도 그 프레임의 다른 차를 보는가 (2026-12-19 넷째 리뷰 27 · 28번) ·
 //   같은 새 검수를 나눠 쓰던 행 가운데 뒤 선언하고만 맞는 검수도 잇는가 · 앱이 모르는 역할의 앱 표시를 손으로 쓴 표시로 두는가 (2026-12-20 여섯째 리뷰 38 · 46번) ·
-//   같은 추적 구간에서 끝난 옆 차의 검수를 잇지 않는가 · 다시 읽어 이을 때 같은 새 검수를 나눠 쓰던 다른 차가 저마다 제 검수를 받는가 (2026-12-21 일곱째 리뷰 47번).
-// 보지 않는 것: 화면 쪽 배선(선언돼 있는 후보의 번호 → 검수 사전 · 이 프레임의 다른 차 박스를 넘기는 것 · 고르기 직전 다시 읽기) — Test-Incident 가 본다
+//   같은 추적 구간에서 끝난 옆 차의 검수를 잇지 않는가 · 다시 읽어 이을 때 같은 새 검수를 나눠 쓰던 다른 차가 저마다 제 검수를 받는가 (2026-12-21 일곱째 리뷰 47번) ·
+//   다시 보기 · 구역 편집 뒤 다시 선언된 같은 차가 고른 검수를 잇는가 · [비우기]나 시크 뒤 옆 차가 앞 차의 검수를 가져가지 않는가 · 한 프레임에 함께 선언된 후보도
+//   [다음 후보 ›]가 차례로 내는가 (2026-12-24 코드 리뷰 2 · 3 · 6번).
+// 보지 않는 것: 화면 쪽 배선(보이는 프레임마다 ReviewLinks.Shown · 후보 행마다 Declared 를 부르는 것 · 고르기 직전 다시 읽기) — Test-Incident 가 본다
 static class ReviewCheck
 {
     private static NormBox B(double x, double y, double w = 0.20, double h = 0.20) => new(x, y, x + w, y + h);
@@ -46,6 +49,13 @@ static class ReviewCheck
             UnknownRole(check, dir);
             OtherTrackSameSession(check);
             RematchSplit(check);
+            LinksAfterReplay(check);
+            LinksAfterClear(check);
+            LinksAfterSeek(check);
+            LinksSameNumber(check);
+            LinksReread(check);
+            LinksReopened(check);
+            NextCandidate(check);
         }
         finally { try { Directory.Delete(dir, recursive: true); } catch { } }
     }
@@ -415,5 +425,221 @@ static class ReviewCheck
         check(ReferenceEquals(got[0], markA) && ReferenceEquals(got[1], markB),
             $"21) 같은 새 검수를 나눠 쓰던 두 차가 다시 읽은 파일에서 저마다 다른 검수를 고르면 저마다 받는다 — A→{Of(got[0])} · B→{Of(got[1])}");
         string Of(ReviewMark? m) => m == null ? "없음" : ReferenceEquals(m, markA) ? "A 의 검수" : ReferenceEquals(m, markB) ? "B 의 검수" : "?";
+    }
+
+    // ---------- 22~27) 어느 후보가 어느 검수를 받는가 (ReviewLinks — 2026-12-24 코드 리뷰 2 · 3번) ----------
+
+    private static readonly NormBox BoxA = B(0.30, 0.40), BoxB = B(0.36, 0.40);   // 나란히 선 두 트럭 (IoU 0.538 — 4번과 같다)
+
+    // 앱의 재생 루프가 하는 대로 돌린다: 합성 장면(전체가 차로 하나인 회색 화면 · 30fps)을 분석 단계(AnalysisPipeline — 앱과 같은 추적기 · 유고 규칙)에 넣고, 보이는 프레임마다 Shown,
+    // 그 프레임에서 선언된 후보마다 Declared 를 부른다. 번호 · 선언 시각은 추적기와 규칙이 낸 그대로다
+    private sealed class LinkPlayer(Func<double, IEnumerable<Det>> scene) : IDisposable
+    {
+        public const int W = 1280, H = 720;
+        private const double StepMs = 1000 / 30.0;
+        private readonly AnalysisPipeline _pipe = new(file: true, views: null);
+        private readonly Mat _gray = new(H, W, MatType.CV_8UC3, new Scalar(128, 128, 128));
+        private readonly ZoneShape[] _lane = [new(1, RoiKind.Lane, [new(0, 0), new(1, 0), new(1, 1), new(0, 1)])];
+        private int _next;   // 다음에 보일 프레임
+
+        public readonly ReviewLinks Links = new();
+        public readonly List<ReviewMark> Saved = [];                         // 파일의 표시 (ReviewStore.Marks)
+        public readonly List<(ZoneEvent Event, ReviewMark Mark)> Rows = [];  // 이벤트 로그의 후보 행 — [비우기] = Rows.Clear()
+        public int Session { get; private set; } = 1;                        // 보이는 프레임의 추적 구간 첫 번호
+
+        // toMs 까지 재생한다. jumpTo: 먼저 옮긴다(시크 · 다시 보기), quiet: 다시 보는 동안, edited: 멈춘 사이 구역을 고쳤다
+        public void Play(double toMs, double? jumpTo = null, bool quiet = false, bool edited = false)
+        {
+            if (jumpTo is double j) _next = (int)Math.Round(j / StepMs);
+            bool restart = jumpTo != null;
+            for (; _next * StepMs <= toMs + 0.01; _next++)
+            {
+                double ms = _next * StepMs;
+                var step = _pipe.Step(new AnalysisInput(_gray, scene(ms).ToList(), ms, ms, _lane, Restart: restart, ZonesChanged: edited, Quiet: quiet));
+                restart = edited = false;
+                Session = step.TrackSession;
+                Links.Shown(ms, step.ViewNow, step.TrackSession, step.Dets, W, H, Saved);
+                foreach (var e in step.Events ?? [])
+                    if (e.Kind == ZoneEventKind.Incident) Rows.Add((e, Links.Declared(e, Saved)));
+            }
+        }
+
+        public ReviewMark Pick(int row, string role)
+        {
+            var m = Rows[row].Mark;
+            m.Role = role;
+            if (!Saved.Contains(m)) Saved.Add(m);
+            return m;
+        }
+
+        public void Dispose() { _pipe.Dispose(); _gray.Dispose(); }
+    }
+
+    // 트럭 하나 — stopMs 에 그 자리에 나타나 서 있다가 leaveMs 부터 왼쪽으로 떠난다 (초당 400px, 화면 밖이면 없음)
+    private static IEnumerable<Det> Truck(NormBox at, double ms, double stopMs, double leaveMs = double.MaxValue)
+    {
+        double w = (at.X2 - at.X1) * LinkPlayer.W, h = (at.Y2 - at.Y1) * LinkPlayer.H;
+        double x = at.X1 * LinkPlayer.W - Math.Max(0, ms - leaveMs) * 0.4;
+        if (ms >= stopMs && x + w > 0) yield return new Det(x, at.Y1 * LinkPlayer.H, w, h, "truck", 0.9);
+    }
+
+    // 예전 방식(2026-12-24 전) — 화면의 행이 받은 검수와 파일의 표시만 보고 고른다. 새 규칙이 왜 필요한지 같은 장면에서 보이려고 둔다
+    private static ReviewMark? ByRowsOnly(LinkPlayer p, ZoneEvent e, IEnumerable<(ZoneEvent Event, ReviewMark Mark)> rows)
+    {
+        var held = ReviewStore.HeldByOtherTracks(e, rows.Select(r => (r.Event, (ReviewMark?)r.Mark)), p.Session);
+        return ReviewStore.PickFor(e, rows.Select(r => r.Mark).Concat(p.Saved), held.Contains, others: []);
+    }
+
+    private static string Got(ReviewMark? m, ReviewMark a) => m == null ? "새 검수" : ReferenceEquals(m, a) ? "A 의 검수" : m.Role == null ? "새 검수" : "?";
+    private static string At(ZoneEvent e) => $"#{e.TrackId} {e.Ms / 1000:0.0}초(멈춤 {(e.Ms - e.DwellMs) / 1000:0.0}초부터)";
+
+    // 22) [다시 보기] → 정상 → 이어 재생: 서 있던 A 는 번호 그대로 5초 뒤 다시 선언되고(로그엔 한 줄 더) 고른 검수를 잇는다. 다시 보기는 선언 2초 뒤에 멈춰 이어 센 멈춤 구간이
+    //     '같은 후보'의 2초 여유를 늘 한 프레임 넘는다 — 예전엔 '검수 전'이 또 나왔다. 그 여유를 늘리는 것으로 고치면 안 된다: 이어 재생한 순간 서 있던 옆 차 B 도 같은 때부터 새로 센다
+    private static void LinksAfterReplay(Action<bool, string> check)
+    {
+        using var p = new LinkPlayer(ms => Truck(BoxA, ms, 0).Concat(Truck(BoxB, ms, 4000)));
+        p.Play(6000);
+        var first = p.Rows[0].Event;
+        p.Play(first.Ms + 2000, jumpTo: Math.Max(0, first.Ms - first.DwellMs - 2000), quiet: true);
+        var mA = p.Pick(0, "normal");
+        int before = p.Rows.Count;
+        p.Play(14000);
+        var again = p.Rows.Skip(before).ToList();
+        var a = again.FirstOrDefault(r => r.Event.Box!.Value.IoU(BoxA) > 0.9);
+        var b = again.FirstOrDefault(r => r.Event.Box!.Value.IoU(BoxB) > 0.9);
+        bool two = before == 1 && again.Count == 2 && a.Event != null && b.Event != null;
+        check(two && ReferenceEquals(a.Mark, mA) && !ReferenceEquals(b.Mark, mA) && b.Mark.Role == null && a.Event!.TrackId != first.TrackId && !ReviewStore.SameCandidate(mA, a.Event),
+            $"22) 다시 보고 '정상'을 고른 뒤 이어 재생 — 다시 선언된 A 는 고른 검수를, 옆 차 B 는 새 검수를 받는다: 처음 {At(first)} → " +
+            (two ? $"A {At(a.Event!)} {Got(a.Mark, mA)} · B {At(b.Event!)} {Got(b.Mark, mA)} (멈춘 구간만 보면 같은 후보 {ReviewStore.SameCandidate(mA, a.Event!)})" : $"다시 선언된 후보 {again.Count}건"));
+    }
+
+    // 23) A 를 '정상'으로 고르고 이벤트 [비우기] → 이어 재생: A 가 떠난 뒤 옆에 선언된 B 는 새 검수다. 예전엔 A 의 행이 없어 막는 것이 없었다 — B 를 '돌발'로 고르면 A 의 기록이 바뀌었다
+    private static void LinksAfterClear(Action<bool, string> check)
+    {
+        using var p = new LinkPlayer(ms => Truck(BoxA, ms, 5000, leaveMs: 13000).Concat(Truck(BoxB, ms, 11000)));
+        p.Play(10500);
+        var evA = p.Rows[0].Event;
+        var mA = p.Pick(0, "normal");
+        p.Rows.Clear();
+        p.Play(17000);
+        bool one = p.Rows.Count == 1;
+        var (evB, mB) = one ? p.Rows[0] : (evA, mA);
+        var old = one ? ByRowsOnly(p, evB, []) : null;
+        if (one) mB.Role = "subject";
+        check(one && !ReferenceEquals(mB, mA) && mA.Role == "normal" && ReferenceEquals(old, mA),
+            $"23) [비우기] 뒤에도 같은 추적 구간의 다른 차에게 주지 않는다: A {At(evA)} 정상 → [비우기] → B {At(evB)} {(ReferenceEquals(mB, mA) ? "A 의 검수" : "새 검수")} · A 의 기록 {mA.Role} (행만 보면 {Got(old, mA)})");
+    }
+
+    // 24) A 를 고르고 뒤로 옮겼는데 A 가 다시 선언되기 전에 떠난다 → 옆에 선언된 B 는 새 검수다. 번호가 새로 붙어 '같은 구간의 다른 번호'로는 못 막지만, 고른 시각을 다시 보이는 동안
+    //     그 자리에 서 있던 번호(A)를 안다. 선언 뒤로 옮겼으면(고른 시각은 안 보인다) 그 뒤 몇 초의 자리로 안다. A 가 떠나지 않으면 A 는 제 검수를 그대로 잇는다
+    private static void LinksAfterSeek(Action<bool, string> check)
+    {
+        foreach (var (seekMs, leaveMs, how) in new[] { (9000.0, 13000.0, "선언 앞으로"), (11900.0, 13000.0, "선언 뒤로"), (9000.0, 60000.0, "A 가 남음") })
+        {
+            using var p = new LinkPlayer(ms => Truck(BoxA, ms, 5000, leaveMs).Concat(Truck(BoxB, ms, 11000)));
+            p.Play(10500);
+            var mA = p.Pick(0, "normal");
+            p.Play(18000, jumpTo: seekMs);
+            var again = p.Rows.Skip(1).ToList();
+            var b = again.FirstOrDefault(r => r.Event.Box!.Value.IoU(BoxB) > 0.9);
+            var a = again.FirstOrDefault(r => r.Event.Box!.Value.IoU(BoxA) > 0.9);
+            bool stays = leaveMs > 18000;
+            var old = b.Event != null && !stays ? ByRowsOnly(p, b.Event, p.Rows.Take(1).ToList()) : null;
+            check(b.Event != null && !ReferenceEquals(b.Mark, mA) && b.Mark.Role == null && ReviewStore.SameCandidate(mA, b.Event)
+                  && (stays ? a.Event != null && ReferenceEquals(a.Mark, mA) : a.Event == null && ReferenceEquals(old, mA)),
+                $"24) {seekMs / 1000:0.0}초로 옮김({how}): B {(b.Event == null ? "선언 안 됨" : $"{At(b.Event)} {Got(b.Mark, mA)}")} · A {(a.Event == null ? "다시 선언되기 전에 떠남" : $"{At(a.Event)} {Got(a.Mark, mA)}")}" + (stays ? "" : $" (행만 보면 B 가 {Got(old, mA)})"));
+        }
+    }
+
+    // 25) 번호가 그대로인 채 다시 선언될 때 — 멈춘 사이 구역을 고치면(5초를 새로 센다) 같은 멈춤이라 고른 검수를 잇고, 움직였다가 그 자리에 다시 서면 새 검수다(다시 봐야 한다).
+    //     시크 뒤 추적이 끊겨 번호가 바뀐 같은 차(#3 → #5, 함께 보인 적 없음)는 막지 않는다 — 멈춘 구간이 겹치면 그대로 잇는다
+    private static void LinksSameNumber(Action<bool, string> check)
+    {
+        using var p = new LinkPlayer(ms => Truck(BoxA, ms, 0));
+        p.Play(9000);
+        var mA = p.Pick(0, "normal");
+        p.Play(15000, edited: true);
+        bool edit = p.Rows.Count == 2 && p.Rows[1].Event.TrackId == p.Rows[0].Event.TrackId && ReferenceEquals(p.Rows[1].Mark, mA) && !ReviewStore.SameCandidate(mA, p.Rows[1].Event);
+
+        // 8초에 오른쪽으로 0.3초당 40px 쯤 나갔다 11초에 제자리 — 추적은 이어진다(같은 번호)
+        using var q = new LinkPlayer(ms => Truck(BoxA, ms, 0).Select(d => d with { X = d.X + Math.Max(0, 1500 - Math.Abs(ms - 9500)) * 0.13 }));
+        q.Play(7500);
+        var mQ = q.Pick(0, "normal");
+        q.Play(18000);
+        bool moved = q.Rows.Count == 2 && q.Rows[1].Event.TrackId == q.Rows[0].Event.TrackId && !ReferenceEquals(q.Rows[1].Mark, mQ) && ReviewStore.SameSpot(mQ, q.Rows[1].Event);
+
+        var links = new ReviewLinks();
+        var mark = Cand(BoxA, 10200, "normal", track: 1);
+        Det Tracked(NormBox b, int id) => new Det(b.X1 * 1280, b.Y1 * 720, 256, 144, "truck", 0.9) { TrackId = id, Stationary = true };
+        for (double ms = 9500; ms <= 10500; ms += 100) links.Shown(ms, 0, 3, [Tracked(BoxA, 3)], 1280, 720, [mark]);
+        for (double ms = 12100; ms <= 17100; ms += 100) links.Shown(ms, 0, 3, [Tracked(BoxA, 5)], 1280, 720, [mark]);
+        var broken = links.Declared(Declared(BoxA, 17100, 5), [mark]);
+        check(edit && moved && ReferenceEquals(broken, mark),
+            $"25) 구역을 고쳐 같은 번호로 다시 선언된 차는 고른 검수를 잇는다 {edit}({(p.Rows.Count > 1 ? At(p.Rows[1].Event) : "없음")}) · 움직였다 제자리에 다시 선 차는 새 검수 {moved}({(q.Rows.Count > 1 ? At(q.Rows[1].Event) : "없음")}) · 추적이 끊겨 번호가 바뀐 차는 잇는다 {ReferenceEquals(broken, mark)}");
+    }
+
+    // 26) 열 때 읽지 못한 검수 파일(잠김)을 나중에 읽는다 — [비우기]로 행이 사라진 A 도 함께 보아, 남은 B 의 행이 파일의 A 검수를 가져가지 않는다.
+    // 26b) 다시 보고 → 고르려는 순간 파일을 읽어 지난 검수를 이은 A 는, 이어 재생해 다시 선언돼도 그 검수를 잇는다 (자리에 서 있던 번호의 기억이 읽은 검수로 옮겨진다)
+    private static void LinksReread(Action<bool, string> check)
+    {
+        using var p = new LinkPlayer(ms => Truck(BoxA, ms, 5000, leaveMs: 13000).Concat(Truck(BoxB, ms, 11000)));
+        p.Play(10500);
+        var evA = p.Rows[0].Event;
+        p.Rows.Clear();
+        p.Play(17000);
+        var (evB, fB) = p.Rows[0];
+        var fileA = Cand(BoxA, evA.Ms, "normal", track: 1);
+        var old = ReviewStore.Rematch([(evB, fB, Array.Empty<NormBox>())], [fileA])[0];
+        var changed = p.Links.Reread([fileA]);
+        check(changed.Count == 1 && changed.TryGetValue(evA, out var gotA) && ReferenceEquals(gotA, fileA) && ReferenceEquals(old, fileA),
+            $"26) 다시 읽은 A 의 검수는 [비우기]로 행이 사라진 A 가 받는다 — 바뀐 후보 {string.Join(" · ", changed.Keys.Select(e => ReferenceEquals(e, evA) ? "A" : "B"))} (남은 행만 보면 B 가 {Got(old, fileA)})");
+
+        using var q = new LinkPlayer(ms => Truck(BoxA, ms, 0));
+        q.Play(6000);
+        var ev = q.Rows[0].Event;
+        q.Play(ev.Ms + 2000, jumpTo: 0, quiet: true);
+        var file = Cand(BoxA, ev.Ms, "subject", track: 1);
+        bool swapped = q.Links.Reread([file]).TryGetValue(ev, out var got) && ReferenceEquals(got, file);
+        q.Saved.Add(file);
+        q.Play(14000);
+        check(swapped && q.Rows.Count == 2 && ReferenceEquals(q.Rows[1].Mark, file),
+            $"26b) 다시 본 뒤 파일을 읽어 지난 검수를 이은 차는 이어 재생해 다시 선언돼도 그 검수다 — 이음 {swapped} · 다시 선언 {(q.Rows.Count > 1 ? $"{At(q.Rows[1].Event)} {Got(q.Rows[1].Mark, file)}" : "없음")}");
+    }
+
+    // 27) 다시 연 영상 — 파일에 A 의 검수만 있고 곧바로 중간(9초)으로 옮겼다. A 가 다시 선언되기 전에 떠나도 B 는 그것을 가져가지 않는다 (24번과 같은 규칙 — 파일의 표시도 같이 본다)
+    private static void LinksReopened(Action<bool, string> check)
+    {
+        using var p = new LinkPlayer(ms => Truck(BoxA, ms, 5000, leaveMs: 13000).Concat(Truck(BoxB, ms, 11000)));
+        var mA = Cand(BoxA, 10200, "normal", track: 1);
+        p.Saved.Add(mA);
+        p.Play(17000, jumpTo: 9000);
+        check(p.Rows.Count == 1 && !ReferenceEquals(p.Rows[0].Mark, mA) && ReviewStore.SameCandidate(mA, p.Rows[0].Event),
+            $"27) 다시 연 영상에서 중간으로 옮겨도 파일의 A 검수를 옆 차가 가져가지 않는다 — {(p.Rows.Count == 1 ? $"B {At(p.Rows[0].Event)} {Got(p.Rows[0].Mark, mA)}" : $"후보 {p.Rows.Count}건")}");
+    }
+
+    // 28) [다음 후보 ›] 순서 — 한 프레임에 함께 선언된 후보(시각이 같다)도 번호 순으로 하나씩, 끝이면 처음부터 (2026-12-24 코드 리뷰 6번 — 예전엔 같은 시각의 둘째부터 건너뛰었다)
+    private static void NextCandidate(Action<bool, string> check)
+    {
+        // 지금 후보를 뺀 나머지에서 고르며(앱과 같다) 한 바퀴 돌고 처음으로 돌아오기까지의 차례
+        static string Walk((double Ms, int Track)[] all)
+        {
+            var at = all[0];
+            var seen = new List<string> { $"#{at.Track}" };
+            for (int i = 0; i < all.Length; i++)
+            {
+                var rest = all.Where(c => c != at).ToList();
+                int n = ReviewStore.NextAfter(rest, at.Ms, at.Track);
+                if (n < 0) break;
+                at = rest[n];
+                seen.Add($"#{at.Track}");
+            }
+            return string.Join("→", seen);
+        }
+        string pair = Walk([(5200, 5), (5200, 17), (8200, 52)]);
+        string three = Walk([(5200, 1), (5200, 3), (5200, 2)]);
+        // 지금 위치 뒤([검수] 메뉴 — 지금 후보 없음)는 그 시각보다 나중 것, 없으면 처음 것 · 비었으면 없음
+        int after = ReviewStore.NextAfter([(8200, 52), (5200, 5)], 5200, int.MaxValue), wrap = ReviewStore.NextAfter([(8200, 52), (5200, 5)], 9000, int.MaxValue), none = ReviewStore.NextAfter([], 0, 0);
+        check(pair == "#5→#17→#52→#5" && three == "#1→#2→#3→#1" && after == 0 && wrap == 1 && none == -1,
+            $"28) 함께 선언된 후보도 차례로: 둘과 나중 하나 {pair} · 셋 {three} · 지금 위치 뒤 {after} · 끝이면 처음 {wrap} · 없음 {none}");
     }
 }

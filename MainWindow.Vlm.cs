@@ -74,10 +74,11 @@ namespace DetectView
                 const string unloading = "VLM 설명 꺼짐 — 모델을 내리는 중…";
                 Txt_Status.Text = unloading;
                 string? failed = await unload;
-                if (_vlmOn || Txt_Status.Text != unloading) return;   // 그사이 다시 켰거나 다른 알림이 떴다 — 덮지 않는다
-                Txt_Status.Text = failed == null
+                if (_vlmOn) return;   // 그사이 다시 켰다 — 켜짐 알림을 덮지 않는다
+                // 그사이 다른 알림이 떴으면 덮지 않고, 다시 보기 · 실패 알림이 이 문구를 덮고 있으면 걷힐 때 되돌릴 문구를 바꿔 둔다
+                FinishStatus(unloading, failed == null
                     ? "VLM 설명 꺼짐 — 모델을 내렸습니다 (GPU 메모리를 돌려줌)"
-                    : $"VLM 설명 꺼짐 — 모델을 내리지 못했습니다: {failed} (GPU 메모리에 남아 있을 수 있음 — Ollama 는 마지막 요청 뒤 {OllamaVlmClient.KeepAlive} 가 지나면 내린다)";
+                    : $"VLM 설명 꺼짐 — 모델을 내리지 못했습니다: {failed} (GPU 메모리에 남아 있을 수 있음 — Ollama 는 마지막 요청 뒤 {OllamaVlmClient.KeepAlive} 가 지나면 내린다)");
                 return;
             }
 

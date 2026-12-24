@@ -43,6 +43,8 @@ namespace DetectView
     ///   file-loop-throw   파일 재생 루프가 영상 3.0초 이상인 첫 프레임에서 분석 단계 직전에 한 번 예외(검출 실패와 달리 루프가 받아 두지 않던 자리) —
     ///                     재생을 멈춘 것으로 되돌리고 사유를 알린 뒤, 다시 재생하면 이어 가는지(Test-FileDetectFault 10). 멈춘 채 옮긴 한 장에서 터지면
     ///                     [정밀 분석]이 화면에 나온 적 없는 그 한 장이 아니라 보이던 프레임을 분석하는지(Test-FileDetectFault 10b)
+    ///   file-loop-seek    (file-loop-throw 와 함께) 그 예외를 던지기 직전에 새 시크를 5초까지 기다린다 — 오류로 멈추는 순간 옮겨 둔 자리의 한 장이 화면에 나오는지
+    ///                     (Test-FileDetectFault 10c — 2026-12-24 코드 리뷰 5번. 평소엔 그 한 프레임을 처리하는 수십 ms)
     ///   sahi-wait-swap    [정밀 분석]이 검출 한 번(전체 프레임 또는 첫 타일)을 마친 뒤 추론 장치가 바뀔 때까지 20초까지 기다린다(프로세스당 한 번) —
     ///                     분석하는 사이 장치가 바뀌면 처음부터 다시 분석하는지(Test-NpuSwitch 4b — 평소엔 켠 뒤 TensorRT 로 바뀌는 수 초 안에 누를 때 등)
     ///   monitors-gone     모니터 목록 새로고침(RefreshMonitors)이 처음 한 번 뒤로는 빈 목록을 낸다(모니터를 뺀 것처럼 — HUD 루프의 모니터 확인은 그대로) —
@@ -308,13 +310,15 @@ namespace DetectView
 #endif
         }
 
-        /// <summary>[재생 루프] 화면에 내보낼 파일 프레임의 분석 단계(AnalysisPipeline.Step) 직전 — file-loop-throw (프로세스당 한 번)</summary>
+        /// <summary>[재생 루프] 화면에 내보낼 파일 프레임의 분석 단계(AnalysisPipeline.Step) 직전 — file-loop-throw (프로세스당 한 번).
+        /// file-loop-seek 도 있으면 던지기 직전에 새 시크(newSeek)를 5초까지 기다린다</summary>
         [Conditional("DEBUG")]
-        public static void FileLoop(double posMs)
+        public static void FileLoop(double posMs, Func<bool> newSeek)
         {
 #if DEBUG
             if (!Has("file-loop-throw") || s_fileLoopDone || posMs < 3000) return;
             s_fileLoopDone = true;
+            if (Has("file-loop-seek")) WaitUntil(newSeek, 5000);
             throw new InvalidOperationException($"시험용 결함: 재생 루프 예외 ({EnvVar}=file-loop-throw)");
 #endif
         }
@@ -575,6 +579,10 @@ namespace DetectView
         private static object? s_redupTarget;  // dxgi-redup-fail 의 대상 캡처 (HUD 루프 스레드만)
         private static long s_redupFirstCall;
         private static bool s_redupDropped, s_redupFailDone;
+
+        /// <summary>[UI] HUD 진단 값 끝에 붙이는 글 — 화면에 흔적이 안 남는 결함이 정말 걸렸는지 테스트가 알 수 있게. dxgi-redup-fail 은 0.25초 뒤 되살아나
+        /// 상태 · FPS 칸으로는 걸렸는지 알 수 없었다 (2026-12-24 코드 리뷰 14번 — Test-ScreenHud 2b). 안 걸렸으면 빈 글</summary>
+        public static string HudNote => s_redupFailDone ? " · 시험용 결함: 스테이징 만들기 실패" : "";
         private static bool s_sparseFlip;         // dxgi-map-sparse 의 번갈이 (HUD 루프 스레드만)
         private static object? s_mapFailTarget;   // dxgi-map-fail 의 대상 캡처 — 처음 매핑한 것 (HUD 루프 스레드만). dxgi-map-fail-all 은 그 첫 매핑 시각만 쓴다
         private static long s_mapFailFirst;

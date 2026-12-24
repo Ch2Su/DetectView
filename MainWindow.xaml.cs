@@ -46,6 +46,11 @@ namespace DetectView
         public MainWindow()
         {
             InitializeComponent();
+            // 상태바 문구의 툴팁(잘린 실패 사유의 전문 · HUD 캡처 안내)은 그 문구의 것이다 — 글자가 바뀌면 여기 한곳에서 비운다. 그래서 툴팁은 늘 글자를 쓴 **뒤에** 정한다.
+            // 예전엔 글자를 바꾸는 곳마다 비워야 했는데 대부분 비우지 않아, 옛 실패 사유가 다른 문구('이벤트 저장: …' · '재생 완료')의 툴팁(UIA HelpText)으로 남았다
+            // (2026-12-24 코드 리뷰 8번 — Test-FileDetectFault 5e)
+            System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty, typeof(TextBlock))
+                .AddValueChanged(Txt_Status, (_, _) => Txt_Status.ToolTip = null);
             InitializeYoloModel();
             InitHudTracking();
             InitRoi();
@@ -102,7 +107,6 @@ namespace DetectView
                 // (2026-12-12 리뷰, Test-FileDetectFault 6)
                 _analysisStopped = false;
                 _frameFailNote = null;
-                _endFailNote = null;
                 // 내린 소스의 마지막 화면·박스·상태 칸도 — 새 소스가 첫 프레임을 못 내면(프레임 없는 파일) 앞 영상의 화면이 새 영상인 것처럼 남았다
                 // (2026-12-12 GPT-6.3 Astra 리뷰 P2 — Test-VfrPlayback '프레임 없는 파일')
                 MainImage.Source = null;
@@ -267,7 +271,6 @@ namespace DetectView
                 {
                     _analysisStopped = false;
                     Txt_Status.Text = _mode == SourceMode.File ? $"파일: {System.IO.Path.GetFileName(_filePath)}" : _statusBeforeAnalysisStop;
-                    Txt_Status.ToolTip = null;
                 }
                 if (!_replayActive) ClearReplayNote();   // 다시 보기가 끝나 멈췄던 것을 이어 재생 — 그 알림을 거둔다 (다시 보는 중의 일시정지·재개면 둔다)
                 _playSignal.Set();
@@ -287,9 +290,6 @@ namespace DetectView
 
             // 화면 HUD 는 앱 안에 영상을 그리지 않으므로 안내문을 계속 보여준다
             PlaceholderText.Visibility = (active && !screen) ? Visibility.Collapsed : Visibility.Visible;
-            // HUD 캡처 안내 툴팁은 HUD 모드에서만. 다만 실패 알림(분석 중단 · 검출하지 못한 한 장)이 아직 상태바에 있으면 그 사유 전문은 둔다 —
-            // 예전엔 VFR 파일의 길이 분석이 끝나며 부른 이 함수가 알림 글자는 둔 채 툴팁만 지웠다(2026-12-12 리뷰)
-            if (!screen && !FailNoteShowing()) Txt_Status.ToolTip = null;
 
             // 지금 소스 버튼을 켜 두고, 상태바 점은 소스가 있으면 초록 (색은 App.xaml)
             Ui.SetIsActive(Btn_LoadVideo, file);

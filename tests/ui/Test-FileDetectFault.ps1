@@ -21,6 +21,13 @@
 #   5b) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 후보가 뜬 뒤 멈추고 9초로 옮긴 한 장의 검출이 실패한 알림이 떠 있는 채 그 후보의 [다시 보기] →
 #      다시 보기가 끝나고 이어 재생하면 상태바가 파일 이름 · 툴팁 없음 (2026-12-21 Gemini 12-20 밤 6번 — 예전엔 다시 보기 알림이 실패 알림을 '앞 문구'로 받아 두었다가
 #      끝난 뒤 재생하면 그것을 되돌려, 옛 실패 알림이 툴팁과 함께 재생 내내 남았다)
+#   5c) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 다시 보는 중에 멈추고 8초로 옮긴 한 장의 검출이 실패, 8.5초의 한 장은 검출됨 → 실패 알림이 걷히면
+#      그만둔 다시 보기의 문구가 아니라 파일 이름이고 이어 재생해도 그대로 (2026-12-24 코드 리뷰 4번 — 예전엔 실패 알림이 다시 보기 문구를 '앞 문구'로 받아 두었다가
+#      되돌려, '이 동안의 이벤트는 로그에 쌓지 않음'이 평소대로 기록하며 재생하는 내내 남았다)
+#   5d) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 다시 보기가 구간 끝에서 멈춘 뒤 8초로 옮긴 한 장의 검출이 실패 → 이어 재생하면 파일 이름
+#      (2026-12-24 코드 리뷰 4번 — 예전엔 '다시 보기 끝 — … 에서 멈춤'이 되살아나 재생 내내 남았다)
+#   5e) file-detect-step(앱을 새로 띄움, test4 + 차로 구역): 검출하지 못한 한 장의 알림(사유는 툴팁)이 떠 있는 채 [CSV 저장] → 바뀐 문구 '이벤트 저장: …' 엔 툴팁이 없다
+#      (2026-12-24 코드 리뷰 8번 — 예전엔 글자만 바뀌고 옛 실패 사유가 툴팁으로 남았다)
 #   6) file-detect-stuck(앱을 새로 띄움): 5초 넘으면 검출이 늘 실패(장치를 잃은 것처럼 — 한 장 보기도)
 #      가) 5초 전에 멈추고 실패하는 자리(5.3 · 5.6 … 8.0초)로 한 장씩 10번 옮긴다 → 장마다 그 위치의 실패 알림, '분석 중단'으로 바뀌어 첫 자리로 되돌아가지 않는다
 #          (2026-12-12 리뷰 — 예전엔 실패한 한 장도 재생 중 실패처럼 연속 실패로 세어, 10번째에 분석을 멈추고 첫 실패 자리로 되돌렸다)
@@ -31,7 +38,8 @@
 #      다) [화면 HUD]로 바꾸고 일시정지·재개 → 상태바에 옛 파일의 문구가 되살아나지 않는다 (2026-12-12 리뷰 — 예전엔 '분석 중단' 깃발이 소스를 바꿔도 남아
 #          HUD·카메라를 재개하면 상태바가 멈추기 전 파일의 문구로 덮이고 툴팁이 지워졌다)
 #      마) analysis-stop-late(앱을 새로 띄움): 열 번째 실패 뒤 루프가 '분석 중단'을 알리기 전에 2초로 옮긴다 → 옮긴 자리에서 이어 분석하고(멈추지 않음)
-#          상태바엔 실패 알림만 (2026-12-21 일곱째 리뷰 53번 — 예전엔 알림이 그 시크를 덮어 실패한 자리(5초)로 되돌리고 멈췄다. 평소엔 알림을 보내는 수 ms 틈)
+#          상태바엔 실패 알림만 (2026-12-21 일곱째 리뷰 53번 — 예전엔 알림이 그 시크를 덮어 실패한 자리(5초)로 되돌리고 멈췄다. 평소엔 알림을 보내는 수 ms 틈).
+#          그 알림은 3초쯤 읽을 시간을 둔 뒤 검출한 프레임이 걷는다 (2026-12-24 코드 리뷰 1번 — 예전엔 걷는 곳이 없어 정상으로 검출돼도 파일 끝까지 남았다)
 #   7) close-log(앱을 새로 띄움): 재생 중에 창을 닫으면(테스트의 다른 곳처럼 프로세스를 죽이지 않고 창 닫기로) 정리(OnClosed)가 끝까지 돌고 끝난다 — 종료 코드 77
 #      (2026-12-12 리뷰 — 예전엔 WPF 가 마지막 창이 닫힐 때 종료를 먼저 걸어, 정리가 재생 루프를 기다리는 사이 프로세스가 끝나 VLM 모델 내리기 등이 돌지 않았다)
 #   8) file-show-late(앱을 새로 띄움): 재생 중 [정밀 분석] — 루프가 '멈췄나'를 막 본 뒤 0.6초 늦게 내보내는 프레임이 SAHI 결과를 덮지 않는다:
@@ -54,6 +62,9 @@
 #      버튼은 '일시정지'인 채 화면이 멈췄고 재생을 눌러도 돌지 않았다)
 #   10b) file-loop-throw(앱을 새로 띄움): 3초 전에 멈추고 4초로 옮긴 한 장에서 그 예외가 난다 → [정밀 분석]은 화면에 보이던(멈춘 곳의) 프레임을 분석한다
 #      (2026-12-18 리뷰 15번 — 예전엔 분석 대상(_lastFrame)을 화면에 내보내기 전에 바꿔, 그 사이에서 터지면 화면엔 나온 적 없는 4초 프레임을 분석하고 그 시각을 적었다)
+#   10c) file-loop-throw + file-loop-seek(앱을 새로 띄움, test4 + 차로 구역): 그 예외가 나는 순간 15초로 옮겨 둔 시크가 있으면 멈춘 채 그 자리의 한 장을 보인다 — 구역 칸이
+#      15초 화면의 뷰로 바뀐다. 알림은 그 한 장엔 남고 다시 재생하면 걷힌다 (2026-12-24 코드 리뷰 5번 — 예전엔 슬라이더 · 시각은 15초인데 화면 · 구역은 3초의 것에 머물렀다.
+#      평소엔 그 한 프레임을 처리하는 수십 ms 틈)
 #   9b) replay-seek-slow(앱을 새로 띄움, test4 + 차로 구역): [다시 보기]의 시크를 루프가 꺼낸 뒤 그 첫 읽기가 1.5초 붙들린 사이(grab 으로 시크하는 파일처럼) 8.5초로 옮긴다 →
 #      다시 보기 알림이 걷히고 그 자리부터 이어 재생한다 (2026-12-19 셋째 리뷰를 보다 찾음 — 예전엔 실려 온 구간만 버리고 알리지 않아 상태바에 '다시 보기 — … 로그에 쌓지 않음'이
 #      남은 채 평소대로 기록됐고, 재생 버튼으로도 걷히지 않았다)
@@ -124,6 +135,14 @@ function Invoke-MenuItem([string]$Id, [int]$TimeoutMs = 3000) {
     Click $found.El
     Start-Sleep -Milliseconds 250
     $true
+}
+
+# 이벤트 로그를 펼쳐(접혀 있을 때 부른다) 첫 유고 후보 행의 [다시 보기] 버튼을 찾는다. 후보 행이 없으면 $null
+function Open-ReplayButton($Root) {
+    Click (Need $Root 'Btn_EventToggle')
+    $null = WaitFor { $null -ne (ById $Root 'EventList') } 3000
+    $item = @((Need $Root 'EventList').FindAll($Tree::Descendants, (New-Object $PC ($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) | Where-Object { $_.Current.Name -match ' 유고 후보 — ' }) | Select-Object -First 1
+    if ($item) { $item.FindFirst($Tree::Descendants, (New-Object $PC ($AE::AutomationIdProperty, 'Btn_EventReplay'))) }
 }
 
 $proc = $null
@@ -305,6 +324,88 @@ try {
         Check '5b) 검출하지 못한 한 장의 알림이 떠 있는 채 [다시 보기] → 끝난 뒤 이어 재생하면 옛 실패 알림이 되살아나지 않음 (상태바 파일 이름 · 툴팁 없음)' `
             ($declared -and $failed -and $null -ne $replayBtn -and $armed -and $ended -and $resumed -and $st -eq "파일: $incName" -and [string]::IsNullOrEmpty($tip)) `
             "후보 $declared · 실패 알림 $failed · 버튼 $($null -ne $replayBtn) · 다시 보기 $armed · 끝 $ended · 이어 재생 $resumed · 상태='$st' · 툴팁='$tip' · 위치 $([int]$range.Current.Value) ms"
+
+        # 5c) 다시 보는 중에 멈추고 옮긴 한 장의 검출이 실패 → 실패 알림이 걷힐 때 그만둔 다시 보기의 문구가 되살아나지 않는다 (2026-12-24 코드 리뷰 4번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $count = Need $root 'Txt_DetectionCount'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        $replayBtn = Open-ReplayButton $root
+        if ($replayBtn) { Click $replayBtn }
+        $armed = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
+        Start-Sleep -Milliseconds 800
+        Click $play   # 구간 안에서 멈춘다 — 다시 보기는 아직 살아 있고, 옮기면 그만둔 것이 된다
+        $paused = WaitFor { (NameOf $play) -eq '재생' } 3000
+        $range.SetValue(8000)
+        $failed = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000 20
+        $range.SetValue(8500)   # 결함은 한 번뿐이라 이 한 장은 검출된다
+        $stepped = WaitFor { (NameOf $count) -match '^검출 \d+$' -and (NameOf $status) -notlike '*검출하지 못해*' } 5000 20
+        Start-Sleep -Milliseconds 300
+        $stStep = NameOf $status
+        Click $play
+        $resumed = WaitFor { (NameOf $play) -eq '일시정지' } 3000
+        Start-Sleep -Milliseconds 1200
+        $st = NameOf $status
+        $tip = $status.Current.HelpText
+        Check '5c) 다시 보는 중에 옮긴 한 장의 검출 실패 → 알림이 걷히면 그만둔 다시 보기의 문구가 아니라 파일 이름 (이어 재생해도 그대로)' `
+            ($declared -and $null -ne $replayBtn -and $armed -and $paused -and $failed -and $stepped -and $stStep -eq "파일: $incName" -and $resumed -and $st -eq "파일: $incName" -and [string]::IsNullOrEmpty($tip)) `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · 다시 보기 $armed · 멈춤 $paused · 실패 알림 $failed · 다음 한 장 $stepped (상태='$stStep') · 이어 재생 $resumed (상태='$st' · 툴팁='$tip') · 위치 $([int]$range.Current.Value) ms"
+
+        # 5d) 다시 보기가 구간 끝에서 멈춘 뒤 옮긴 한 장의 검출이 실패 → 이어 재생하면 '다시 보기 끝 …' 이 되살아나지 않는다 (2026-12-24 코드 리뷰 4번)
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $declared = WaitFor { $null -ne (ById $root 'Txt_EventIncident') -and $range.Current.Value -ge 6000 } 20000
+        $replayBtn = Open-ReplayButton $root
+        if ($replayBtn) { Click $replayBtn }
+        $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 20000
+        $range.SetValue(8000)
+        $failed = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000 20
+        Click $play
+        $resumed = WaitFor { (NameOf $play) -eq '일시정지' } 3000
+        Start-Sleep -Milliseconds 1200
+        $st = NameOf $status
+        $tip = $status.Current.HelpText
+        Check '5d) 다시 보기가 끝난 뒤 옮긴 한 장의 검출 실패 → 이어 재생하면 다시 보기 끝 문구가 되살아나지 않고 파일 이름' `
+            ($declared -and $null -ne $replayBtn -and $ended -and $failed -and $resumed -and $st -eq "파일: $incName" -and [string]::IsNullOrEmpty($tip)) `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · 다시 보기 끝 $ended · 실패 알림 $failed · 이어 재생 $resumed · 상태='$st' · 툴팁='$tip' · 위치 $([int]$range.Current.Value) ms"
+
+        # 5e) 검출하지 못한 한 장의 알림(사유는 툴팁)이 떠 있는 채 다른 문구로 바뀜([CSV 저장]) → 옛 사유가 그 문구의 툴팁으로 남지 않는다 (2026-12-24 코드 리뷰 8번).
+        #     저장할 이벤트는 처음부터 구역 안에 선 트럭의 '이미 안에 있음' 행이면 된다 — 후보가 선언될 때까지 기다리지 않는다
+        Stop-DetectView $proc
+        $proc = $null
+        $proc = Start-DetectView $ExeDir -Faults 'file-detect-step'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        $playing = WaitFor { (NameOf $status) -eq "파일: $incName" -and $range.Current.Value -ge 1500 } 10000
+        Click $play
+        $null = WaitFor { (NameOf $play) -eq '재생' } 3000
+        $range.SetValue(9000)
+        $failed = WaitFor { (NameOf $status) -like '*검출하지 못해*' } 5000 20
+        $tipFail = $status.Current.HelpText
+        Click (Need $root 'Btn_EventToggle')
+        $null = WaitFor { $null -ne (ById $root 'EventList') } 3000
+        Click (Need $root 'Btn_EventSave')
+        $saved = WaitFor { (NameOf $status) -like '이벤트 저장: *' } 3000 20
+        $st = NameOf $status
+        $tip = $status.Current.HelpText
+        Check '5e) 검출 실패 알림이 떠 있는 채 [CSV 저장] → 바뀐 문구에 옛 실패 사유가 툴팁으로 남지 않음' `
+            ($playing -and $failed -and $tipFail -like '*file-detect-step*' -and $saved -and [string]::IsNullOrEmpty($tip)) `
+            "재생 $playing · 실패 알림 $failed (툴팁='$tipFail') · 저장 $saved · 상태='$st' · 툴팁='$tip'"
     }
 
     # 6) 검출이 늘 실패할 때(장치를 잃은 것처럼) — 멈춘 채 옮긴 한 장 · 분석 중단 뒤 소스 바꾸기
@@ -392,6 +493,15 @@ try {
     Check '6) 분석 중단을 알리기 직전에 2초로 옮김 → 옮긴 자리에서 이어 분석 (실패한 5초로 되돌아가 멈추지 않음 · 상태바에 실패 알림)' `
         ($reached -and $warned -and $warnSt -like '*00:0[45].* 부터*' -and $v -ge 2000 -and $v -lt 4500 -and (NameOf $play) -eq '일시정지') `
         "5초 닿음 $reached · 알림 $warned ('$warnSt') · 0.6초 뒤 위치 $([int]$v) ms · 버튼 $(NameOf $play) · 상태='$(NameOf $status)'"
+    # 그 알림은 읽을 시간(FailNoteHoldMs 3초)을 둔 뒤 검출한 프레임이 걷는다 — 예전엔 글자만 쓰고 걷는 곳이 없어 파일 끝까지 남았다 (2026-12-24 코드 리뷰 1번).
+    # 이 결함은 5초부터 늘 실패하니 처음 쪽으로 다시 옮겨, 걷히는 때(알림에서 3초 뒤 — 영상 2.8초쯤)가 그 앞이 되게 한다
+    $held = (NameOf $status) -like '*옮긴 자리*'
+    $range.SetValue(500)
+    $cleared = WaitFor { (NameOf $status) -eq "파일: $name" } 6000 20
+    $v = $range.Current.Value
+    Check '6) 옮긴 자리에서 정상으로 검출되면 그 실패 알림이 3초쯤 뒤 걷힘 (상태바 · 툴팁)' `
+        ($held -and $cleared -and [string]::IsNullOrEmpty($status.Current.HelpText) -and $v -lt 4900 -and (NameOf $play) -eq '일시정지') `
+        "0.6초 뒤엔 아직 있음 $held · 걷힘 $cleared (위치 $([int]$v) ms) · 상태='$(NameOf $status)' · 툴팁='$($status.Current.HelpText)' · 버튼 $(NameOf $play)"
 
     # 7) 재생 중에 창 닫기 — 정리가 끝까지 돌았으면 종료 코드 77 (close-log)
     Stop-DetectView $proc
@@ -648,13 +758,15 @@ try {
         if ($replayBtn) { Click $replayBtn }
         $startedA = WaitFor { (NameOf $status) -like '다시 보기 — *' } 3000 20
         Start-Sleep -Milliseconds 400   # 루프가 그 시크를 파일에 걸고, 구간을 꺼내기 전에 새 시크를 기다린다
+        # 결함이 정말 루프를 붙들고 있는지 — 그동안은 재생 위치가 서 있다. 안 걸렸으면 이미 다시 보는 중이라 위치가 나아간다(예전엔 그래도 통과했다 — 2026-12-24 코드 리뷰 14번)
+        $h1 = $range.Current.Value; Start-Sleep -Milliseconds 150; $h2 = $range.Current.Value
         if ($replayBtn) { Click $replayBtn }
         $restarted = WaitFor { $range.Current.Value -gt 300 -and $range.Current.Value -lt 3000 } 6000 20
         Start-Sleep -Milliseconds 800
         $stB = NameOf $status
         Check '9h) 다시 보기의 시크를 건 직후 누른 새 [다시 보기] → 그 다시 보기가 이어짐 (그만둔 것으로 치지 않음)' `
-            ($declared -and $null -ne $replayBtn -and $startedA -and $restarted -and $stB -like '다시 보기 — *' -and (NameOf $play) -eq '일시정지') `
-            "후보 $declared · 버튼 $($null -ne $replayBtn) · A 시작 $startedA · B 재생 $restarted · 상태='$stB' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+            ($declared -and $null -ne $replayBtn -and $startedA -and $h1 -eq $h2 -and $restarted -and $stB -like '다시 보기 — *' -and (NameOf $play) -eq '일시정지') `
+            "후보 $declared · 버튼 $($null -ne $replayBtn) · A 시작 $startedA · 누르기 전 위치 $([int]$h1) → $([int]$h2) ms · B 재생 $restarted · 상태='$stB' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
         $ended = WaitFor { (NameOf $status) -like '다시 보기 끝*' } 15000
         $q = ById $root 'Txt_ReviewQuestion'
         Check '9h) 새 다시 보기가 구간 끝에서 멈추면 판정 줄이 그 후보를 묻는다' ($ended -and (NameOf $play) -eq '재생' -and $null -ne $q -and (NameOf $q) -match ' — 이 후보는\?$') `
@@ -704,6 +816,44 @@ try {
     Check '10b) 멈춘 채 옮긴 한 장에서 루프 예외 → [정밀 분석]은 화면에 보이던 프레임 (멈춘 곳 — 나온 적 없는 4초 프레임이 아님)' `
         ($shownAt -lt 2900 -and $faulted -and $done -and $sahiAt -ge 0 -and [Math]::Abs($sahiAt - $shownAt) -lt 200) `
         "멈춘 곳 $([int]$shownAt) ms · 오류 알림 $faulted · 상태='$st' · 분석한 위치 $sahiAt ms"
+
+    # 10c) 그 예외가 나는 순간 옮겨 둔 시크가 기다리고 있음 (file-loop-seek — 예외를 던지기 직전에 새 시크를 5초까지 기다린다) → 멈춘 채 옮긴 자리의 한 장을 보인다.
+    #      그림이 옮겨 갔는지는 구역 칸으로 본다 — 15초는 카메라가 돈 뒤의 다른 화면이라 그 프레임이 나오면 뷰가 V1 에서 바뀐다 (2026-12-24 코드 리뷰 5번)
+    if (-not (Test-Path -LiteralPath $incSrc)) { Add-VideoSkip '10c) 재생 중 오류로 멈추는 순간 옮김' $incSrc }
+    else {
+        Stop-DetectView $proc
+        $proc = $null
+        $incVideo = New-TestVideo $incSrc
+        $incName = Split-Path $incVideo -Leaf
+        '{ "version": 1, "nextId": 2, "zones": [ { "id": 1, "kind": "lane", "points": [[0.30, 0.45], [0.55, 0.45], [0.55, 0.62], [0.30, 0.62]] } ] }' |
+            Set-Content -Encoding utf8 "$incVideo.roi.json"
+        $proc = Start-DetectView $ExeDir -Faults 'file-loop-throw,file-loop-seek'
+        $root = $proc.Root
+        $status = Need $root 'Txt_Status'
+        $play = Need $root 'Btn_PlayPause'
+        $zoneCount = Need $root 'Txt_ZoneCount'
+        $range = (Need $root 'VideoSlider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern)
+        Open-VideoFile $root $incVideo
+        # 3초 넘은 첫 프레임에서 루프가 새 시크를 기다린다 — 그동안 슬라이더가 선다. 잠깐 버벅인 것을 그것으로 보지 않게 0.3초 그대로인지 본다
+        # (일찍 옮기면 15초의 첫 프레임이 결함에 걸려 화면에 나오지 못한다)
+        $held = Wait-SliderStill $range 2800 15000 300
+        $zc0 = NameOf $zoneCount
+        $range.SetValue(15000)
+        $faulted = WaitFor { (NameOf $status) -like '재생 중 오류로 멈췄습니다*' } 5000 20
+        $shown = WaitFor { (NameOf $zoneCount) -ne $zc0 } 5000 50
+        Start-Sleep -Milliseconds 300
+        $zc = NameOf $zoneCount
+        $st = NameOf $status
+        Check '10c) 재생 루프의 예외로 멈추는 순간 15초로 옮김 → 멈춘 채 그 자리의 한 장이 나오고(뷰가 바뀜) 오류 알림은 그대로' `
+            ($held -and $zc0 -eq 'V1 · 1개' -and $faulted -and $shown -and $zc -ne 'V1 · 1개' -and $st -like '재생 중 오류로 멈췄습니다*' -and
+                $status.Current.HelpText -like '*file-loop-throw*' -and (NameOf $play) -eq '재생' -and [Math]::Abs($range.Current.Value - 15000) -le 50) `
+            "3초에서 붙듦 $held · 오류 알림 $faulted · 구역 '$zc0' → '$zc' · 상태='$st' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+        Click $play
+        $ok = WaitFor { $range.Current.Value -gt 15500 } 5000
+        Check '10c) 다시 재생 → 그 자리부터 이어 재생하고 알림이 걷힘' `
+            ($ok -and (NameOf $play) -eq '일시정지' -and (NameOf $status) -eq "파일: $incName" -and [string]::IsNullOrEmpty($status.Current.HelpText)) `
+            "상태='$(NameOf $status)' · 툴팁='$($status.Current.HelpText)' · 버튼 $(NameOf $play) · 위치 $([int]$range.Current.Value) ms"
+    }
 
     # 11) 배율 450% 에서 4 장치 픽셀보다 작은 물체 (box-tiny-hidpi) — 그리기가 터지지 않고 재생이 이어진다
     Stop-DetectView $proc

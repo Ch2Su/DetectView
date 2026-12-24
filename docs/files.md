@@ -68,7 +68,7 @@
 | `MainWindow.Events.cs` | 영상 아래 접이식 이벤트 로그(`EventLogPanel` — 목록·CSV 저장·비우기·`⚠ 유고 후보 N`)와 구역 스냅샷을 루프에 넘기는 `PublishZoneShapes`. 유고 후보 행의 VLM 둘째 줄(`EventListItem`) |
 | `MainWindow.Replay.cs` | 후보 장면 다시 보기 — 유고 후보 행에서 멈추기 시작 2초 전 ~ 선언 2초 뒤를 재생하고 멈춘다. 구간(`ReplayRange`)을 시크에 실어 루프에 넘기고, 그동안의 이벤트를 로그에 넣지 않는 쪽은 루프(`replay`)와 분석 단계(`AnalysisInput.Quiet`) |
 | `MainWindow.Review.cs` | 검수 — 후보 행의 칩 · 다시 보기 뒤 판정 줄(`ReviewStrip`) · 숫자 키 · 머리줄 [검수] 메뉴 · 놓친 사고 표시(`MarkLayer` — 멈춘 화면에서 누른 차의 박스를 찾는다). 고를 때마다 `ReviewStore` 로 저장 (docs/incident-detection.md '유고 규칙'의 검수) |
-| `ReviewLabels.cs` † | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 시크로 번호가 바뀐 같은 후보를 알아보고(`SameCandidate`) 나란히 선 차와 가려 이을 검수를 고른다(`PickFor`). 손으로 쓴 영상 단위 정답은 `incident_by_hand` 로, 되살릴 사용자 표시는 `ManualMarksDue` |
+| `ReviewLabels.cs` † | 검수 기록 `<영상>.label.json` 읽기·쓰기(`ReviewStore` · `ReviewMark`) — `experiments/PixelRule/track_tokens.py --label` 이 읽는 꼴. 손으로 쓴 표시·모르는 키는 그대로 두고, 손으로 쓴 영상 단위 정답은 `incident_by_hand` 로, 되살릴 사용자 표시는 `ManualMarksDue`, [다음 후보 ›]의 순서는 `NextAfter`. 어느 후보가 어느 검수를 받는지는 `ReviewLinks` — 시크로 번호가 바뀐 같은 차에 잇고(`SameCandidate`) 나란히 선 차와 가린다(`PickFor`). 화면의 행과 따로 기억해 [비우기] · 시크 뒤에도 남는다 |
 | `MainWindow.Vlm.cs` | [VLM 설명] 토글·Ollama 확인·모델 올리고 내리기. 루프가 떼어 준 그림 영역을 큐에 넣고 작업 하나가 VLM 을 불러 그 행에 붙인다 |
 | `VlmAnnotator.cs` † | VLM 질문·스키마·요청 JSON·답 읽기(`VlmPrompt` — 실험 4차와 글자까지 같게)와 Ollama HTTP 호출(`OllamaVlmClient` — NVIDIA 가 둘 이상이면 앱과 다른 장에 올린다 `MainGpuFor`) |
 | `VlmCrop.cs` † | VLM 에 보낼 그림 — 실험(`make_cases.crop_around`)과 같은 3배 정사각 크롭·빨간 박스·긴 변 512·JPEG 90 |
