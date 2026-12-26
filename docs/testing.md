@@ -528,6 +528,10 @@ UI 테스트가 못 가르는 판정 논리는 `experiments/TrackerCheck` 가 �
 
 ## 최근 통과 기록
 
+- **2026-12-26, 데스크탑 — 배포본 `722d630`**(docs/build-deploy.md '배포 이력' — 2026-12-24 코드 리뷰의 확인된 12건을 고친 판): `Run-All -ExeDir publish` **385 항목 모두 통과**(다시 돌린 파일 없음 · 건너뛴 영상 없음).
+  수는 앞 배포본(`a1943b8`)과 같다 — 그 12건의 새 단계(`Test-FileDetectFault` 5c · 5d · 5e · 6 마 · 10c · `Test-VfrPlayback` `scan-late,file-loop-throw`)는 모두 결함 주입이라 Release 에선 [INFO] 로 건너뛴다(그 단계는 아래 Debug 판에서 봤다).
+  그날 .NET 런타임이 10.0.15 → 10.0.16 으로 올라(배포본에 들어 있는 것도 10.0.16) `TrackerCheck`(`bin\rev1224c`) `selftest` 를 새 런타임에서 다시 돌렸다 — **모두 통과(228)**, 걸린 시간 말고는 출력이 12-24 것과 같다.
+  Debug UI 테스트는 새 런타임으로 다시 돌리지 않았다
 - **2026-12-25 0시, 데스크탑 — 코드 리뷰(2026-12-24, `7e15753` 뒤의 변경 전체)에서 확인된 12건을 고친 판(`722d630`)**: Debug UI 테스트 **634 항목 모두 통과**(건너뛴 영상 없음 · HUD 는 박스 없는 65).
   앞(612)에서 는 22 는 새 단계다 — `Test-FileDetectFault` 113 → 131(5c · 5d · 5e · 6 마의 둘째 검사 · 10c — 앱을 넷 더 띄운다) · `Test-VfrPlayback` 62 → 66(`scan-late,file-loop-throw` — 앱을 하나 더 띄운다).
   **`Run-All` 한 번으로 돈 것이 아니다** — 그때 다른 프로그램이 GPU 둘을 쓰고 있어서 `Run-All` 이 세 파일에서 떨어졌고(`Test-FilePlayback` '재생 속도' · `Test-CameraPose` '표본을 충분히 모음' · `Test-VfrPlayback` 넷 — 위 '함정' 5),
